@@ -245,14 +245,52 @@ public partial class MainWindow : Window
         var changeCategory = Choice(Store.Categories.Select(Category));
         var targets = DisplayChoice();
         toolbar.Children.Add(targets);
-        toolbar.Children.Add(Button(T("Применить", "Apply"), () =>
+        toolbar.Children.Add(AsyncButton(T("Применить", "Apply"), async () =>
         {
-            if (selected is null || targets.SelectedItem is not DisplayChoiceItem target) return;
-            engine.Apply(target.Key, selected);
-            nextTarget = target.Key;
-            Say(T("Проверяю вывод обоев на экран", "Checking wallpaper output") + " · " + target);
+            if (selected is not { } item || targets.SelectedItem is not DisplayChoiceItem target) return;
+            await ApplyAndReport(item, target);
         }, true));
         toolbar.Children.Add(AsyncButton(T("Предпросмотр", "Preview"), PreviewSelected));
+        if (NativeScenePreview.Available)
+            toolbar.Children.Add(AsyncButton(T("Нативный предпросмотр сцены", "Native scene preview"), async () =>
+            {
+                if (selected is not { OriginalFile: not null } scene)
+                {
+                    Say(T("Выберите импортированный архив сцены.", "Select an imported scene package."));
+                    return;
+                }
+                await NativeScenePreview.Run(scene, store.Settings.OriginalSceneAssets, limitations =>
+                    MessageBox.Show(this, string.Join(Environment.NewLine, limitations) + Environment.NewLine +
+                        T("Открыть доступные анимированные слои в отдельном окне?", "Open supported animated layers in a separate window?"),
+                        "LiveDesk Engine · Rinka", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes, store.Settings.Language == "ru", lifetime.Token);
+            }));
+
+        if (NativeScenePreview.Available)
+            toolbar.Children.Add(AsyncButton(T("Проба на рабочем столе (30 сек.)", "Desktop trial (30 sec)"), async () =>
+            {
+                if (selected is not { OriginalFile: not null } scene)
+                {
+                    Say(T("Выберите импортированный архив сцены.", "Select an imported scene package."));
+                    return;
+                }
+                bool began = false;
+                await NativeScenePreview.Run(scene, store.Settings.OriginalSceneAssets, limitations =>
+                    MessageBox.Show(this, T(
+                        "Экспериментальная проверка на основном мониторе. Сцена будет показана до 30 секунд. Текущие обои временно скроются на всех мониторах, а после проверки вернутся. Назначения не меняются. Запустить?",
+                        "Experimental trial on the primary display. The scene runs for up to 30 seconds. Current wallpapers on all monitors are temporarily hidden and then restored. Assignments are unchanged. Start?") +
+                        Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, limitations),
+                        "LiveDesk Engine · Rinka", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes,
+                    store.Settings.Language == "ru", lifetime.Token, engine.BeginNativeDesktopTrial,
+                    () =>
+                    {
+                        began = true;
+                        Say(T("Проба запущена. Нажми Win+D и посмотри на основной монитор.",
+                            "Trial started. Press Win+D and check the primary display."));
+                    });
+                if (began) Say(T("Проба окончена. Восстанавливаю сохранённые обои.",
+                    "The trial is over. Restoring saved wallpapers."));
+            }));
+
         toolbar.Children.Add(Button(T("Сохранить оригинал сцены", "Save original scene"), () =>
         {
             if (selected?.OriginalFile is not { } path || !File.Exists(path))
@@ -473,6 +511,30 @@ public partial class MainWindow : Window
         finally { importing = false; }
     }
 
+    private int applyRequest;
+    private async Task ApplyAndReport(Wallpaper item, DisplayChoiceItem target)
+    {
+        engine.Apply(target.Key, item);
+        int request = ++applyRequest;
+        nextTarget = target.Key;
+        Say(T("Проверяю запуск обоев", "Checking wallpaper startup") + " · " + target);
+        try
+        {
+            await engine.WaitUntilReady(target.Key, item, lifetime.Token, TimeSpan.FromSeconds(60));
+            if (request == applyRequest)
+                Say(T("Движок готов. Проверь, видны ли обои на рабочем столе.", "The renderer is ready. Check whether the wallpaper is visible on the desktop."));
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            string message = error is TimeoutException
+                ? T("Не удалось подтвердить запуск за 60 секунд. Последний этап: ", "Startup was not confirmed within 60 seconds. Last stage: ") + engine.StartupStage
+                : T("Не удалось запустить обои: ", "Wallpaper could not start: ") + error.Message;
+            engine.LogDiagnostic(message);
+            if (request == applyRequest) Say(message);
+        }
+    }
+
     private FrameworkElement VsThemesPage()
     {
         if (vsThemes is not null) return vsThemes;
@@ -480,9 +542,7 @@ public partial class MainWindow : Window
         vsThemes = new VsThemesView(this, store, importer, displays, item =>
         {
             if (displays.SelectedItem is not DisplayChoiceItem target) return;
-            engine.Apply(target.Key, item);
-            nextTarget = target.Key;
-            Say(item.PartialScene ? item.CompatibilityNotice : "Проверяю вывод обоев на экран · " + target);
+            _ = SafeAsync(() => ApplyAndReport(item, target));
         });
         return vsThemes;
     }
@@ -720,17 +780,27 @@ public partial class MainWindow : Window
         panel.Children.Add(Slider(T("Насыщенность", "Saturation"), 0, 2.5, settings.Saturation, value => settings.Saturation = value));
         panel.Children.Add(Slider(T("Скорость", "Speed"), .25, 3, settings.Speed, value => settings.Speed = value));
         panel.Children.Add(Slider(T("Громкость", "Volume"), 0, 1, settings.Volume, value => settings.Volume = value));
+        string NoOriginalAssets() => T("Папка оригинальных ресурсов не задана", "No original assets folder configured");
         var originalAssets = Label(string.IsNullOrEmpty(settings.OriginalSceneAssets) ?
-            T("Папка оригинальных ресурсов не задана", "No original assets folder configured") : settings.OriginalSceneAssets);
+            NoOriginalAssets() : settings.OriginalSceneAssets);
         panel.Children.Add(originalAssets);
         var sceneButtons = new WrapPanel();
         sceneButtons.Children.Add(Button(T("Выбрать свои ресурсы Wallpaper Engine", "Choose your own Wallpaper Engine assets"), () =>
         {
-            var dialog = new OpenFolderDialog { Title = "Папка оригинальных ресурсов Wallpaper Engine" };
+            var dialog = new OpenFolderDialog
+            {
+                Title = T("Папка Wallpaper Engine или её подпапка assets", "Wallpaper Engine folder or its assets subfolder")
+            };
             if (dialog.ShowDialog(this) != true) return;
-            settings.OriginalSceneAssets = dialog.FolderName;
+            settings.OriginalSceneAssets = OriginalSceneAssetsDirectory.Resolve(dialog.FolderName);
             store.Save();
             originalAssets.Text = settings.OriginalSceneAssets;
+        }));
+        sceneButtons.Children.Add(Button(T("Сбросить папку ресурсов", "Clear original assets folder"), () =>
+        {
+            settings.OriginalSceneAssets = "";
+            store.Save();
+            originalAssets.Text = NoOriginalAssets();
         }));
         sceneButtons.Children.Add(Button(T("Открыть журнал рендеринга", "Open rendering log"), () =>
         {

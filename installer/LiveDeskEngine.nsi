@@ -2,7 +2,7 @@ Unicode true
 ManifestDPIAware true
 RequestExecutionLevel user
 Name "LiveDesk Engine"
-Caption "LiveDesk Engine 1.5.0 Alpha 1"
+Caption "LiveDesk Engine 1.5.0 Alpha 12"
 BrandingText "LiveDesk Engine"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\LiveDeskEngine"
@@ -10,10 +10,11 @@ Icon "..\LiveDeskEngine\Assets\app.ico"
 UninstallIcon "..\LiveDeskEngine\Assets\app.ico"
 SetCompressor lzma
 SetCompressorDictSize 32
-VIProductVersion "1.5.0.0"
+VIProductVersion "1.5.0.12"
 VIAddVersionKey /LANG=1033 "ProductName" "LiveDesk Engine"
 VIAddVersionKey /LANG=1033 "FileDescription" "LiveDesk Engine Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "1.5.0.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "1.5.0.12"
+VIAddVersionKey /LANG=1033 "ProductVersion" "1.5.0-alpha.12"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "LiveDesk Engine contributors"
 
 !include "MUI2.nsh"
@@ -132,7 +133,11 @@ Section "LiveDesk Engine"
   SetRegView 64
   SetOutPath "$INSTDIR\app"
   ClearErrors
-  File /r "${PUBLISH}/*"
+  ; Resolve the publish directory first so both Windows and POSIX makensis
+  ; expand a local wildcard instead of parsing a mixed-separator path.
+  !cd "${PUBLISH}"
+  File /r "*"
+  !cd "${__FILEDIR__}"
   IfErrors file_error
 !ifdef ONLINE_PACKAGE
   ${If} $PortableMode == 1
@@ -152,7 +157,7 @@ Section "LiveDesk Engine"
   CreateShortcut "$SMPROGRAMS\LiveDesk Engine\LiveDesk Engine.lnk" "$INSTDIR\app\LiveDeskEngine.exe"
   CreateShortcut "$DESKTOP\LiveDesk Engine.lnk" "$INSTDIR\app\LiveDeskEngine.exe"
   WriteRegStr HKCU "${APP_KEY}" "DisplayName" "LiveDesk Engine"
-  WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "1.5.0-alpha.1"
+  WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "1.5.0-alpha.12"
   WriteRegStr HKCU "${APP_KEY}" "Publisher" "LiveDesk Engine"
   WriteRegStr HKCU "${APP_KEY}" "DisplayIcon" "$INSTDIR\app\LiveDeskEngine.exe"
   WriteRegStr HKCU "${APP_KEY}" "InstallLocation" "$INSTDIR"
