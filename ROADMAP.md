@@ -5,3 +5,7 @@
 - **P2** — native scenes, original shader/particle fixtures and independent runtime validation.
 - **P3** — permitted VSTHEMES catalogue and queue.
 - **P4** — visual refinements, translations and accessibility.
+
+## Integration ownership
+
+Codex coordinates the develop integration and official builds. Dot's active work remains in its existing branches until reviewed. Integrate changes through pull requests, then verify the combined build before considering main.

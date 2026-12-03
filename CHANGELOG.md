@@ -67,3 +67,8 @@
 - Повторный TaskbarCreated с тем же PID Explorer сам по себе не пересоздаёт окно рендеринга. Программа восстанавливает рендерер при смене PID, исчезновении нативного окна или сбое процесса WebView2.
 - Учитываются скрытые DWM-окна и неполное перекрытие растянутых обоев на нескольких мониторах.
 - Добавлены регрессионные проверки покрытия и паузы и интерактивный сценарий для 100 циклов на Windows. Устранение мерцания, поведение DWM и задержка до первого нового кадра требуют приёмки на Windows 11 25H2.
+
+## Integration candidate
+
+- Combined the scene and desktop development stack with the effects compatibility inventory in integration PR #16.
+- Desktop acceptance and full original-scene effects remain open.
