@@ -18,3 +18,7 @@ Updated 2026-12-03. Target milestone: **2026-12-10**. Treat this as a preview mi
 2. Keep the [effects compatibility inventory](https://github.com/Vkobblet/LiveDesk-Engine/pull/5) tied to authored tests and actual reference-scene observations. Named scaled targets, event-driven particles, SceneScript and scene audio are not declared complete.
 3. Review active branches and open changes before taking new work. Existing scene and renderer work remains tracked in [PR #1](https://github.com/Vkobblet/LiveDesk-Engine/pull/1) and [PR #3](https://github.com/Vkobblet/LiveDesk-Engine/pull/3); the numbers above link proposed changes, not merged stable features.
 4. For the next release candidate, validate a Windows x64 setup, portable package, checksum, documentation, and rollback. Publish only at the tested level and do not bundle third-party wallpapers without permission.
+
+## Integration 2026-12-03
+
+Codex integrates the stacked native renderer and desktop branches into develop through a review PR. The comparison includes PRs #1, #3, #4 and #6–#15 and the separate effect registry PR #5. Original branch tips remain unchanged. The last visible 25H2 desktop acceptance and Asian Temple full-scene playback remain outstanding. CI and integration work must not be interpreted as physical desktop validation.
