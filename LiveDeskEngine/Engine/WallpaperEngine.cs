@@ -409,13 +409,15 @@ internal sealed class WallpaperEngine : IDisposable
         }
         sceneLog.Write(hostDetails);
         if (hosts.Count == 0) throw new InvalidOperationException("Слой рабочего стола Explorer недоступен. " + hostDetails);
-        stage = "Запуск WebView2.";
+        stage = "Подготовка среды WebView2.";
+        sceneLog.Write(stage);
         var webEnvironment = await EnvironmentTask().WaitAsync(TimeSpan.FromSeconds(20));
         sceneLog.Write("WebView2: " + webEnvironment.BrowserVersionString);
         foreach ((string key, var wanted) in desired)
         {
             if (disposed) return;
             if (outputs.ContainsKey(key)) continue;
+            stage = "Привязка окна к рабочему столу для " + key + ".";
             HwndSource? window = null;
             DesktopShell.Host selected = default;
             var failures = new List<string>();
@@ -450,10 +452,10 @@ internal sealed class WallpaperEngine : IDisposable
                 DesktopShell.Verify(output.Host, output.Handle, wanted.Bounds);
                 sceneLog.Write($"Win32 подтвердил родителя, видимость и границы окна {Desktop.Handle(output.Handle)}; WebView2 подтвердил готовность {wanted.Item.Kind}.");
             }
-            catch
+            catch (Exception error)
             {
                 if (outputs.Remove(key) || !disposed) output.Close();
-                throw;
+                throw new InvalidOperationException($"Экран {key}, этап «{surface.StartupStage}»: {error.Message}", error);
             }
         }
         stage = "WebView2 и окна заднего плана готовы. Фактические пиксели проверяются отдельным тестом.";
@@ -507,22 +509,16 @@ internal sealed class WallpaperEngine : IDisposable
         Invalidate();
     }
 
-    public async Task WaitUntilReady(string target, Wallpaper item, CancellationToken token)
-    {
-        long end = Environment.TickCount64 + 40000;
-        while (Environment.TickCount64 < end)
+    public string StartupStage => stage;
+
+    public Task WaitUntilReady(string target, Wallpaper item, CancellationToken token, TimeSpan? timeout = null) =>
+        WallpaperStartupCheck.Wait(() =>
         {
-            token.ThrowIfCancellationRequested();
-            if (outputs.TryGetValue(target, out var output) && output.Id == item.Id && output.Surface.Ready)
-            {
-                DesktopShell.Verify(output.Host, output.Handle, output.Bounds);
-                return;
-            }
-            if (lastError is not null) throw new InvalidOperationException(lastError);
-            await Task.Delay(150, token);
-        }
-        throw new TimeoutException("Движок не подтвердил готовность окна обоев.");
-    }
+            if (!outputs.TryGetValue(target, out var output) || output.Id != item.Id || !output.Surface.Ready)
+                return false;
+            DesktopShell.Verify(output.Host, output.Handle, output.Bounds);
+            return true;
+        }, () => lastError, timeout ?? TimeSpan.FromSeconds(40), token);
 
     private void ReadForeground()
     {
