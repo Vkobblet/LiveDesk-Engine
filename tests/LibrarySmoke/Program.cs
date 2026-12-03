@@ -96,6 +96,27 @@ using (var longReply = new NativeReplyFixture(new string(' ', 65537) + "\n"))
     await Reject(() => new NativeDesktopProtocol(longReply).Send("hello", new { }, CancellationToken.None),
         "Native desktop IPC rejects oversized replies");
 
+await WallpaperStartupCheck.Wait(() => true, () => null, TimeSpan.FromSeconds(1), CancellationToken.None);
+Check(true, "Wallpaper startup reports a ready output without waiting for its deadline");
+try
+{
+    await WallpaperStartupCheck.Wait(() => false, () => "renderer failure", TimeSpan.FromSeconds(1), CancellationToken.None);
+    Check(false, "Wallpaper startup surfaces the renderer error");
+}
+catch (InvalidOperationException failure) when (failure.Message == "renderer failure")
+{
+    Check(true, "Wallpaper startup surfaces the renderer error");
+}
+try
+{
+    await WallpaperStartupCheck.Wait(() => false, () => null, TimeSpan.FromMilliseconds(15), CancellationToken.None);
+    Check(false, "Wallpaper startup reaches a deadline instead of waiting forever");
+}
+catch (TimeoutException)
+{
+    Check(true, "Wallpaper startup reaches a deadline instead of waiting forever");
+}
+
 string marker = Path.Combine(AppContext.BaseDirectory, "portable.flag");
 if (File.Exists(marker)) throw new InvalidOperationException("Test marker already exists.");
 File.WriteAllText(marker, "");

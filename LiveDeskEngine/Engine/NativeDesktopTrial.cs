@@ -28,6 +28,7 @@ internal static class NativeDesktopTrial
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Native desktop host could not start.");
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        string phase = "Запуск нативного процесса";
         try
         {
             if (!AssignProcessToJobObject(job, process.SafeHandle)) throw new Win32Exception();
@@ -35,6 +36,7 @@ internal static class NativeDesktopTrial
             _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
             using var begin = CancellationTokenSource.CreateLinkedTokenSource(token);
             begin.CancelAfter(TimeSpan.FromSeconds(15));
+            phase = "Подключение к нативному движку";
             await pipe.ConnectAsync(begin.Token);
             if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint pid) || pid != (uint)process.Id)
                 throw new InvalidDataException("Native desktop pipe server does not match the launched host.");
@@ -44,8 +46,10 @@ internal static class NativeDesktopTrial
                 version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int actual) ||
                 actual != NativeDesktopProtocol.Version)
                 throw new InvalidDataException("Native desktop host has an incompatible control protocol.");
+            phase = "Поиск основного монитора";
             var outputs = await connection.Send("outputs", new { }, begin.Token);
             string output = NativeDesktopProtocol.FindOutput(outputs, primaryDisplay);
+            phase = "Привязка нативной сцены к рабочему столу";
             await connection.Send("assign", new { output, project }, begin.Token);
             started();
 
@@ -53,9 +57,14 @@ internal static class NativeDesktopTrial
             if (await Task.WhenAny(wait, process.WaitForExitAsync()) != wait)
                 throw new InvalidOperationException("Native desktop host exited during the trial.");
             await wait;
+            phase = "Завершение пробы";
             using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             await connection.Send("shutdown", new { }, shutdown.Token);
             await process.WaitForExitAsync(shutdown.Token);
+        }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Нативная проба не ответила вовремя. Этап: {phase}.", error);
         }
         finally
         {

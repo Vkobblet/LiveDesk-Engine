@@ -206,6 +206,13 @@ internal sealed class Surface : IDisposable
     public FrameworkElement View => view ?? throw new InvalidOperationException("У нативного рендерера нет WPF-контрола.");
     public bool Failed { get; private set; }
     public bool Ready { get; private set; }
+    public string StartupStage { get; private set; } = "Подготовка файла обоев";
+
+    private void SetStartupStage(string value)
+    {
+        StartupStage = value;
+        log?.Invoke($"WebView2, HWND {Desktop.Handle(parent)}: {value}.");
+    }
     public string? Failure { get; private set; }
     public bool IsSuspended => suspended;
     public bool PlaybackPaused => lastMessage is { Paused: true };
@@ -233,6 +240,7 @@ internal sealed class Surface : IDisposable
             entry = player + "?asset=" + entry;
             if (item.Kind == "GIF" && new FileInfo(item.File).Length <= 32 * 1024 * 1024) entry += "&gif=1";
         }
+        SetStartupStage("Создание контроллера");
         if (view is not null)
         {
             await view.EnsureCoreWebView2Async(environment);
@@ -249,6 +257,7 @@ internal sealed class Surface : IDisposable
             controller.NotifyParentWindowPositionChanged();
             core = controller.CoreWebView2;
         }
+        SetStartupStage("Настройка контроллера и ограничений безопасности");
         var settings = core.Settings;
         settings.AreHostObjectsAllowed = false;
         settings.AreDevToolsEnabled = false;
@@ -300,11 +309,14 @@ internal sealed class Surface : IDisposable
         };
         await core.AddScriptToExecuteOnDocumentCreatedAsync(Bridge);
         if (disposed) return;
+        SetStartupStage("Загрузка локального документа");
         core.Navigate(entryUrl);
         await navigation.Task.WaitAsync(TimeSpan.FromSeconds(15));
         if (disposed) return;
+        SetStartupStage("Проверка готовности " + item.Kind);
         await ConfirmDocument(item.Kind);
         Ready = true;
+        SetStartupStage("Рендерер подтвердил готовность");
     }
 
     private async Task ConfirmDocument(string kind)
