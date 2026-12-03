@@ -15,11 +15,11 @@ internal sealed class WallpaperEngine : IDisposable
 {
     private sealed record Output(HwndSource Window, DesktopShell.Host Host, Surface Surface, string Id, Rectangle Bounds, bool Interactive)
     {
-        public nint Handle => Window.IsDisposed ? 0 : Window.Handle;
+        public nint Handle => Desktop.AttachmentHandle(Window);
         public void Close()
         {
             Surface.Dispose();
-            Window.Dispose();
+            Desktop.DisposeChild(Window);
         }
     }
 
@@ -57,6 +57,7 @@ internal sealed class WallpaperEngine : IDisposable
     private bool restartDesktop;
     private string stage = "Ожидание назначения.";
     private bool acceptanceTest;
+    private bool nativeDesktopTrial;
     private (string Target, Wallpaper Item)? testAssignment;
     private readonly Settings testSettings = new() { AudioReactive = false };
     private HashSet<string> covered = [];
@@ -123,6 +124,7 @@ internal sealed class WallpaperEngine : IDisposable
 
     public void Apply(string target, Wallpaper item)
     {
+        if (nativeDesktopTrial) throw new InvalidOperationException("Дождитесь окончания короткой проверки нативной сцены.");
         if (!item.CanApply) throw new InvalidOperationException(item.CompatibilityNotice);
         var assignments = store.Settings.Assignments;
         if (target == Store.Span) assignments.Clear();
@@ -142,6 +144,37 @@ internal sealed class WallpaperEngine : IDisposable
         else store.Settings.Assignments.Remove(target);
         store.Save();
         Invalidate();
+    }
+
+    internal IDisposable BeginNativeDesktopTrial()
+    {
+        if (disposed || ticking || acceptanceTest || nativeDesktopTrial || locked || sleeping || displayOff)
+            throw new InvalidOperationException("Рабочий стол занят другим тестом или недоступен.");
+        nativeDesktopTrial = true;
+        var lease = new NativeTrialLease(this);
+        try
+        {
+            foreach (var output in outputs.Values) output.Close();
+            outputs.Clear();
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class NativeTrialLease(WallpaperEngine engine) : IDisposable
+    {
+        private bool disposed;
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            engine.nativeDesktopTrial = false;
+            engine.Invalidate();
+        }
     }
 
     public void Invalidate()
@@ -222,7 +255,7 @@ internal sealed class WallpaperEngine : IDisposable
 
     private async void Tick(object? sender, EventArgs args)
     {
-        if (ticking || disposed) return;
+        if (ticking || disposed || nativeDesktopTrial) return;
         ticking = true;
         try
         {

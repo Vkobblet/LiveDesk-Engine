@@ -77,6 +77,25 @@ using (var mixedScene = JsonDocument.Parse("""
     Check(NativeImportResult.InspectMotion(mixedScene.RootElement) == new NativeMotionCandidates(1, 1, 1),
         "Native motion diagnostics counts effect groups once and excludes hidden items, missing shaders and static passes");
 
+using (var simulatedPipe = new NativeReplyFixture("""{"id":1,"ok":true,"result":[{"name":"DISPLAY2"},{"name":"DISPLAY1"}]}""" + "\n"))
+{
+    var protocol = new NativeDesktopProtocol(simulatedPipe);
+    var outputs = await protocol.Send("outputs", new { }, CancellationToken.None);
+    using var sent = JsonDocument.Parse(simulatedPipe.Request);
+    Check(sent.RootElement.GetProperty("cmd").GetString() == "outputs" &&
+        sent.RootElement.GetProperty("id").GetInt32() == 1, "Native desktop IPC writes a numbered request");
+    Check(NativeDesktopProtocol.FindOutput(outputs, @"\\.\DISPLAY1") == "DISPLAY1",
+        "Native desktop trial selects the requested primary monitor, not the first listed monitor");
+    await Reject(() => Task.Run(() => NativeDesktopProtocol.FindOutput(outputs, "DISPLAY3")),
+        "Native desktop trial does not substitute another display");
+}
+using (var wrongId = new NativeReplyFixture("""{"id":2,"ok":true,"result":null}""" + "\n"))
+    await Reject(() => new NativeDesktopProtocol(wrongId).Send("assign", new { }, CancellationToken.None),
+        "Native desktop IPC rejects replies to a different request");
+using (var longReply = new NativeReplyFixture(new string(' ', 65537) + "\n"))
+    await Reject(() => new NativeDesktopProtocol(longReply).Send("hello", new { }, CancellationToken.None),
+        "Native desktop IPC rejects oversized replies");
+
 string marker = Path.Combine(AppContext.BaseDirectory, "portable.flag");
 if (File.Exists(marker)) throw new InvalidOperationException("Test marker already exists.");
 File.WriteAllText(marker, "");
@@ -216,4 +235,16 @@ finally
     File.Delete(marker);
     Directory.Delete(sandbox, true);
     Directory.Delete(Path.Combine(AppContext.BaseDirectory, "Data"), true);
+}
+
+
+sealed class NativeReplyFixture(string reply) : MemoryStream(System.Text.Encoding.UTF8.GetBytes(reply))
+{
+    public ReadOnlyMemory<byte> Request { get; private set; }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        Request = buffer.ToArray();
+        return ValueTask.CompletedTask;
+    }
 }

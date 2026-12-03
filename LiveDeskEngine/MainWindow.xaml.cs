@@ -267,6 +267,25 @@ public partial class MainWindow : Window
                         "LiveDesk Engine · Rinka", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes, store.Settings.Language == "ru", lifetime.Token);
             }));
 
+        if (NativeScenePreview.Available)
+            toolbar.Children.Add(AsyncButton(T("Проба на рабочем столе (30 сек.)", "Desktop trial (30 sec)"), async () =>
+            {
+                if (selected is not { OriginalFile: not null } scene)
+                {
+                    Say(T("Выберите импортированный архив сцены.", "Select an imported scene package."));
+                    return;
+                }
+                await NativeScenePreview.Run(scene, store.Settings.OriginalSceneAssets, limitations =>
+                    MessageBox.Show(this, T(
+                        "Экспериментальная проверка на основном мониторе. Сцена будет показана до 30 секунд. Текущие обои временно скроются на всех мониторах, а после проверки вернутся. Назначения не меняются. Запустить?",
+                        "Experimental trial on the primary display. The scene runs for up to 30 seconds. Current wallpapers on all monitors are temporarily hidden and then restored. Assignments are unchanged. Start?") +
+                        Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, limitations),
+                        "LiveDesk Engine · Rinka", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes,
+                    store.Settings.Language == "ru", lifetime.Token, engine.BeginNativeDesktopTrial,
+                    () => Say(T("Проба запущена. Нажми Win+D и посмотри на основной монитор.",
+                        "Trial started. Press Win+D and check the primary display.")));
+            }));
+
         toolbar.Children.Add(Button(T("Сохранить оригинал сцены", "Save original scene"), () =>
         {
             if (selected?.OriginalFile is not { } path || !File.Exists(path))

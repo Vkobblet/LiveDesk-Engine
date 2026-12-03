@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -9,27 +11,102 @@ internal static class Desktop
 {
     internal static readonly uint ActivateMessage = RegisterWindowMessage("LiveDeskEngine.Activate");
     internal static readonly uint TestMessage = RegisterWindowMessage("LiveDeskEngine.DesktopTest");
+    private static readonly ConditionalWeakTable<HwndSource, LayerWindow> LayerWindows = new();
+
+    // Shell validation and positioning operate on the outer HWND, while WebView2
+    // remains attached to the ordinary WPF HWND returned by CreateChild.
+    internal static nint AttachmentHandle(HwndSource source) =>
+        source.IsDisposed || !IsWindow(source.Handle) ? 0 :
+        LayerWindows.TryGetValue(source, out var layer) ? layer.Handle : source.Handle;
+
+    internal static void DisposeChild(HwndSource source)
+    {
+        try { source.Dispose(); }
+        finally
+        {
+            if (LayerWindows.TryGetValue(source, out var layer)) layer.Dispose();
+        }
+    }
+
     public static HwndSource CreateChild(DesktopShell.Host host, Rectangle bounds, Action<string> log)
     {
         var origin = host.Reparent ? bounds.Location : DesktopShell.ClientOrigin(host.Parent, bounds);
-        var source = new HwndSource(new HwndSourceParameters("LiveDesk wallpaper", bounds.Width, bounds.Height)
+        if (!host.Layer)
         {
-            ParentWindow = host.Reparent ? 0 : host.Parent,
-            PositionX = origin.X,
-            PositionY = origin.Y,
-            WindowStyle = host.Reparent ? DesktopShell.PopupStyle : DesktopShell.ChildStyle,
-            ExtendedWindowStyle = DesktopShell.Passive | (host.Layer ? DesktopShell.Layered : 0)
-        });
-        source.AddHook(NonInteractiveWindow);
+            var source = CreateSurfaceSource(host.Reparent ? 0 : host.Parent, host.Reparent ?
+                DesktopShell.PopupStyle : DesktopShell.ChildStyle, origin, bounds.Size);
+            try
+            {
+                DesktopShell.Attach(host, source.Handle, bounds, log);
+                return source;
+            }
+            catch
+            {
+                source.Dispose();
+                throw;
+            }
+        }
+
+        // Opaque HwndTarget instances remove WS_EX_LAYERED during initialization
+        // and reject attempts to set it again in WM_STYLECHANGING. The raised
+        // desktop needs a system-layered HWND; keep that style on an independent
+        // Win32 container rather than mixing it with WPF's per-pixel rendering.
+        const int noParentNotify = 0x00000004;
+        nint layerWindow = CreateWindowEx(DesktopShell.Passive | DesktopShell.Layered | noParentNotify,
+            "Static", "LiveDesk wallpaper layer", host.Reparent ? DesktopShell.PopupStyle : DesktopShell.ChildStyle,
+            origin.X, origin.Y, bounds.Width, bounds.Height, host.Reparent ? 0 : host.Parent, 0,
+            GetModuleHandle(null), 0);
+        if (layerWindow == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "Creating the layered wallpaper container failed.");
+        var layer = new LayerWindow(layerWindow);
+        HwndSource? child = null;
         try
         {
-            DesktopShell.Attach(host, source.Handle, bounds, log);
-            return source;
+            DesktopShell.Attach(host, layerWindow, bounds, log);
+            const int visible = 0x10000000;
+            child = CreateSurfaceSource(layerWindow, DesktopShell.ChildStyle | visible, Point.Empty, bounds.Size);
+            DesktopShell.Verify(host, layerWindow, bounds);
+            LayerWindows.Add(child, layer);
+            // HwndSource raises Disposed before destroying its HWND. Queue the
+            // fallback so we never destroy its parent reentrantly in that event.
+            // Explicit disposal closes the outer window synchronously afterwards.
+            var dispatcher = child.Dispatcher;
+            child.Disposed += (_, _) =>
+            {
+                if (!dispatcher.HasShutdownStarted) dispatcher.BeginInvoke(new Action(layer.Dispose));
+            };
+            return child;
         }
         catch
         {
-            source.Dispose();
+            try { child?.Dispose(); }
+            finally { layer.Dispose(); }
             throw;
+        }
+    }
+
+    private static HwndSource CreateSurfaceSource(nint parent, int style, Point origin, Size size)
+    {
+        var source = new HwndSource(new HwndSourceParameters("LiveDesk wallpaper", size.Width, size.Height)
+        {
+            ParentWindow = parent,
+            PositionX = origin.X,
+            PositionY = origin.Y,
+            WindowStyle = style,
+            ExtendedWindowStyle = DesktopShell.Passive
+        });
+        source.AddHook(NonInteractiveWindow);
+        return source;
+    }
+
+    private sealed class LayerWindow(nint handle) : IDisposable
+    {
+        private nint window = handle;
+        internal nint Handle => window;
+
+        public void Dispose()
+        {
+            nint hwnd = Interlocked.Exchange(ref window, 0);
+            if (hwnd != 0 && IsWindow(hwnd)) DestroyWindow(hwnd);
         }
     }
 
@@ -93,6 +170,12 @@ internal static class Desktop
     internal struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)]
     private struct PointNative { public int X, Y; }
+    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWindowEx(int exStyle, string className, string title, int style, int x, int y,
+        int width, int height, nint parent, nint menu, nint instance, nint parameter);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(nint window);
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", CharSet = CharSet.Unicode)]
+    private static extern nint GetModuleHandle(string? name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindow(string? name, string? title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, System.Text.StringBuilder name, int count);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
