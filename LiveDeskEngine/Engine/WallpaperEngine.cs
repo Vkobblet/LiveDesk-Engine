@@ -1,0 +1,518 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Windows.Controls;
+using Brushes = System.Windows.Media.Brushes;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using LiveDeskEngine.Library;
+using Microsoft.Web.WebView2.Core;
+using Forms = System.Windows.Forms;
+
+namespace LiveDeskEngine.Engine;
+
+internal sealed class WallpaperEngine : IDisposable
+{
+    private sealed record Output(HwndSource Window, DesktopShell.Host Host, Surface Surface, string Id, Rectangle Bounds, bool Interactive)
+    {
+        public nint Handle => Window.IsDisposed ? 0 : Window.Handle;
+        public void Close()
+        {
+            Surface.Dispose();
+            Window.Dispose();
+        }
+    }
+
+    private readonly Store store;
+    private readonly SceneLog sceneLog;
+    private readonly DispatcherTimer timer;
+    private readonly AudioMeter audio = new();
+    private readonly Dictionary<string, Output> outputs = new();
+    private readonly uint explorerRestart = RegisterWindowMessage("TaskbarCreated");
+    private readonly Guid displayPower = new("6fe69556-704a-47a0-8f24-c28d936fda47");
+    private Task<CoreWebView2Environment>? environment;
+    private HwndSource? notifications;
+    private nint powerCookie;
+    private string hostDetails = "Окна Explorer ещё не проверены.";
+    private bool ticking;
+    private bool disposed;
+    private bool dirty = true;
+    private bool locked;
+    private bool displayOff;
+    private bool sleeping;
+    private bool memoryPaused;
+    private bool manualPaused;
+    private long nextSystemCheck;
+    private long nextAttempt;
+    private long nextScheduleCheck;
+    private readonly Dictionary<string, string> activeSchedules = new();
+    private int audioPreviews;
+    private string? lastError;
+    private bool restartDesktop;
+    private string stage = "Ожидание назначения.";
+    private bool acceptanceTest;
+    private (string Target, Wallpaper Item)? testAssignment;
+    private readonly Settings testSettings = new() { AudioReactive = false };
+    private HashSet<string> covered = [];
+    private bool rulePaused;
+    private bool batteryPaused;
+    private nint messageWindow;
+
+    public bool ManuallyPaused => manualPaused;
+    public double AudioLevel => audio.Level;
+
+    public void SetAudioPreview(bool enabled)
+    {
+        audioPreviews = Math.Max(0, audioPreviews + (enabled ? 1 : -1));
+        if (enabled && store.Settings.AudioReactive) audio.Start();
+    }
+    public string? LastError => lastError;
+    public event Action? StateChanged;
+    public event Action? NextRequested;
+    public event Action? ActivateRequested;
+    public event Action? TestRequested;
+
+    public WallpaperEngine(Store store, nint messageWindow)
+    {
+        this.store = store;
+        sceneLog = new SceneLog(store.Root);
+        this.messageWindow = messageWindow;
+        notifications = HwndSource.FromHwnd(messageWindow);
+        notifications?.AddHook(Message);
+        powerCookie = RegisterPowerSettingNotification(messageWindow, in displayPower, 0);
+        WTSRegisterSessionNotification(messageWindow, 0);
+        RegisterHotKey(messageWindow, 1, 0x4003, 0x50);
+        RegisterHotKey(messageWindow, 2, 0x4003, 0x4E);
+        timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(40) };
+        timer.Tick += Tick;
+        timer.Start();
+    }
+
+    public Task<CoreWebView2Environment> EnvironmentTask()
+    {
+        if (environment is null || environment.IsFaulted) environment = Surface.CreateEnvironment(store.Root);
+        return environment;
+    }
+
+    public string SceneLogPath => sceneLog.Path;
+
+    public void SetPaused(bool value)
+    {
+        manualPaused = value;
+        if (!value && memoryPaused)
+        {
+            memoryPaused = false;
+            dirty = true;
+        }
+        StateChanged?.Invoke();
+    }
+
+    public void Apply(string target, Wallpaper item)
+    {
+        if (!item.CanApply) throw new InvalidOperationException(item.CompatibilityNotice);
+        var assignments = store.Settings.Assignments;
+        if (target == Store.Span) assignments.Clear();
+        else assignments.Remove(Store.Span);
+        assignments[target] = item.Id;
+        store.Save();
+        stage = "Назначение сохранено. Проверяю создание окна и загрузку.";
+        sceneLog.Write($"Назначены {item.Name} ({item.Kind}), экран {target}.");
+        lastError = null;
+        Invalidate();
+        StateChanged?.Invoke();
+    }
+
+    public void Clear(string? target = null)
+    {
+        if (target is null) store.Settings.Assignments.Clear();
+        else store.Settings.Assignments.Remove(target);
+        store.Save();
+        Invalidate();
+    }
+
+    public void Invalidate()
+    {
+        dirty = true;
+        nextAttempt = 0;
+    }
+
+    private nint Message(nint window, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (Desktop.ActivateMessage != 0 && (uint)message == Desktop.ActivateMessage)
+        {
+            ActivateRequested?.Invoke();
+            handled = true;
+            return 0;
+        }
+        if (Desktop.TestMessage != 0 && (uint)message == Desktop.TestMessage)
+        {
+            TestRequested?.Invoke();
+            handled = true;
+            return 0;
+        }
+        if ((uint)message == explorerRestart)
+        {
+            restartDesktop = true;
+            sceneLog.Write("Explorer: TaskbarCreated; запрошено восстановление обоев.");
+            Invalidate();
+        }
+        else if (message == 0x007E || message == 0x0219) Invalidate();
+        if (message == 0x02B1)
+        {
+            if (wParam == 7) locked = true;
+            if (wParam == 8) locked = false;
+        }
+        if (message == 0x0218)
+        {
+            if (wParam == 4) sleeping = true;
+            if (wParam == 7 || wParam == 18)
+            {
+                sleeping = false;
+                Invalidate();
+            }
+            if (wParam == 0x8013 && lParam != 0 &&
+                Marshal.PtrToStructure<Guid>(lParam) == displayPower && Marshal.ReadInt32(lParam, 16) >= 4)
+                displayOff = Marshal.ReadInt32(lParam, 20) == 0;
+        }
+        if (message == 0x0312)
+        {
+            if (wParam == 1) SetPaused(!manualPaused);
+            if (wParam == 2) NextRequested?.Invoke();
+            handled = true;
+        }
+        return 0;
+    }
+
+    private async void Tick(object? sender, EventArgs args)
+    {
+        if (ticking || disposed) return;
+        ticking = true;
+        try
+        {
+            long now = System.Environment.TickCount64;
+            if (!acceptanceTest && !manualPaused && now >= nextScheduleCheck)
+            {
+                nextScheduleCheck = now + 1000;
+                UpdateSchedule();
+            }
+
+            if (now >= nextSystemCheck)
+            {
+                nextSystemCheck = now + 450;
+                ReadPowerAndForeground();
+                if (!acceptanceTest) CheckMemory();
+                if (outputs.Count > 0 && outputs.Values.Any(output => output.Handle == 0 || !Desktop.IsWindow(output.Handle) ||
+                        !Desktop.IsWindow(output.Host.Parent) || !Desktop.IsWindow(output.Host.Icons) || output.Surface.Failed))
+                {
+                    if (outputs.Values.FirstOrDefault(output => output.Surface.Failed)?.Surface.Failure is { } failure)
+                        PublishError(failure);
+                    Invalidate();
+                }
+            }
+
+            if (dirty && now >= nextAttempt && (!memoryPaused || acceptanceTest) && !sleeping)
+            {
+                dirty = false;
+                await Synchronize();
+                PublishError(null);
+            }
+
+            bool globalPause = !acceptanceTest && (batteryPaused || rulePaused || locked || displayOff || sleeping || manualPaused);
+            bool needsAudio = !acceptanceTest && store.Settings.AudioReactive && !locked && !sleeping && !displayOff &&
+                (audioPreviews > 0 || !globalPause && outputs.Any(pair => pair.Value.Interactive && !covered.Contains(pair.Key)));
+            if (needsAudio) audio.Start();
+            else audio.Dispose();
+            int interval = outputs.Count == 0 ? 500 : globalPause ? 250 : 40;
+            if (timer.Interval.TotalMilliseconds != interval) timer.Interval = TimeSpan.FromMilliseconds(interval);
+            if (outputs.Count == 0) return;
+            var point = globalPause || !outputs.Values.Any(output => output.Interactive) ? System.Drawing.Point.Empty : Desktop.Pointer;
+            foreach ((string target, Output output) in outputs.ToArray())
+            {
+                if (disposed) break;
+                var bounds = output.Bounds;
+                bool hidden = !acceptanceTest && (covered.Contains(target) || locked || displayOff || sleeping);
+                await output.Surface.Update(acceptanceTest ? testSettings : store.Settings, globalPause || hidden,
+                    output.Interactive ? Math.Clamp((point.X - bounds.Left) / (double)bounds.Width, 0, 1) : .5,
+                    output.Interactive ? Math.Clamp((point.Y - bounds.Top) / (double)bounds.Height, 0, 1) : .5,
+                    output.Interactive ? audio.Level : 0, canHide: hidden);
+            }
+        }
+        catch (Exception error) when (!disposed)
+        {
+            PublishError(error.Message);
+            dirty = true;
+            nextAttempt = System.Environment.TickCount64 + 5000;
+        }
+        catch (Exception) when (disposed) { }
+        finally { ticking = false; }
+    }
+
+    private void PublishError(string? message)
+    {
+        if (lastError == message) return;
+        lastError = message;
+        if (message is not null) sceneLog.Write(message);
+        StateChanged?.Invoke();
+    }
+
+    private async Task Synchronize()
+    {
+        var desired = new Dictionary<string, (Wallpaper Item, Rectangle Bounds)>();
+        var items = store.List().ToDictionary(item => item.Id);
+        IEnumerable<KeyValuePair<string, string>> assignments = acceptanceTest
+            ? testAssignment is { } test ? [new(test.Target, test.Item.Id)] : []
+            : store.Settings.Assignments;
+        var screens = Forms.Screen.AllScreens;
+        foreach ((string key, string id) in assignments)
+        {
+            if (!items.TryGetValue(id, out var item) || !item.CanApply) continue;
+            if (key == Store.Span) desired[key] = (item, Forms.SystemInformation.VirtualScreen);
+            else if (screens.FirstOrDefault(screen => screen.DeviceName == key) is { } screen)
+                desired[key] = (item, screen.Bounds);
+        }
+
+        stage = "Поиск окна Explorer.";
+        IReadOnlyList<DesktopShell.Host> hosts = desired.Count == 0 ? [] : DesktopShell.FindHosts(sceneLog.Write);
+        if (hosts.Count > 1 && DesktopSystem.ReadAttachmentPreference() is { } preferred &&
+            hosts.Any(candidate => candidate.Method == preferred))
+        {
+            hosts = hosts.OrderByDescending(candidate => candidate.Method == preferred).ToArray();
+            sceneLog.Write("Приоритет по последней экранной проверке DirectX: " + preferred);
+        }
+        hostDetails = hosts.Count == 0 ? "Подходящие окна Explorer не обнаружены." : string.Join(Environment.NewLine, hosts);
+        bool reopen = restartDesktop;
+        restartDesktop = false;
+        foreach ((string key, Output output) in outputs.ToArray())
+        {
+            if (reopen || !hosts.Contains(output.Host) || !desired.TryGetValue(key, out var wanted) || wanted.Item.Id != output.Id ||
+                wanted.Bounds != output.Bounds || output.Surface.Failed || !Desktop.IsWindow(output.Handle))
+            {
+                outputs.Remove(key);
+                output.Close();
+            }
+        }
+        if (desired.Count == 0)
+        {
+            stage = store.Settings.Assignments.Count == 0 ? "Экран не назначен." : "Назначенный монитор сейчас недоступен.";
+            return;
+        }
+        sceneLog.Write(hostDetails);
+        if (hosts.Count == 0) throw new InvalidOperationException("Слой рабочего стола Explorer недоступен. " + hostDetails);
+        stage = "Запуск WebView2.";
+        var webEnvironment = await EnvironmentTask().WaitAsync(TimeSpan.FromSeconds(20));
+        sceneLog.Write("WebView2: " + webEnvironment.BrowserVersionString);
+        foreach ((string key, var wanted) in desired)
+        {
+            if (disposed) return;
+            if (outputs.ContainsKey(key)) continue;
+            HwndSource? window = null;
+            DesktopShell.Host selected = default;
+            var failures = new List<string>();
+            foreach (var candidate in hosts)
+            {
+                try
+                {
+                    sceneLog.Write("Проверка привязки: " + candidate);
+                    window = Desktop.CreateChild(candidate, wanted.Bounds, sceneLog.Write);
+                    selected = candidate;
+                    break;
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException)
+                {
+                    string failure = candidate.Method + ": " + error.Message;
+                    failures.Add(failure);
+                    sceneLog.Write(failure);
+                }
+            }
+            if (window is null)
+                throw new InvalidOperationException("Все попытки привязки отклонены: " + string.Join(" | ", failures));
+            var surface = new Surface(window.Handle, wanted.Bounds.Size);
+            var output = new Output(window, selected, surface, wanted.Item.Id, wanted.Bounds,
+                wanted.Item.Kind == "HTML" && wanted.Item.Details.Unsupported is null);
+            try
+            {
+                outputs.Add(key, output);
+                stage = "Загрузка " + wanted.Item.Kind + " для " + key + ".";
+                sceneLog.Write($"Создано окно {Desktop.Handle(window.Handle)}, {wanted.Bounds}.");
+                await surface.Open(webEnvironment, wanted.Item).WaitAsync(TimeSpan.FromSeconds(32));
+                if (disposed) return;
+                DesktopShell.Verify(output.Host, output.Handle, wanted.Bounds);
+                sceneLog.Write($"Win32 подтвердил родителя, видимость и границы окна {Desktop.Handle(output.Handle)}; WebView2 подтвердил готовность {wanted.Item.Kind}.");
+            }
+            catch
+            {
+                if (outputs.Remove(key) || !disposed) output.Close();
+                throw;
+            }
+        }
+        stage = "WebView2 и окна заднего плана готовы. Фактические пиксели проверяются отдельным тестом.";
+        StateChanged?.Invoke();
+    }
+
+    public string Diagnostics()
+    {
+        string browser = environment is { IsCompletedSuccessfully: true } ? environment.Result.BrowserVersionString :
+            environment is { IsFaulted: true } ? "ошибка запуска" : "ещё не создан";
+        var lines = new List<string>
+        {
+            "Windows: " + RuntimeInformation.OSDescription,
+            "WebView2: " + browser,
+            "Движок: " + stage,
+            hostDetails,
+            DesktopSystem.AnimationStatus(),
+            DesktopSystem.ConcurrentWallpapers(),
+            "GPU: WebView2 выбирает графический адаптер автоматически. Аппаратное ускорение не подтверждено.",
+            $"Пауза: вручную={manualPaused}, аккумулятор={batteryPaused}, блокировка={locked}, экран выключен={displayOff}, правило приложения={rulePaused}, перекрыто экранов={covered.Count}.",
+            "Последняя ошибка: " + (lastError ?? "нет")
+        };
+        foreach ((string target, Output output) in outputs)
+            lines.Add($"{target}: {output.Host.Method}, HWND {Desktop.Handle(output.Handle)}, {output.Bounds}, медиа={output.Surface.Ready}, приостановлено={output.Surface.IsSuspended}");
+        if (outputs.Count == 0) lines.Add("Активных окон рендеринга нет.");
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    public void LogDiagnostic(string message) => sceneLog.Write(message);
+
+    public void Restart()
+    {
+        restartDesktop = true;
+        lastError = null;
+        Invalidate();
+        sceneLog.Write("Ручной перезапуск рендерера.");
+    }
+
+    public void BeginAcceptanceTest(bool active)
+    {
+        acceptanceTest = active;
+        testAssignment = null;
+        Invalidate();
+    }
+
+    public void AssignAcceptanceTest(string target, Wallpaper item)
+    {
+        if (!acceptanceTest) throw new InvalidOperationException("Диагностический тест не запущен.");
+        testAssignment = (target, item);
+        lastError = null;
+        Invalidate();
+    }
+
+    public async Task WaitUntilReady(string target, Wallpaper item, CancellationToken token)
+    {
+        long end = Environment.TickCount64 + 40000;
+        while (Environment.TickCount64 < end)
+        {
+            token.ThrowIfCancellationRequested();
+            if (outputs.TryGetValue(target, out var output) && output.Id == item.Id && output.Surface.Ready)
+            {
+                DesktopShell.Verify(output.Host, output.Handle, output.Bounds);
+                return;
+            }
+            if (lastError is not null) throw new InvalidOperationException(lastError);
+            await Task.Delay(150, token);
+        }
+        throw new TimeoutException("Движок не подтвердил готовность окна обоев.");
+    }
+
+    private void ReadPowerAndForeground()
+    {
+        var settings = store.Settings;
+        batteryPaused = settings.PauseBattery && Forms.SystemInformation.PowerStatus.PowerLineStatus == Forms.PowerLineStatus.Offline;
+        Rectangle? foreground = Desktop.Foreground(out uint processId);
+        rulePaused = false;
+        covered = [];
+        if (foreground is not { } bounds || processId == 0 || processId == System.Environment.ProcessId) return;
+        if (!string.IsNullOrWhiteSpace(settings.PausedApps))
+        {
+            try
+            {
+                using var process = Process.GetProcessById((int)processId);
+                rulePaused = settings.PausedApps.Split([',', ';', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                    .Any(name => name.Equals(process.ProcessName, StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals(process.ProcessName + ".exe", StringComparison.OrdinalIgnoreCase));
+            }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+        }
+        foreach ((string target, Output output) in outputs)
+        {
+            var monitors = Forms.Screen.AllScreens.Where(screen => output.Bounds.IntersectsWith(screen.Bounds));
+            if (monitors.Any(screen =>
+                settings.PauseFullscreen && Fills(bounds, screen.Bounds) ||
+                settings.PauseCovered && Fills(bounds, screen.WorkingArea))) covered.Add(target);
+        }
+    }
+
+    private static bool Fills(Rectangle window, Rectangle target) =>
+        window.Left <= target.Left + 2 && window.Top <= target.Top + 2 &&
+        window.Right >= target.Right - 2 && window.Bottom >= target.Bottom - 2;
+
+    public IReadOnlyCollection<uint> ProcessIds()
+    {
+        var ids = new HashSet<uint> { (uint)System.Environment.ProcessId };
+        if (environment is { IsCompletedSuccessfully: true })
+        {
+            try
+            {
+                foreach (var info in environment.Result.GetProcessInfos()) ids.Add((uint)info.ProcessId);
+            }
+            catch (InvalidOperationException) { }
+            catch (COMException) { }
+        }
+        return ids;
+    }
+
+    private void CheckMemory()
+    {
+        int limit = store.Settings.MemoryLimitMb;
+        if (limit <= 0 || memoryPaused || outputs.Count == 0) return;
+        if (Usage.ReadMemory(ProcessIds()) <= limit * 1024L * 1024) return;
+        memoryPaused = true;
+        manualPaused = true;
+        foreach (var output in outputs.Values) output.Close();
+        outputs.Clear();
+        PublishError("Wallpaper memory limit reached / Достигнут лимит памяти");
+    }
+
+    private void UpdateSchedule()
+    {
+        var active = Rotation.Select(store.Settings.Schedules, DateTime.Now);
+        var targets = active.Select(item => item.Entry.Target).ToHashSet();
+        foreach (string target in activeSchedules.Keys.Where(target => !targets.Contains(target)).ToArray())
+            activeSchedules.Remove(target);
+        foreach (var selection in active)
+        {
+            string target = selection.Entry.Target;
+            string key = $"{selection.Entry.Name}|{selection.Started:O}|{selection.Index}|{selection.Id}";
+            if (activeSchedules.TryGetValue(target, out var current) && current == key) continue;
+            if (store.List().FirstOrDefault(item => item.Id == selection.Id && item.CanApply) is { } wallpaper)
+            {
+                Apply(target, wallpaper);
+                activeSchedules[target] = key;
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        timer.Stop();
+        audio.Dispose();
+        foreach (var output in outputs.Values) output.Close();
+        outputs.Clear();
+        notifications?.RemoveHook(Message);
+        if (powerCookie != 0) UnregisterPowerSettingNotification(powerCookie);
+        WTSUnRegisterSessionNotification(messageWindow);
+        UnregisterHotKey(messageWindow, 1);
+        UnregisterHotKey(messageWindow, 2);
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
+    [DllImport("user32.dll")] private static extern nint RegisterPowerSettingNotification(nint window, in Guid guid, uint flags);
+    [DllImport("user32.dll")] private static extern bool UnregisterPowerSettingNotification(nint registration);
+    [DllImport("wtsapi32.dll")] private static extern bool WTSRegisterSessionNotification(nint window, uint flags);
+    [DllImport("wtsapi32.dll")] private static extern bool WTSUnRegisterSessionNotification(nint window);
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(nint window, int id);
+}

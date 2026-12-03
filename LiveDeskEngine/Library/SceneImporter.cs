@@ -1,0 +1,223 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+namespace LiveDeskEngine.Library;
+
+internal static class SceneImporter
+{
+    private const int AssetLimit = 64 * 1024 * 1024;
+    private readonly record struct Asset(string Name, int Width, int Height);
+    private readonly record struct Layer(Asset Asset, double X, double Y, double Width, double Height,
+        double ScaleX, double ScaleY, double Angle, double Alpha, bool Fullscreen);
+
+    public sealed record Result(string File, string[] Unsupported, string? PackageVersion, int? ResourceCount);
+
+    public static Result Convert(string input, string destination, bool loose = false)
+    {
+        try
+        {
+            if (loose) return Render(new LooseScene(Path.GetDirectoryName(Path.GetFullPath(input))!), destination);
+            using var stream = File.OpenRead(input);
+            return Render(new ScenePackage(stream), destination);
+        }
+        catch (Exception error) when (error is EndOfStreamException or JsonException or DecoderFallbackException)
+        {
+            throw new InvalidDataException("Не удалось прочитать данные сцены.", error);
+        }
+    }
+
+    private static Result Render(ISceneResources package, string destination)
+    {
+        using var scene = package.ReadJson("scene.json");
+        JsonElement root = scene.RootElement;
+        JsonElement objects = Get(root, "objects");
+        if (objects.ValueKind != JsonValueKind.Array || objects.GetArrayLength() is < 1 or > 512)
+            throw new InvalidDataException("Scene must contain 1–512 objects.");
+
+        JsonElement settings = Get(root, "general");
+        JsonElement projection = Get(settings, "orthogonalprojection");
+        var files = new Dictionary<string, Asset>(StringComparer.OrdinalIgnoreCase);
+        var layers = new Dictionary<int, Layer>();
+        var unsupported = new SortedSet<string>(StringComparer.Ordinal);
+        if (Bool(Get(settings, "bloom")) || Bool(Get(settings, "hdr")))
+            unsupported.Add("Освещение HDR или bloom");
+        if (Bool(Get(settings, "cameraparallax")) || Bool(Get(settings, "camerashake")))
+            unsupported.Add("Анимированная камера");
+        int order = 0;
+        long remaining = 256L * 1024 * 1024;
+        foreach (var item in objects.EnumerateArray())
+        {
+            int index = order++;
+            if (Value(Get(item, "visible")).ValueKind == JsonValueKind.False) continue;
+
+            string? modelName = GetString(item, "image");
+            if (modelName is null)
+            {
+                unsupported.Add(GetString(item, "particle") is not null ? "Оригинальные системы частиц" :
+                    GetString(item, "sound") is not null ? "Звук оригинальной сцены" : "Объект сцены, включая 3D или скриптовый объект");
+                continue;
+            }
+            try
+            {
+                using var model = package.ReadJson(modelName);
+                JsonElement modelData = model.RootElement;
+                string materialName = GetString(modelData, "material") ?? throw new InvalidDataException("Missing model material.");
+                using var material = package.ReadJson(materialName);
+                JsonElement passes = Get(material.RootElement, "passes");
+                if (passes.ValueKind != JsonValueKind.Array || passes.GetArrayLength() == 0)
+                    throw new InvalidDataException("Missing material passes.");
+                JsonElement pass = passes[0];
+                JsonElement textures = Get(pass, "textures");
+                string? texture = textures.ValueKind == JsonValueKind.Array && textures.GetArrayLength() > 0
+                    ? StringValue(textures[0]) : GetString(textures, "0");
+                if (texture is null) throw new InvalidDataException("Missing base texture.");
+
+                if (HasItems(Get(item, "effects")) || passes.GetArrayLength() > 1 || Bool(Get(modelData, "passthrough")))
+                    unsupported.Add("Многопроходные материалы и эффекты");
+                if (HasItems(Get(item, "animationlayers")) || GetString(modelData, "puppet") is not null)
+                    unsupported.Add("Таймлайн или скелетная анимация");
+                if (HasItems(Get(item, "instance")) || HasDynamicSettings(item))
+                    unsupported.Add("Динамические параметры и сценические скрипты");
+                if (GetString(pass, "shader") is string shader && shader is not ("genericimage" or "genericimage4" or "image"))
+                    unsupported.Add("Оригинальный шейдер: " + shader[..Math.Min(120, shader.Length)]);
+                if (GetString(pass, "blending") is string blend && blend is not ("translucent" or "normal") ||
+                    textures.ValueKind == JsonValueKind.Array && textures.GetArrayLength() > 1)
+                    unsupported.Add("Специальное смешивание и дополнительные текстуры");
+
+                string resource = FindTexture(package, texture);
+                if (!files.TryGetValue(resource, out Asset asset))
+                {
+                    asset = ExportTexture(package, resource, destination, files.Count, ref remaining);
+                    files.Add(resource, asset);
+                }
+                var layerSize = Vector(Get(item, "size"));
+                var location = Vector(Get(item, "origin"), fallback: double.NaN);
+                var scale = Vector(Get(item, "scale"), fallback: 1);
+                var angles = Vector(Get(item, "angles"));
+                double width = Dimension(layerSize.X, Number(Get(modelData, "width"), asset.Width));
+                double height = Dimension(layerSize.Y, Number(Get(modelData, "height"), asset.Height));
+                double alpha = Math.Clamp(Number(Get(item, "alpha"), 1), 0, 1);
+                var parallax = Vector(Get(item, "parallaxDepth"));
+                if (parallax.X != 0 || parallax.Y != 0 || angles.X != 0 || angles.Y != 0 ||
+                    Number(Get(item, "brightness"), 1) != 1 || Number(Get(item, "colorBlendMode"), 0) != 0 ||
+                    GetString(item, "alignment") is string alignment && alignment != "center" ||
+                    Get(item, "parent").ValueKind == JsonValueKind.Number)
+                    unsupported.Add("Трёхмерная трансформация, параллакс или дополнительные параметры слоя");
+                layers.Add(index, new(asset, location.X, location.Y, width, height, scale.X, scale.Y, angles.Z * 180 / Math.PI, alpha,
+                    Bool(Get(modelData, "fullscreen"))));
+            }
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or JsonException or DecoderFallbackException)
+            {
+                unsupported.Add("Текстура или модель недоступна для отрисовки");
+            }
+        }
+
+        if (layers.Count == 0) unsupported.Add("Нет базовых 2D-слоёв для предпросмотра");
+        double viewWidth = Dimension(Number(Get(projection, "width"), 0), layers.Count == 0 ? 1920 : layers.Values.Max(layer => layer.Width));
+        double viewHeight = Dimension(Number(Get(projection, "height"), 0), layers.Count == 0 ? 1080 : layers.Values.Max(layer => layer.Height));
+        var color = Vector(Get(settings, "clearcolor"));
+        var html = new StringBuilder("""
+            <!doctype html><html><head><meta charset="utf-8"><title>LiveDesk · Scene</title>
+            <style>html,body,svg{margin:0;width:100%;height:100%;display:block;overflow:hidden}
+            aside{position:fixed;top:.75rem;left:.75rem;right:.75rem;padding:.65rem;background:#111e;color:#fff;font:14px system-ui}
+            </style></head><body>
+            """);
+        if (unsupported.Count > 0) html.Append("<aside>Предпросмотр базовых слоёв. Установка недоступна: оригинальные эффекты этой сцены пока не поддерживаются.</aside>");
+        html.Append(CultureInfo.InvariantCulture,
+            $"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {viewWidth} {viewHeight}' preserveAspectRatio='xMidYMid slice' style='background:rgb({Channel(color.X)},{Channel(color.Y)},{Channel(color.Z)})'>");
+        for (int index = 0; index < order; index++)
+        {
+            if (!layers.TryGetValue(index, out var layer)) continue;
+            double x = double.IsNaN(layer.X) ? viewWidth / 2 : layer.X;
+            double y = double.IsNaN(layer.Y) ? viewHeight / 2 : viewHeight - layer.Y;
+            if (layer.Fullscreen)
+            {
+                html.Append(CultureInfo.InvariantCulture,
+                    $"<image href='{layer.Asset.Name}' width='{viewWidth}' height='{viewHeight}' opacity='{layer.Alpha}' preserveAspectRatio='none'/>");
+                continue;
+            }
+            html.Append(CultureInfo.InvariantCulture,
+                $"<g transform='translate({x} {y}) rotate({-layer.Angle}) scale({layer.ScaleX} {layer.ScaleY})' opacity='{layer.Alpha}'>");
+            html.Append(CultureInfo.InvariantCulture,
+                $"<image href='{layer.Asset.Name}' x='{-layer.Width / 2}' y='{-layer.Height / 2}' width='{layer.Width}' height='{layer.Height}' preserveAspectRatio='none'/></g>");
+        }
+        html.Append("</svg></body></html>");
+        string path = Path.Combine(destination, "index.html");
+        File.WriteAllText(path, html.ToString());
+        var packed = package as ScenePackage;
+        return new(path, unsupported.ToArray(), packed?.Version, packed?.ResourceCount);
+    }
+
+    private static bool HasDynamicSettings(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Object && value.EnumerateObject().Any(property =>
+            property.Name.Equals("script", StringComparison.OrdinalIgnoreCase) ||
+            property.Value.ValueKind == JsonValueKind.Object &&
+            (property.Value.TryGetProperty("script", out _) || property.Value.TryGetProperty("user", out _)));
+
+    private static string FindTexture(ISceneResources package, string texture)
+    {
+        string safe = ScenePackage.Normalize(texture);
+        string prefixed = safe.StartsWith("materials/", StringComparison.OrdinalIgnoreCase) ? safe : "materials/" + safe;
+        var candidates = new[] { prefixed, safe };
+        foreach (string candidate in candidates)
+        {
+            if (package.Contains(candidate)) return candidate;
+            if (package.Contains(candidate + ".tex")) return candidate + ".tex";
+        }
+        throw new InvalidDataException("Missing packaged scene texture.");
+    }
+
+    private static Asset ExportTexture(ISceneResources package, string resource, string destination, int index, ref long remaining)
+    {
+        byte[] bytes = package.Read(resource, AssetLimit);
+        string name = "layer-" + index.ToString(CultureInfo.InvariantCulture);
+        string basePath = Path.Combine(destination, name);
+        if (Path.GetExtension(resource).Equals(".tex", StringComparison.OrdinalIgnoreCase))
+        {
+            var texture = SceneTexture.Convert(bytes, basePath, ref remaining);
+            return new(name + texture.Extension, texture.Width, texture.Height);
+        }
+        string extension = SceneTexture.ImageExtension(bytes) ?? throw new InvalidDataException("Unknown scene image.");
+        if (bytes.Length > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
+        remaining -= bytes.Length;
+        File.WriteAllBytes(basePath + extension, bytes);
+        return new(name + extension, 1920, 1080);
+    }
+
+    private static JsonElement Get(JsonElement parent, string name) =>
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : default;
+    private static JsonElement Value(JsonElement entry) => entry.ValueKind == JsonValueKind.Object ? Get(entry, "value") : entry;
+    private static string? GetString(JsonElement element, string name) => StringValue(Get(element, name));
+    private static string? StringValue(JsonElement element) => element.ValueKind == JsonValueKind.String ? element.GetString() : null;
+    private static bool Bool(JsonElement value) => Value(value).ValueKind == JsonValueKind.True;
+    private static bool HasItems(JsonElement element) => element.ValueKind == JsonValueKind.Array && element.GetArrayLength() > 0 ||
+        element.ValueKind == JsonValueKind.Object && element.EnumerateObject().Any();
+
+    private static double Number(JsonElement value, double fallback)
+    {
+        value = Value(value);
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double number)) return Bounded(number, fallback);
+        return Parse(StringValue(value), fallback);
+    }
+
+    private static (double X, double Y, double Z) Vector(JsonElement value, double fallback = 0)
+    {
+        value = Value(value);
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            int length = value.GetArrayLength();
+            return (length > 0 ? Number(value[0], fallback) : fallback,
+                length > 1 ? Number(value[1], fallback) : fallback, length > 2 ? Number(value[2], fallback) : fallback);
+        }
+        string[] items = StringValue(value)?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        return (Parse(items.ElementAtOrDefault(0), fallback), Parse(items.ElementAtOrDefault(1), fallback),
+            Parse(items.ElementAtOrDefault(2), fallback));
+    }
+
+    private static double Parse(string? text, double fallback) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? Bounded(value, fallback) : fallback;
+    private static double Bounded(double value, double fallback) => double.IsFinite(value) && Math.Abs(value) <= 100000 ? value : fallback;
+    private static double Dimension(double value, double fallback) => value > 0 ? Math.Min(value, 16384) : Math.Clamp(fallback, 1, 16384);
+    private static int Channel(double value) => (int)Math.Round(Math.Clamp(value, 0, 1) * 255);
+}

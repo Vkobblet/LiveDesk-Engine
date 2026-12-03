@@ -1,0 +1,179 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+using BCnEncoder.Decoder;
+using BCnEncoder.Shared;
+using K4os.Compression.LZ4;
+
+namespace LiveDeskEngine.Library;
+
+internal static class SceneTexture
+{
+    private const int DataLimit = 64 * 1024 * 1024;
+
+    public static (string Extension, int Width, int Height) Convert(byte[] texture, string outputBase, ref long remaining)
+    {
+        using var input = new BinaryReader(new MemoryStream(texture, writable: false));
+        if (Tag(input) != "TEXV0005" || Tag(input) != "TEXI0001") throw Unsupported();
+        int encoding = input.ReadInt32();
+        int flags = input.ReadInt32();
+        if ((flags & 32) != 0) throw Unsupported();
+        int textureWidth = input.ReadInt32(), textureHeight = input.ReadInt32();
+        int imageWidth = input.ReadInt32(), imageHeight = input.ReadInt32();
+        input.ReadInt32();
+        string container = Tag(input);
+        if (input.ReadInt32() != 1) throw Unsupported();
+        bool embedded = false;
+        switch (container)
+        {
+            case "TEXB0001":
+            case "TEXB0002":
+                break;
+            case "TEXB0003":
+                embedded = input.ReadInt32() >= 0;
+                break;
+            case "TEXB0004":
+                int format = input.ReadInt32();
+                if (input.ReadInt32() == 1 || format < 0) throw Unsupported();
+                embedded = true;
+                break;
+            default:
+                throw Unsupported();
+        }
+
+        if (input.ReadInt32() is < 1 or > 32) throw Unsupported();
+        int width = input.ReadInt32(), height = input.ReadInt32();
+        if (width is < 1 or > 8192 || height is < 1 or > 8192 || (long)width * height * 4 > DataLimit)
+            throw new InvalidDataException("Scene texture dimensions exceed the limit.");
+
+        int rowWidth = imageWidth > 0 && imageWidth <= width && textureWidth == width ? imageWidth : width;
+        int rowCount = imageHeight > 0 && imageHeight <= height && textureHeight == height ? imageHeight : height;
+        bool compressed = false;
+        int unpacked = 0;
+        if (container != "TEXB0001")
+        {
+            int compression = input.ReadInt32();
+            if (compression is < 0 or > 1) throw Unsupported();
+            compressed = compression == 1;
+            unpacked = input.ReadInt32();
+        }
+        int length = input.ReadInt32();
+        if (length <= 0 || length > Math.Min(DataLimit, input.BaseStream.Length - input.BaseStream.Position))
+            throw new InvalidDataException("Invalid scene texture size.");
+
+        int expected = embedded ? 0 : encoding switch
+        {
+            0 => width * height * 4,
+            8 => width * height * 2,
+            9 => width * height,
+            4 or 6 => ((width + 3) / 4) * ((height + 3) / 4) * 16,
+            7 => ((width + 3) / 4) * ((height + 3) / 4) * 8,
+            _ => throw Unsupported()
+        };
+        int decodedSize = compressed ? unpacked : length;
+        if (decodedSize is < 1 or > DataLimit || (!embedded && decodedSize != expected))
+            throw new InvalidDataException("Invalid decoded scene texture size.");
+        if (remaining < (embedded ? decodedSize : (long)rowWidth * rowCount * 4))
+            throw new InvalidDataException("Decoded scene textures exceed the size limit.");
+
+        byte[] data = input.ReadBytes(length);
+        if (compressed)
+        {
+            var output = new byte[decodedSize];
+            if (LZ4Codec.Decode(data.AsSpan(), output.AsSpan()) != decodedSize)
+                throw new InvalidDataException("Invalid LZ4 scene texture.");
+            data = output;
+        }
+        if (embedded)
+        {
+            string extension = ImageExtension(data) ?? throw Unsupported();
+            if ((flags & 4) != 0 && extension != ".gif") throw Unsupported();
+            remaining -= data.Length;
+            File.WriteAllBytes(outputBase + extension, data);
+            return (extension, width, height);
+        }
+
+        if ((flags & 4) != 0) throw Unsupported();
+        ReadOnlySpan<byte> rgba = data;
+        if (encoding is 8 or 9)
+        {
+            int channels = encoding == 8 ? 2 : 1;
+            var expanded = new byte[width * height * 4];
+            for (int i = 0, index = 0; i < expanded.Length; i += 4, index += channels)
+            {
+                expanded[i] = data[index];
+                expanded[i + 1] = channels == 2 ? data[index + 1] : (byte)0;
+                expanded[i + 3] = 255;
+            }
+            rgba = expanded;
+        }
+        else if (encoding != 0)
+        {
+            var format = encoding switch
+            {
+                4 => CompressionFormat.Bc3,
+                6 => CompressionFormat.Bc2,
+                _ => CompressionFormat.Bc1WithAlpha
+            };
+            rgba = MemoryMarshal.AsBytes(new BcDecoder().DecodeRaw(data, width, height, format).AsSpan());
+        }
+        remaining -= (long)rowWidth * rowCount * 4;
+        using var destination = File.Create(outputBase + ".png");
+        WritePng(destination, rgba, width, rowWidth, rowCount);
+        return (".png", rowWidth, rowCount);
+    }
+
+    public static string? ImageExtension(ReadOnlySpan<byte> image)
+    {
+        if (image.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) return ".png";
+        if (image.StartsWith(new byte[] { 255, 216, 255 })) return ".jpg";
+        if (image.StartsWith("GIF87a"u8) || image.StartsWith("GIF89a"u8)) return ".gif";
+        if (image.Length >= 12 && image.StartsWith("RIFF"u8) && image[8..].StartsWith("WEBP"u8)) return ".webp";
+        return null;
+    }
+
+    private static string Tag(BinaryReader input)
+    {
+        byte[] tag = input.ReadBytes(9);
+        if (tag.Length != 9 || tag[8] != 0) throw Unsupported();
+        return Encoding.ASCII.GetString(tag, 0, 8);
+    }
+
+    private static InvalidDataException Unsupported() => new("Формат текстуры сцены не поддерживается. / Unsupported scene texture.");
+
+    private static void WritePng(Stream output, ReadOnlySpan<byte> rgba, int stride, int width, int height)
+    {
+        output.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+        Span<byte> header = stackalloc byte[13];
+        header.Clear();
+        BinaryPrimitives.WriteInt32BigEndian(header, width);
+        BinaryPrimitives.WriteInt32BigEndian(header[4..], height);
+        header[8] = 8;
+        header[9] = 6;
+        WriteChunk(output, "IHDR"u8, header);
+        using var compressed = new MemoryStream();
+        using (var deflater = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            for (int row = 0; row < height; row++)
+            {
+                deflater.WriteByte(0);
+                deflater.Write(rgba.Slice(row * stride * 4, width * 4));
+            }
+        }
+        WriteChunk(output, "IDAT"u8, compressed.GetBuffer().AsSpan(0, (int)compressed.Length));
+        WriteChunk(output, "IEND"u8, []);
+    }
+
+    private static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+    {
+        Span<byte> number = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(number, data.Length);
+        output.Write(number);
+        output.Write(type);
+        output.Write(data);
+        uint crc = Crc32.Append(Crc32.Append(uint.MaxValue, type), data);
+        BinaryPrimitives.WriteUInt32BigEndian(number, ~crc);
+        output.Write(number);
+    }
+}
