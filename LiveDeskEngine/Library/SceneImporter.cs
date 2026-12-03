@@ -44,6 +44,7 @@ internal static class SceneImporter
             unsupported.Add("Освещение HDR или bloom");
         if (Bool(Get(settings, "cameraparallax")) || Bool(Get(settings, "camerashake")))
             unsupported.Add("Анимированная камера");
+        var inspectedEffects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int order = 0;
         long remaining = 256L * 1024 * 1024;
         foreach (var item in objects.EnumerateArray())
@@ -51,11 +52,16 @@ internal static class SceneImporter
             int index = order++;
             if (Value(Get(item, "visible")).ValueKind == JsonValueKind.False) continue;
 
+            InspectEffects(package, Get(item, "effects"), inspectedEffects, unsupported);
             string? modelName = GetString(item, "image");
             if (modelName is null)
             {
                 unsupported.Add(GetString(item, "particle") is not null ? "Оригинальные системы частиц" :
-                    GetString(item, "sound") is not null ? "Звук оригинальной сцены" : "Объект сцены, включая 3D или скриптовый объект");
+                    Get(item, "sound").ValueKind is JsonValueKind.String or JsonValueKind.Array ? "Звук оригинальной сцены" :
+                    Get(item, "text").ValueKind is JsonValueKind.String or JsonValueKind.Object ? "Текст и шрифты оригинальной сцены" :
+                    "Объект сцены, включая 3D или скриптовый объект");
+                if (GetString(Get(item, "text"), "script") is not null)
+                    unsupported.Add("Сценический скрипт текста");
                 continue;
             }
             try
@@ -67,6 +73,8 @@ internal static class SceneImporter
                 JsonElement passes = Get(material.RootElement, "passes");
                 if (passes.ValueKind != JsonValueKind.Array || passes.GetArrayLength() == 0)
                     throw new InvalidDataException("Missing material passes.");
+                foreach (var materialPass in passes.EnumerateArray())
+                    RecordShader(materialPass, unsupported);
                 JsonElement pass = passes[0];
                 JsonElement textures = Get(pass, "textures");
                 string? texture = textures.ValueKind == JsonValueKind.Array && textures.GetArrayLength() > 0
@@ -79,8 +87,6 @@ internal static class SceneImporter
                     unsupported.Add("Таймлайн или скелетная анимация");
                 if (HasItems(Get(item, "instance")) || HasDynamicSettings(item))
                     unsupported.Add("Динамические параметры и сценические скрипты");
-                if (GetString(pass, "shader") is string shader && shader is not ("genericimage" or "genericimage4" or "image"))
-                    unsupported.Add("Оригинальный шейдер: " + shader[..Math.Min(120, shader.Length)]);
                 if (GetString(pass, "blending") is string blend && blend is not ("translucent" or "normal") ||
                     textures.ValueKind == JsonValueKind.Array && textures.GetArrayLength() > 1)
                     unsupported.Add("Специальное смешивание и дополнительные текстуры");
@@ -188,6 +194,49 @@ internal static class SceneImporter
     private static JsonElement Get(JsonElement parent, string name) =>
         parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : default;
     private static JsonElement Value(JsonElement entry) => entry.ValueKind == JsonValueKind.Object ? Get(entry, "value") : entry;
+    private static void InspectEffects(ISceneResources package, JsonElement effects, HashSet<string> inspected, SortedSet<string> unsupported)
+    {
+        if (effects.ValueKind != JsonValueKind.Array) return;
+        foreach (var effect in effects.EnumerateArray())
+        {
+            if (GetString(effect, "file") is not { } name) continue;
+            if (inspected.Contains(name)) continue;
+            if (inspected.Count >= 64)
+            {
+                unsupported.Add("Часть эффектов не проверена из-за лимита анализа");
+                return;
+            }
+            inspected.Add(name);
+            unsupported.Add("Оригинальный эффект: " + name[..Math.Min(120, name.Length)]);
+            try
+            {
+                using var document = package.ReadJson(name);
+                var passes = Get(document.RootElement, "passes");
+                if (passes.ValueKind != JsonValueKind.Array) continue;
+                foreach (var pass in passes.EnumerateArray().Take(32))
+                {
+                    RecordShader(pass, unsupported);
+                    if (GetString(pass, "material") is not { } material) continue;
+                    using var materialDocument = package.ReadJson(material);
+                    var materialPasses = Get(materialDocument.RootElement, "passes");
+                    if (materialPasses.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var materialPass in materialPasses.EnumerateArray())
+                        RecordShader(materialPass, unsupported);
+                }
+            }
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or JsonException or DecoderFallbackException)
+            {
+                unsupported.Add("Недоступен ресурс эффекта: " + name[..Math.Min(120, name.Length)]);
+            }
+        }
+    }
+
+    private static void RecordShader(JsonElement pass, SortedSet<string> unsupported)
+    {
+        if (GetString(pass, "shader") is string shader && shader is not ("genericimage" or "genericimage4" or "image"))
+            unsupported.Add("Оригинальный шейдер: " + shader[..Math.Min(120, shader.Length)]);
+    }
+
     private static string? GetString(JsonElement element, string name) => StringValue(Get(element, name));
     private static string? StringValue(JsonElement element) => element.ValueKind == JsonValueKind.String ? element.GetString() : null;
     private static bool Bool(JsonElement value) => Value(value).ValueKind == JsonValueKind.True;

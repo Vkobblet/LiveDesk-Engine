@@ -10,20 +10,23 @@ internal static class SceneSmoke
     {
         string package = Path.Combine(directory, "scene.pkg");
         byte[] baseTexture = MakeTexture([16, 96, 224, 255, 40, 0, 0, 255], format: 0, width: 2, height: 1);
-        byte[] bc1 = MakeTexture([0, 248, 0, 0, 0, 0, 0, 0], format: 7, width: 4, height: 4, compress: true);
+        byte[] bc1 = MakeTexture([0, 248, 0, 0, 0, 0, 0, 0], format: 7, width: 4, height: 4, compress: true, modernContainer: true);
         (string Name, byte[] Data)[] files =
         [
             ("scene.json", Bytes("""
                 {"general":{"orthogonalprojection":{"width":16,"height":12}},
                  "objects":[{"image":"models/base.json","origin":"8 6 0","size":"16 12"},
-                 {"image":"models/front.json","origin":"4 3 0","size":"2 2","alpha":0.5,"effects":[{}]},
-                 {"particle":"particles/presets/snowflat.json","instanceoverride":{"count":2}}]}
+                 {"image":"models/front.json","origin":"4 3 0","size":"2 2","alpha":0.5,"effects":[{"file":"effects/test.json"},{"file":"effects/missing.json"}]},
+                 {"particle":"particles/presets/snowflat.json","instanceoverride":{"count":2}},
+                 {"sound":["sounds/test.wav"]},{"text":{"script":"fixture"}}]}
                 """)),
             ("models/base.json", Bytes("""{"material":"materials/base.json"}""")),
             ("models/front.json", Bytes("""{"material":"materials/front.json"}""")),
             ("materials/base.json", Bytes("""{"passes":[{"textures":["base"]}]}""")),
             ("materials/front.json", Bytes("""{"passes":[{"textures":["front"]}]}""")),
             ("particles/presets/snowflat.json", Bytes("""{"emitter":[{"rate":15}]}""")),
+            ("effects/test.json", Bytes("""{"passes":[{"material":"materials/effect.json"}]}""")),
+            ("materials/effect.json", Bytes("""{"passes":[{"shader":"effects/test"},{"shader":"effects/second-pass"}]}""")),
             ("materials/base.tex", baseTexture),
             ("materials/front.tex", bc1)
         ];
@@ -38,11 +41,15 @@ internal static class SceneSmoke
         Check(imported.Details.PackageVersion == "PKGV0001" && imported.Details.ResourceCount == files.Length &&
             File.ReadAllBytes(imported.OriginalFile!).SequenceEqual(File.ReadAllBytes(package)),
             "Original package bytes and resource catalog metadata are preserved");
+        Check(imported.Details.Unsupported is { } reasons && reasons.Contains("Оригинальный шейдер: effects/second-pass") &&
+            reasons.Contains("Недоступен ресурс эффекта: effects/missing.json") &&
+            reasons.Contains("Звук оригинальной сцены") && reasons.Contains("Сценический скрипт текста"),
+            "Scene reports secondary shaders, missing effect packages, audio arrays and text scripts");
         string folder = Path.GetDirectoryName(imported.File)!;
         Check(ReadFirstPixel(Path.Combine(folder, "layer-0.png")).SequenceEqual(new byte[] { 0, 16, 96, 224, 255 }),
             "RGBA scene texture is exported as PNG");
         Check(ReadFirstPixel(Path.Combine(folder, "layer-1.png")).SequenceEqual(new byte[] { 0, 255, 0, 0, 255 }),
-            "LZ4 and BC1 scene texture is decoded and exported as PNG");
+            "TEXB0004 with an LZ4-compressed BC1 image is exported as PNG");
 
         string zipPath = Path.Combine(directory, "nested-scene.zip");
         using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
@@ -131,7 +138,7 @@ internal static class SceneSmoke
         }
     }
 
-    private static byte[] MakeTexture(byte[] data, int format, int width, int height, bool compress = false)
+    private static byte[] MakeTexture(byte[] data, int format, int width, int height, bool compress = false, bool modernContainer = false)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
@@ -143,8 +150,13 @@ internal static class SceneSmoke
         writer.Write(width);
         writer.Write(height);
         writer.Write(0);
-        writer.Write(Bytes(compress ? "TEXB0002\0" : "TEXB0001\0"));
+        writer.Write(Bytes(modernContainer ? "TEXB0004\0" : compress ? "TEXB0002\0" : "TEXB0001\0"));
         writer.Write(1);
+        if (modernContainer)
+        {
+            writer.Write(-1); // raw block data, not an embedded image
+            writer.Write(0);  // not a video texture
+        }
         writer.Write(1);
         writer.Write(width);
         writer.Write(height);
