@@ -788,3 +788,667 @@ diff --git a/crates/rinka-host/src/preview.rs b/crates/rinka-host/src/preview.rs
 +        Ok(())
 +    }
 +}
+diff --git a/crates/rinka-engine/src/project.rs b/crates/rinka-engine/src/project.rs
+--- a/crates/rinka-engine/src/project.rs
++++ b/crates/rinka-engine/src/project.rs
+@@ -348,7 +348,34 @@
+     pub passes: Vec<EffectPass>,
+ }
+
+-/// One full-layer shader pass. Slot 0 is the layer as rendered so far.
++impl Effect {
++    /// Scratch storage is local to this effect. A renderer may recycle its
++    /// allocation between effects because every read is dominated by a write.
++    pub(crate) fn uses_scratch(&self) -> Result<bool, &'static str> {
++        let mut written = false;
++        for pass in &self.passes {
++            let mut used = [false; 8];
++            for &slot in &pass.scratch_slots {
++                let Some(slot_used) = used.get_mut(slot as usize) else {
++                    return Err("named render target sampler exceeds slot 7");
++                };
++                if *slot_used {
++                    return Err("duplicate named render target sampler");
++                }
++                *slot_used = true;
++                if !written || pass.scratch_write {
++                    return Err(
++                        "named render target read has no earlier write or would alias its output",
++                    );
++                }
++            }
++            written |= pass.scratch_write;
++        }
++        Ok(written)
++    }
++}
++
++/// One full-layer shader pass. Slot 0 defaults to the current layer image.
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[serde(deny_unknown_fields)]
+ pub struct EffectPass {
+@@ -357,6 +384,12 @@
+     /// Texture path per slot (index 0 is ignored).
+     #[serde(default)]
+     pub textures: Vec<Option<String>>,
++    /// Write to this effect's scratch target instead of advancing the layer.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub scratch_write: bool,
++    /// Sampler slots reading this effect's scratch target.
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub scratch_slots: Vec<u32>,
+     /// Uniform values by uniform name.
+     #[serde(default)]
+     pub values: std::collections::BTreeMap<String, Vec<f32>>,
+diff --git a/crates/rinka-engine/src/scene.rs b/crates/rinka-engine/src/scene.rs
+--- a/crates/rinka-engine/src/scene.rs
++++ b/crates/rinka-engine/src/scene.rs
+@@ -49,6 +49,8 @@
+     Attach(String, String),
+     #[error("particle layer {0} cannot use a color blend")]
+     ColorBlend(String),
++    #[error("unsupported named render target: {0}")]
++    NamedTarget(&'static str),
+ }
+
+ const LAYER_SHADER: &str = r#"
+@@ -843,6 +845,7 @@
+         assets: &SceneAssets,
+         target_format: wgpu::TextureFormat,
+     ) -> Result<Self, SceneError> {
++        let mut scratch_bytes = 0u64;
+         let layer_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+             label: Some("rinka layer"),
+             entries: &[
+@@ -984,16 +987,15 @@
+             });
+
+             // Effect chain.
+-            let effect_passes: Vec<_> = layer
+-                .effects
+-                .iter()
+-                .filter(|e| e.visible)
+-                .flat_map(|e| e.passes.iter())
+-                .collect();
++            let effects: Vec<_> = layer.effects.iter().filter(|e| e.visible).collect();
+             let mut passes = Vec::new();
+             let mut buffers = Vec::new();
+             let mut final_view = texture.image.view().clone();
+-            if !effect_passes.is_empty() {
++            let mut scratch = false;
++            for effect in &effects {
++                scratch |= effect.uses_scratch().map_err(SceneError::NamedTarget)?;
++            }
++            if effects.iter().any(|e| !e.passes.is_empty()) {
+                 let (w, h) = (
+                     texture.image.texture_width(),
+                     texture.image.texture_height(),
+@@ -1003,7 +1005,20 @@
+                     (w as f32 * k).round().max(1.0) as u32,
+                     (h as f32 * k).round().max(1.0) as u32,
+                 );
+-                for _ in 0..2 {
++                if scratch {
++                    if (w, h) != size {
++                        return Err(SceneError::NamedTarget(
++                            "unit scale exceeds the effect dimension limit",
++                        ));
++                    }
++                    scratch_bytes += u64::from(size.0) * u64::from(size.1) * 4;
++                    if scratch_bytes > 128 * 1024 * 1024 {
++                        return Err(SceneError::NamedTarget(
++                            "scene scratch textures exceed 128 MiB",
++                        ));
++                    }
++                }
++                for _ in 0..(2 + usize::from(scratch)) {
+                     buffers.push(device.create_texture(&wgpu::TextureDescriptor {
+                         label: Some("rinka effect buffer"),
+                         size: wgpu::Extent3d {
+@@ -1026,13 +1041,15 @@
+                     .collect();
+                 let mut input = texture.image.view().clone();
+                 let mut input_size = (w, h);
+-                for (i, pass) in effect_passes.iter().enumerate() {
++                let mut ping = 0;
++                let scratch_input = views.get(2).map(|view| (view, size));
++                for pass in effects.iter().flat_map(|effect| &effect.passes) {
+                     let info: &ShaderInfo = content
+                         .shaders
+                         .get(&pass.shader)
+                         .ok_or_else(|| SceneError::Shader(pass.shader.clone()))?;
+                     let (vs, fs) = &modules[pass.shader.as_str()];
+-                    let output = &views[i % 2];
++                    let output = &views[if pass.scratch_write { 2 } else { ping }];
+                     let built = build_pass(
+                         device,
+                         info,
+@@ -1041,13 +1058,17 @@
+                         &textures,
+                         &white,
+                         (&input, input_size),
++                        scratch_input,
+                         &clamp_sampler,
+                         output,
+                         (content.width, content.height),
+                     );
+                     passes.push(built);
+-                    input = output.clone();
+-                    input_size = size;
++                    if !pass.scratch_write {
++                        input = output.clone();
++                        input_size = size;
++                        ping ^= 1;
++                    }
+                 }
+                 final_view = input;
+             }
+@@ -1574,6 +1595,7 @@
+     textures: &HashMap<&str, Texture>,
+     white: &GpuImage,
+     (input, input_size): (&wgpu::TextureView, (u32, u32)),
++    scratch: Option<(&wgpu::TextureView, (u32, u32))>,
+     clamp_sampler: &wgpu::Sampler,
+     output: &wgpu::TextureView,
+     canvas: (u32, u32),
+@@ -1624,7 +1646,10 @@
+     }
+     let mut slot_views: Vec<(u32, wgpu::TextureView, wgpu::Sampler, (u32, u32))> = Vec::new();
+     for &slot in &info.textures {
+-        let (view, sampler, size) = if slot == 0 {
++        let (view, sampler, size) = if pass.scratch_slots.contains(&slot) {
++            let (view, size) = scratch.expect("validated scratch reference");
++            (view.clone(), clamp_sampler.clone(), size)
++        } else if slot == 0 {
+             (input.clone(), clamp_sampler.clone(), input_size)
+         } else {
+             let path = pass.textures.get(slot as usize).and_then(|p| p.as_deref());
+diff --git a/crates/rinka-import/src/convert.rs b/crates/rinka-import/src/convert.rs
+--- a/crates/rinka-import/src/convert.rs
++++ b/crates/rinka-import/src/convert.rs
+@@ -606,6 +606,91 @@
+     h.finish()
+ }
+
++/// Recognize a single effect-local scratch target. This is intentionally not
++/// a general command graph; reject ambiguous syntax rather than invent pixels.
++fn effect_routes(
++    definition: &Value,
++    passes: &[Value],
++) -> Result<Vec<(bool, Vec<u32>)>, &'static str> {
++    let invalid = "unsupported named render target declaration";
++    let name = match definition.get("fbos") {
++        None => None,
++        Some(v) => match v.as_array().ok_or(invalid)?.as_slice() {
++            [] => None,
++            [target] => {
++                let target = target.as_object().ok_or(invalid)?;
++                if target
++                    .keys()
++                    .any(|k| !matches!(k.as_str(), "name" | "format" | "scale"))
++                    || target.get("format").and_then(Value::as_str) != Some("rgba8888")
++                    || target.get("scale").and_then(Value::as_f64) != Some(1.0)
++                {
++                    return Err(invalid);
++                }
++                Some(
++                    target
++                        .get("name")
++                        .and_then(Value::as_str)
++                        .filter(|s| {
++                            !s.is_empty()
++                                && s.len() <= 128
++                                && *s != "previous"
++                                && !s.starts_with("_rt_imageLayerComposite_")
++                                && !matches!(*s, "_rt_FullFrameBuffer" | "_rt_MipMappedFrameBuffer")
++                        })
++                        .ok_or(invalid)?,
++                )
++            }
++            _ => return Err(invalid),
++        },
++    };
++    if name.is_some() && definition.get("conditions").is_some() {
++        return Err("conditional named render targets are not supported");
++    }
++    let mut written = false;
++    let mut routes = Vec::new();
++    for pass in passes {
++        if pass.get("command").is_some() || (name.is_some() && pass.get("conditions").is_some()) {
++            return Err("effect commands and conditional named passes are not supported");
++        }
++        let write = match pass.get("target") {
++            None => false,
++            Some(target) if name.is_some() && target.as_str() == name => true,
++            Some(_) => return Err("effect writes an undeclared named render target"),
++        };
++        let mut slots = Vec::new();
++        if let Some(binds) = pass.get("bind") {
++            let binds = binds.as_array().ok_or("effect bind must be an array")?;
++            for bind in binds {
++                let bind = bind
++                    .as_object()
++                    .ok_or("invalid named render target binding")?;
++                let slot = bind
++                    .get("index")
++                    .and_then(Value::as_u64)
++                    .filter(|n| *n <= 7)
++                    .ok_or("invalid named render target sampler slot")?
++                    as u32;
++                if bind
++                    .keys()
++                    .any(|key| !matches!(key.as_str(), "name" | "index"))
++                    || name.is_none()
++                    || bind.get("name").and_then(Value::as_str) != name
++                    || slots.contains(&slot)
++                    || !written
++                    || write
++                {
++                    return Err("unsupported named render target binding or feedback");
++                }
++                slots.push(slot);
++            }
++        }
++        written |= write;
++        routes.push((write, slots));
++    }
++    Ok(routes)
++}
++
+ /// Uniforms the engine provides; anything else not set by the material
+ /// reads zero.
+ const PROVIDED: &[&str] = &[
+@@ -1383,23 +1468,23 @@
+             .and_then(Value::as_array)
+             .cloned()
+             .unwrap_or_default();
+-        let uses_buffers = definition
+-            .get("fbos")
+-            .is_some_and(|f| f.as_array().is_some_and(|a| !a.is_empty()))
+-            || passes.iter().any(|p| {
+-                p.get("command").is_some() || p.get("target").is_some() || p.get("bind").is_some()
+-            });
+-        if uses_buffers {
+-            item.unsupported("multi-buffer effects are not supported yet");
+-            return None;
+-        }
++        let routes = match effect_routes(&definition, &passes) {
++            Ok(routes) => routes,
++            Err(reason) => {
++                item.unsupported(reason);
++                return None;
++            }
++        };
++        let named = routes
++            .iter()
++            .any(|(write, slots)| *write || !slots.is_empty());
+         let overrides = effect
+             .get("passes")
+             .and_then(Value::as_array)
+             .cloned()
+             .unwrap_or_default();
+         let mut out_passes = Vec::new();
+-        for (i, pass) in passes.iter().enumerate() {
++        for (i, (pass, (scratch_write, scratch_slots))) in passes.iter().zip(routes).enumerate() {
+             let Some(material_path) = pass.get("material").and_then(Value::as_str) else {
+                 item.unsupported("an effect pass has no material");
+                 return None;
+@@ -1414,6 +1499,30 @@
+                 .cloned()
+                 .unwrap_or(Value::Null);
+             let over = overrides.get(i).cloned().unwrap_or(Value::Null);
++            if named {
++                let plain = |value: &Value| {
++                    !["bind", "target", "command", "conditions"]
++                        .iter()
++                        .any(|key| value.get(key).is_some())
++                        && value
++                            .get("textures")
++                            .and_then(|v| v.get(0))
++                            .is_none_or(Value::is_null)
++                        && value
++                            .get("blending")
++                            .is_none_or(|v| matches!(v.as_str(), Some("normal" | "disabled")))
++                };
++                if !plain(&mpass)
++                    || !plain(&over)
++                    || material
++                        .get("passes")
++                        .and_then(Value::as_array)
++                        .is_none_or(|p| p.len() != 1)
++                {
++                    item.unsupported("named render passes require a single replace material pass without extra routing");
++                    return None;
++                }
++            }
+             let Some(shader_name) = mpass.get("shader").and_then(Value::as_str) else {
+                 item.unsupported("the effect material has no shader");
+                 return None;
+@@ -1450,6 +1559,18 @@
+                 .max()
+                 .unwrap_or(0);
+             for slot in 0..=max_slot {
++                if scratch_slots.contains(&(slot as u32)) {
++                    if let Some(combo) = notes
++                        .textures
++                        .iter()
++                        .find(|t| t.index as usize == slot)
++                        .and_then(|t| t.combo.as_ref())
++                    {
++                        combos.insert(combo.clone(), 1);
++                    }
++                    textures.push(None);
++                    continue;
++                }
+                 if slot == 0 {
+                     textures.push(None);
+                     continue;
+@@ -1544,6 +1665,8 @@
+             out_passes.push(EffectPass {
+                 shader: shader_id,
+                 textures,
++                scratch_write,
++                scratch_slots,
+                 values,
+             });
+         }
+@@ -1611,3 +1734,140 @@
+ }
+
+ use image::ImageEncoder as _;
++
++#[cfg(test)]
++mod effect_route_tests {
++    use super::*;
++    use serde_json::json;
++
++    #[test]
++    fn bounded_effect_local_routes() {
++        let d = json!({"fbos":[{"name":"scratch","scale":1,"format":"rgba8888"}]});
++        let write = json!({"target":"scratch"});
++        let read = json!({"bind":[{"name":"scratch","index":1}]});
++        assert_eq!(
++            effect_routes(&d, &[write.clone(), read.clone()]).unwrap(),
++            vec![(true, vec![]), (false, vec![1])]
++        );
++        assert!(effect_routes(&d, &[read.clone(), write.clone()]).is_err());
++        assert!(
++            effect_routes(
++                &d,
++                &[
++                    write.clone(),
++                    json!({"target":"scratch",
++            "bind":[{"name":"scratch","index":0}]})
++                ]
++            )
++            .is_err()
++        );
++        assert!(
++            effect_routes(
++                &d,
++                &[
++                    write.clone(),
++                    json!({"bind":[{"name":"scratch","index":1},
++            {"name":"scratch","index":1}]})
++                ]
++            )
++            .is_err()
++        );
++        assert!(
++            effect_routes(
++                &d,
++                &[
++                    write.clone(),
++                    json!({"bind":[{"name":"scratch","index":8}]})
++                ]
++            )
++            .is_err()
++        );
++        assert!(effect_routes(&d, &[write.clone(), json!({"command":"copy"})]).is_err());
++        assert!(effect_routes(&d, &[write.clone(), json!({"conditions":{}, "bind":[]})]).is_err());
++        assert!(
++            effect_routes(
++                &json!({"fbos":[{"name":"scratch","scale":0.5,"format":"rgba8888"}]}),
++                &[write, read]
++            )
++            .is_err()
++        );
++    }
++
++    #[test]
++    fn authored_effect_loads_translates_and_preserves_named_route() {
++        let unique = std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .unwrap()
++            .as_nanos();
++        let dir = std::env::temp_dir().join(format!(
++            "rinka-named-effect-{}-{unique}",
++            std::process::id()
++        ));
++        std::fs::create_dir(&dir).unwrap();
++        struct Cleanup(PathBuf);
++        impl Drop for Cleanup {
++            fn drop(&mut self) {
++                let _ = std::fs::remove_dir_all(&self.0);
++            }
++        }
++        let _cleanup = Cleanup(dir.clone());
++        std::fs::create_dir(dir.join("shaders")).unwrap();
++        for (file, contents) in [
++            (
++                "effect.json",
++                r#"{"fbos":[{"name":"scratch","scale":1,"format":"rgba8888"}],"passes":[
++                {"material":"first.json","target":"scratch"},
++                {"material":"second.json","bind":[{"name":"scratch","index":1}]}
++            ]}"#,
++            ),
++            ("first.json", r#"{"passes":[{"shader":"first"}]}"#),
++            ("second.json", r#"{"passes":[{"shader":"second"}]}"#),
++            (
++                "shaders/first.vert",
++                r#"attribute vec3 a_Position;
++                void main() { gl_Position = vec4(a_Position, 1.0); }"#,
++            ),
++            (
++                "shaders/second.vert",
++                r#"attribute vec3 a_Position;
++                attribute vec2 a_TexCoord;
++                varying vec2 v_TexCoord;
++                void main() { gl_Position = vec4(a_Position, 1.0); v_TexCoord = a_TexCoord; }"#,
++            ),
++            (
++                "shaders/first.frag",
++                r#"void main() { gl_FragColor = vec4(0.0, 0.0, 1.0, 1.0); }"#,
++            ),
++            (
++                "shaders/second.frag",
++                r#"varying vec2 v_TexCoord;
++                uniform sampler2D g_Texture0;
++                uniform sampler2D g_Texture1; // {"material":"scratch","hidden":true,"default":"does-not-exist"}
++                void main() { gl_FragColor = mix(texSample2D(g_Texture0, v_TexCoord),
++                    texSample2D(g_Texture1, v_TexCoord), 0.5); }"#,
++            ),
++        ] {
++            std::fs::write(dir.join(file), contents).unwrap();
++        }
++        let mut builder = SceneBuilder {
++            resolver: Resolver::new(&dir, None, None),
++            textures: BTreeMap::new(),
++            files: BTreeMap::new(),
++            shaders: BTreeMap::new(),
++            texture_paths: HashMap::new(),
++            translations: HashMap::new(),
++        };
++        let mut item = Item::new("authored", "named route", "effect");
++        let effect = builder
++            .effect(&json!({"id":1, "file":"effect.json"}), &mut item)
++            .unwrap_or_else(|| panic!("{:?}", item.notes));
++        assert!(effect.passes[0].scratch_write);
++        assert_eq!(effect.passes[1].scratch_slots, [1]);
++        assert!(effect.passes[1].textures.iter().all(Option::is_none));
++        assert!(
++            builder.shaders[&effect.passes[1].shader]
++                .textures
++                .contains(&1)
++        );
++    }
++}
+diff --git a/crates/rinka-import/tests/effect_render.rs b/crates/rinka-import/tests/effect_render.rs
+--- a/crates/rinka-import/tests/effect_render.rs
++++ b/crates/rinka-import/tests/effect_render.rs
+@@ -47,6 +47,15 @@
+
+ #[test]
+ fn translated_effect_runs_on_a_layer() {
++    render_effect(false);
++}
++
++#[test]
++fn named_write_preserves_main_and_supplies_sampler_resolution() {
++    render_effect(true);
++}
++
++fn render_effect(named: bool) {
+     let instance =
+         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+     let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+@@ -60,7 +69,23 @@
+         rinka_engine::capture::CAPTURE_FORMAT.add_srgb_suffix(),
+     );
+
+-    let t = rinka_import::shader::translate(VERT, FRAG, &BTreeMap::new(), &|_| None)
++    let frag = if named {
++        r#"
++varying vec2 v_TexCoord;
++uniform sampler2D g_Texture0;
++uniform sampler2D g_Texture1;
++uniform vec4 g_Texture1Resolution;
++void main() {
++    vec4 a = texSample2D(g_Texture0, v_TexCoord);
++    vec4 b = texSample2D(g_Texture1, v_TexCoord);
++    gl_FragColor = g_Texture1Resolution.x == 4.0 && g_Texture1Resolution.y == 2.0
++        ? mix(a, b, 0.5) : vec4(0.0, 1.0, 0.0, 1.0);
++}
++"#
++    } else {
++        FRAG
++    };
++    let t = rinka_import::shader::translate(VERT, frag, &BTreeMap::new(), &|_| None)
+         .expect("translates");
+     let info = ShaderInfo {
+         vertex: "shaders/invert.vert.wgsl".into(),
+@@ -81,7 +106,7 @@
+     // Left half masked, right half not.
+     let mut mask = solid(2, 1, [0, 0, 0, 255]);
+     mask.pixels[..4].copy_from_slice(&[255, 0, 0, 255]);
+-    let content = SceneContent {
++    let mut content = SceneContent {
+         width: 4,
+         height: 2,
+         fit: Fit::Stretch,
+@@ -107,6 +132,8 @@
+                 visible: true,
+                 passes: vec![EffectPass {
+                     shader: "invert".into(),
++                    scratch_write: false,
++                    scratch_slots: Vec::new(),
+                     textures: vec![None, Some("textures/mask.png".into())],
+                     values: BTreeMap::from([("g_Amount".into(), vec![1.0])]),
+                 }],
+@@ -133,7 +160,7 @@
+         ]),
+         shaders: BTreeMap::from([("invert".into(), info)]),
+     };
+-    let assets = SceneAssets {
++    let mut assets = SceneAssets {
+         textures: HashMap::from([
+             ("textures/base.png".into(), solid(4, 2, [40, 100, 200, 255])),
+             ("textures/mask.png".into(), mask),
+@@ -144,6 +171,72 @@
+         ]),
+         meshes: HashMap::new(),
+     };
++    if named {
++        let blue = rinka_import::shader::translate(
++            VERT,
++            r#"
++varying vec2 v_TexCoord;
++void main() { gl_FragColor = vec4(0.0, v_TexCoord.x * 0.0, 1.0, 1.0); }
++"#,
++            &BTreeMap::new(),
++            &|_| None,
++        )
++        .expect("blue shader translates");
++        assets
++            .shaders
++            .insert("shaders/blue.vert.wgsl".into(), blue.vertex);
++        assets
++            .shaders
++            .insert("shaders/blue.frag.wgsl".into(), blue.fragment);
++        content.shaders.insert(
++            "blue".into(),
++            ShaderInfo {
++                vertex: "shaders/blue.vert.wgsl".into(),
++                fragment: "shaders/blue.frag.wgsl".into(),
++                uniforms: blue
++                    .uniforms
++                    .iter()
++                    .map(|u| UniformInfo {
++                        name: u.name.clone(),
++                        offset: u.offset,
++                        ty: u.ty.clone(),
++                        size: u.size,
++                    })
++                    .collect(),
++                uniform_size: blue.uniform_size,
++                textures: blue.textures,
++            },
++        );
++        assets
++            .textures
++            .insert("textures/base.png".into(), solid(4, 2, [255, 0, 0, 255]));
++        let passes = &mut content.layers[0].effects[0].passes;
++        passes[0].scratch_slots.push(1);
++        passes.insert(
++            0,
++            EffectPass {
++                shader: "blue".into(),
++                scratch_write: true,
++                scratch_slots: Vec::new(),
++                textures: Vec::new(),
++                values: BTreeMap::new(),
++            },
++        );
++
++        let mut invalid = content.clone();
++        invalid.layers[0].effects[0].passes.swap(0, 1);
++        assert!(matches!(
++            GpuScene::new(
++                &device,
++                &queue,
++                &renderer,
++                &invalid,
++                &assets,
++                wgpu::TextureFormat::Rgba8Unorm
++            ),
++            Err(rinka_engine::scene::SceneError::NamedTarget(_))
++        ));
++    }
+     let scene = GpuScene::new(
+         &device,
+         &queue,
+@@ -160,6 +253,14 @@
+     let pixels =
+         rinka_engine::capture::capture(&device, &queue, &renderer, &mut target, (4, 2), 0.0);
+     let px: Vec<[u8; 4]> = pixels.as_chunks::<4>().0.to_vec();
++    if named {
++        assert!(
++            px.iter()
++                .all(|p| matches!(p, [127 | 128, 0, 127 | 128, 255])),
++            "{px:?}"
++        );
++        return;
++    }
+     // Gamma-space: values pass through unchanged. Masked half inverted.
+     assert_eq!(px[0], [215, 155, 55, 255], "{px:?}");
+     assert_eq!(px[1], [215, 155, 55, 255], "{px:?}");
