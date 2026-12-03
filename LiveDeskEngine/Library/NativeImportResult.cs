@@ -2,6 +2,11 @@ using System.Text.Json;
 
 namespace LiveDeskEngine.Library;
 
+internal readonly record struct NativeMotionCandidates(int ParticleLayers, int AnimatedMeshes, int TimeDrivenEffects)
+{
+    internal bool Any => ParticleLayers != 0 || AnimatedMeshes != 0 || TimeDrivenEffects != 0;
+}
+
 internal sealed record NativeImportResult(bool Written, string[] Restrictions)
 {
     internal static NativeImportResult Parse(string json)
@@ -35,17 +40,18 @@ internal sealed record NativeImportResult(bool Written, string[] Restrictions)
         return new(written.GetBoolean(), restrictions.ToArray());
     }
 
-    internal static bool HasAnimationCandidate(JsonElement project)
+    internal static NativeMotionCandidates InspectMotion(JsonElement project)
     {
         var scene = Member(project, "content");
         var layers = Member(scene, "layers");
-        if (String(scene, "type") != "scene" || layers.ValueKind != JsonValueKind.Array) return false;
+        if (String(scene, "type") != "scene" || layers.ValueKind != JsonValueKind.Array) return default;
         var shaders = Member(scene, "shaders");
+        int particleLayers = 0, animatedMeshes = 0, timeDrivenEffects = 0;
         foreach (var layer in layers.EnumerateArray())
         {
             if (Member(layer, "visible").ValueKind == JsonValueKind.False) continue;
-            if (Member(layer, "particles").ValueKind == JsonValueKind.Object || HasElements(Member(Member(layer, "mesh"), "animations")))
-                return true;
+            if (Member(layer, "particles").ValueKind == JsonValueKind.Object) particleLayers++;
+            if (HasElements(Member(Member(layer, "mesh"), "animations"))) animatedMeshes++;
             var effects = Member(layer, "effects");
             if (effects.ValueKind != JsonValueKind.Array) continue;
             foreach (var effect in effects.EnumerateArray())
@@ -58,11 +64,14 @@ internal sealed record NativeImportResult(bool Written, string[] Restrictions)
                     var uniforms = Member(Member(shaders, key), "uniforms");
                     if (uniforms.ValueKind == JsonValueKind.Array &&
                         uniforms.EnumerateArray().Any(uniform => String(uniform, "name") == "g_Time"))
-                        return true;
+                    {
+                        timeDrivenEffects++;
+                        break; // An effect may reuse the same time-driven shader in several passes.
+                    }
                 }
             }
         }
-        return false;
+        return new(particleLayers, animatedMeshes, timeDrivenEffects);
     }
 
     private static bool HasElements(JsonElement value) =>

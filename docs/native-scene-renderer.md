@@ -4,6 +4,8 @@ The optional Alpha 6 renderer builds Rinka 0.1.0 from pinned GPL-3.0-or-later so
 
 Import a local scene archive normally. Select **Native scene preview**. The host converts the project in a private temporary directory and runs the native scene in its own window. If Rinka reports a partial conversion, LiveDesk displays the restrictions and asks before opening it. Assets or effects the host cannot translate are not simulated by LiveDesk. A converted project with only static layers is rejected before a preview window opens. The optional assets directory must contain resources you are allowed to use. It is never bundled. Nothing from this operation is persisted as an eligible desktop assignment.
 
+A failed conversion explicitly says when rendering never started. A partial import reports visible particle layers, mesh animation definitions, and active effects that reference the renderer's time uniform. These counts describe the converted manifest, not observed frame changes: a shader may not use time in its final output, and a particle system may not emit while observed. If no original assets folder is configured, the partial/failure diagnostic also notes that built-in resources may be missing.
+
 | Feature | Alpha 6 status |
 |---|---|
 | Ordered layers, native blend and textures | Delegated to Rinka. Windows GPU acceptance pending. |

@@ -55,14 +55,27 @@ var missingNative = NativeImportResult.Parse("""
 Check(!missingNative.Written && missingNative.Restrictions.Length > 0, "Native renderer requires a written project");
 
 using (var onlyBackground = JsonDocument.Parse("""{"content":{"type":"scene","layers":[{"texture":"background"}]}}"""))
-    Check(!NativeImportResult.HasAnimationCandidate(onlyBackground.RootElement), "Static fallback cannot open as a native animated scene");
+    Check(!NativeImportResult.InspectMotion(onlyBackground.RootElement).Any, "Static fallback cannot open as a native animated scene");
 using (var originalParticle = JsonDocument.Parse("""{"content":{"type":"scene","layers":[{"particles":{"max_count":8}}]}}"""))
-    Check(NativeImportResult.HasAnimationCandidate(originalParticle.RootElement), "Native preview recognizes an imported particle layer");
+    Check(NativeImportResult.InspectMotion(originalParticle.RootElement) == new NativeMotionCandidates(1, 0, 0), "Native preview recognizes an imported particle layer");
 using (var originalShader = JsonDocument.Parse("""
     {"content":{"type":"scene","layers":[{"effects":[{"passes":[{"shader":"weather"}]}]}],
     "shaders":{"weather":{"uniforms":[{"name":"g_Time"}]}}}}
     """))
-    Check(NativeImportResult.HasAnimationCandidate(originalShader.RootElement), "Native preview recognizes a referenced time-driven shader");
+    Check(NativeImportResult.InspectMotion(originalShader.RootElement) == new NativeMotionCandidates(0, 0, 1), "Native preview recognizes a referenced time-driven shader");
+
+using (var mixedScene = JsonDocument.Parse("""
+    {"content":{"type":"scene","layers":[
+      {"visible":false,"particles":{},"mesh":{"animations":[{}]}},
+      {"mesh":{"animations":[{}]},"effects":[
+        {"visible":false,"passes":[{"shader":"animated"}]},
+        {"passes":[{"shader":"missing"},{"shader":"animated"},{"shader":"animated"}]}
+      ]},
+      {"particles":{},"effects":[{"passes":[{"shader":"static"}]}]}
+    ],"shaders":{"animated":{"uniforms":[{"name":"g_Time"}]},"static":{"uniforms":[{"name":"g_Color"}]}}}}
+    """))
+    Check(NativeImportResult.InspectMotion(mixedScene.RootElement) == new NativeMotionCandidates(1, 1, 1),
+        "Native motion diagnostics counts effect groups once and excludes hidden items, missing shaders and static passes");
 
 string marker = Path.Combine(AppContext.BaseDirectory, "portable.flag");
 if (File.Exists(marker)) throw new InvalidOperationException("Test marker already exists.");
