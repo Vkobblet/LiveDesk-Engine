@@ -1,5 +1,7 @@
 using System.IO.Compression;
 using LiveDeskEngine.Library;
+using LiveDeskEngine.Engine;
+using System.Drawing;
 
 static void Check(bool condition, string description)
 {
@@ -13,6 +15,33 @@ static async Task Reject(Func<Task> action, string description)
     catch (InvalidDataException) { Check(true, description); return; }
     Check(false, description);
 }
+
+for (int cycle = 0; cycle < 100; cycle++)
+{
+    if (WallpaperPlayback.ForOutput(false, false, true, false, false, false) != new WallpaperPlayback(true, false) ||
+        WallpaperPlayback.ForOutput(false, false, false, false, false, false) != default)
+        throw new Exception($"Coverage transition {cycle} incorrectly suspended or stopped playback.");
+}
+Check(true, "100 logical cover/reveal cycles pause without suspending the display surface");
+Check(WallpaperPlayback.ForOutput(false, true, false, false, false, false) == new WallpaperPlayback(true, false),
+    "Battery, manual and per-app pause retain the last frame");
+Check(WallpaperPlayback.ForOutput(false, false, false, true, false, false).Suspend &&
+    WallpaperPlayback.ForOutput(false, false, false, false, true, false).Suspend &&
+    WallpaperPlayback.ForOutput(false, false, false, false, false, true).Suspend &&
+    !WallpaperPlayback.ForOutput(true, true, true, true, true, true).Suspend, "Lock, display-off and sleep retain deep suspension");
+Check(!WallpaperPlayback.DesktopOwnerChanged(73, 73) && !WallpaperPlayback.DesktopOwnerChanged(73, 0) &&
+    WallpaperPlayback.DesktopOwnerChanged(73, 74), "Only a verified Explorer PID change resets the desktop on TaskbarCreated");
+
+var primary = new Rectangle(0, 0, 1920, 1080);
+var secondary = new Rectangle(-1280, 0, 1280, 1024);
+var spanningBounds = Rectangle.Union(primary, secondary);
+var monitors = new[] { (primary, primary with { Height = 1040 }), (secondary, secondary with { Height = 984 }) };
+Check(WallpaperPlayback.Covered(primary, primary, monitors, true, false) &&
+    !WallpaperPlayback.Covered(primary, secondary, monitors, true, false) &&
+    !WallpaperPlayback.Covered(primary, spanningBounds, monitors, true, true) &&
+    WallpaperPlayback.Covered(spanningBounds, spanningBounds, monitors, true, false), "Coverage respects separate monitors and partially visible spanning wallpaper");
+Check(WallpaperPlayback.Covered(monitors[0].Item2, primary, monitors, false, true) &&
+    !WallpaperPlayback.Covered(monitors[0].Item2, primary, monitors, true, false), "Coverage distinguishes a maximized window from fullscreen");
 
 string marker = Path.Combine(AppContext.BaseDirectory, "portable.flag");
 if (File.Exists(marker)) throw new InvalidOperationException("Test marker already exists.");

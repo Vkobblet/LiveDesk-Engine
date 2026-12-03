@@ -51,16 +51,25 @@ internal static class Desktop
 
     public static Point Pointer => GetCursorPos(out var point) ? new Point(point.X, point.Y) : Point.Empty;
 
+    public static uint ExplorerProcess()
+    {
+        nint shell = FindWindow("Shell_TrayWnd", null);
+        if (shell == 0) shell = GetShellWindow();
+        GetWindowThreadProcessId(shell, out uint process);
+        return process;
+    }
+
     public static Rectangle? Foreground(out uint process)
     {
         process = 0;
         nint window = GetForegroundWindow();
-        if (window == 0 || IsIconic(window)) return null;
+        if (window == 0 || IsIconic(window) || !IsWindowVisible(window)) return null;
+        if (DwmGetWindowAttribute(window, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return null;
         GetWindowThreadProcessId(window, out process);
         var className = new System.Text.StringBuilder(128);
         GetClassName(window, className, className.Capacity);
         if (className.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return null;
-        if (DwmGetWindowAttribute(window, 9, out var bounds, Marshal.SizeOf<Rect>()) != 0 &&
+        if (DwmGetWindowAttribute(window, 9, out Rect bounds, Marshal.SizeOf<Rect>()) != 0 &&
             !GetWindowRect(window, out bounds)) return null;
         return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
     }
@@ -89,6 +98,8 @@ internal static class Desktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool PostMessage(nint window, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll")] internal static extern bool IsWindow(nint window);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern nint GetShellWindow();
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint id);
@@ -96,5 +107,6 @@ internal static class Desktop
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out PointNative point);
     [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(nint window, ref Rect margins);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out Rect value, int size);
 }

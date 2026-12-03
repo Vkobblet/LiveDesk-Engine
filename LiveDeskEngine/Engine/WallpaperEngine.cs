@@ -26,6 +26,8 @@ internal sealed class WallpaperEngine : IDisposable
     private readonly Store store;
     private readonly SceneLog sceneLog;
     private readonly DispatcherTimer timer;
+    private readonly WinEventCallback foregroundCallback;
+    private readonly nint[] foregroundHooks;
     private readonly AudioMeter audio = new();
     private readonly Dictionary<string, Output> outputs = new();
     private readonly uint explorerRestart = RegisterWindowMessage("TaskbarCreated");
@@ -48,6 +50,10 @@ internal sealed class WallpaperEngine : IDisposable
     private readonly Dictionary<string, string> activeSchedules = new();
     private int audioPreviews;
     private string? lastError;
+    private uint explorerPid;
+    private bool foregroundChanged = true;
+    private long nextForegroundCheck;
+    private uint foregroundEventTime;
     private bool restartDesktop;
     private string stage = "Ожидание назначения.";
     private bool acceptanceTest;
@@ -85,6 +91,14 @@ internal sealed class WallpaperEngine : IDisposable
         RegisterHotKey(messageWindow, 2, 0x4003, 0x4E);
         timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(40) };
         timer.Tick += Tick;
+        explorerPid = Desktop.ExplorerProcess();
+        foregroundCallback = ForegroundEvent;
+        foregroundHooks =
+        [
+            SetWinEventHook(0x0003, 0x0003, 0, foregroundCallback, 0, 0, 0), // foreground (including shell)
+            SetWinEventHook(0x0016, 0x0017, 0, foregroundCallback, 0, 0, 0), // minimize start/end
+            SetWinEventHook(0x0020, 0x0020, 0, foregroundCallback, 0, 0, 0)  // desktop switch when exposed by WinEvent
+        ];
         timer.Start();
     }
 
@@ -152,27 +166,36 @@ internal sealed class WallpaperEngine : IDisposable
         }
         if ((uint)message == explorerRestart)
         {
-            restartDesktop = true;
-            sceneLog.Write("Explorer: TaskbarCreated; запрошено восстановление обоев.");
-            Invalidate();
+            uint current = Desktop.ExplorerProcess();
+            if (WallpaperPlayback.DesktopOwnerChanged(explorerPid, current))
+            {
+                sceneLog.Write($"Explorer: TaskbarCreated, PID {explorerPid} → {current}; восстановление окон.");
+                restartDesktop = true;
+                Invalidate();
+            }
+            if (current != 0) explorerPid = current;
+            RefreshForeground();
         }
         else if (message == 0x007E || message == 0x0219) Invalidate();
         if (message == 0x02B1)
         {
-            if (wParam == 7) locked = true;
-            if (wParam == 8) locked = false;
+            if (wParam == 7) { locked = true; RefreshForeground(); }
+            if (wParam == 8) { locked = false; RefreshForeground(); }
         }
         if (message == 0x0218)
         {
-            if (wParam == 4) sleeping = true;
+            if (wParam == 4) { sleeping = true; RefreshForeground(); }
             if (wParam == 7 || wParam == 18)
             {
                 sleeping = false;
-                Invalidate();
+                RefreshForeground();
             }
             if (wParam == 0x8013 && lParam != 0 &&
                 Marshal.PtrToStructure<Guid>(lParam) == displayPower && Marshal.ReadInt32(lParam, 16) >= 4)
+            {
                 displayOff = Marshal.ReadInt32(lParam, 20) == 0;
+                RefreshForeground();
+            }
         }
         if (message == 0x0312)
         {
@@ -181,6 +204,20 @@ internal sealed class WallpaperEngine : IDisposable
             handled = true;
         }
         return 0;
+    }
+
+    private void ForegroundEvent(nint hook, uint type, nint window, int objectId, int childId, uint thread, uint time)
+    {
+        foregroundEventTime = time;
+        RefreshForeground();
+    }
+
+    private void RefreshForeground()
+    {
+        if (disposed || foregroundChanged) return;
+        foregroundChanged = true;
+        // Queue one refresh after Explorer applies the window change; the timer is a fallback.
+        timer.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => Tick(null, EventArgs.Empty)));
     }
 
     private async void Tick(object? sender, EventArgs args)
@@ -199,7 +236,8 @@ internal sealed class WallpaperEngine : IDisposable
             if (now >= nextSystemCheck)
             {
                 nextSystemCheck = now + 450;
-                ReadPowerAndForeground();
+                batteryPaused = store.Settings.PauseBattery &&
+                    Forms.SystemInformation.PowerStatus.PowerLineStatus == Forms.PowerLineStatus.Offline;
                 if (!acceptanceTest) CheckMemory();
                 if (outputs.Count > 0 && outputs.Values.Any(output => output.Handle == 0 || !Desktop.IsWindow(output.Handle) ||
                         !Desktop.IsWindow(output.Host.Parent) || !Desktop.IsWindow(output.Host.Icons) || output.Surface.Failed))
@@ -214,7 +252,15 @@ internal sealed class WallpaperEngine : IDisposable
             {
                 dirty = false;
                 await Synchronize();
+                foregroundChanged = true;
                 PublishError(null);
+            }
+
+            if (outputs.Count > 0 && (foregroundChanged || now >= nextForegroundCheck))
+            {
+                foregroundChanged = false;
+                nextForegroundCheck = now + (locked || displayOff || sleeping ? 250 : 70);
+                ReadForeground();
             }
 
             bool globalPause = !acceptanceTest && (batteryPaused || rulePaused || locked || displayOff || sleeping || manualPaused);
@@ -222,7 +268,7 @@ internal sealed class WallpaperEngine : IDisposable
                 (audioPreviews > 0 || !globalPause && outputs.Any(pair => pair.Value.Interactive && !covered.Contains(pair.Key)));
             if (needsAudio) audio.Start();
             else audio.Dispose();
-            int interval = outputs.Count == 0 ? 500 : globalPause ? 250 : 40;
+            int interval = outputs.Count == 0 ? 500 : locked || displayOff || sleeping ? 250 : 30;
             if (timer.Interval.TotalMilliseconds != interval) timer.Interval = TimeSpan.FromMilliseconds(interval);
             if (outputs.Count == 0) return;
             var point = globalPause || !outputs.Values.Any(output => output.Interactive) ? System.Drawing.Point.Empty : Desktop.Pointer;
@@ -230,11 +276,18 @@ internal sealed class WallpaperEngine : IDisposable
             {
                 if (disposed) break;
                 var bounds = output.Bounds;
-                bool hidden = !acceptanceTest && (covered.Contains(target) || locked || displayOff || sleeping);
-                await output.Surface.Update(acceptanceTest ? testSettings : store.Settings, globalPause || hidden,
+                var playback = WallpaperPlayback.ForOutput(acceptanceTest, globalPause, covered.Contains(target), locked, displayOff, sleeping);
+                bool wasPaused = output.Surface.PlaybackPaused;
+                await output.Surface.Update(acceptanceTest ? testSettings : store.Settings, playback.Paused,
                     output.Interactive ? Math.Clamp((point.X - bounds.Left) / (double)bounds.Width, 0, 1) : .5,
                     output.Interactive ? Math.Clamp((point.Y - bounds.Top) / (double)bounds.Height, 0, 1) : .5,
-                    output.Interactive ? audio.Level : 0, canHide: hidden);
+                    output.Interactive ? audio.Level : 0, suspendForPower: playback.Suspend);
+                if (wasPaused && !output.Surface.PlaybackPaused)
+                {
+                    uint elapsed = unchecked((uint)Environment.TickCount - foregroundEventTime);
+                    string latency = foregroundEventTime != 0 && elapsed <= 2000 ? $", WinEvent → команда {elapsed} мс" : "";
+                    sceneLog.Write($"Возобновление {target}, HWND {Desktop.Handle(output.Handle)}{latency}.");
+                }
             }
         }
         catch (Exception error) when (!disposed)
@@ -288,6 +341,8 @@ internal sealed class WallpaperEngine : IDisposable
                 wanted.Bounds != output.Bounds || output.Surface.Failed || !Desktop.IsWindow(output.Handle))
             {
                 outputs.Remove(key);
+                sceneLog.Write($"Закрытие окна {Desktop.Handle(output.Handle)}: перезапуск={reopen}, " +
+                    $"слой доступен={hosts.Contains(output.Host)}, ошибка рендерера={output.Surface.Failed}, монитор/назначение={key}.");
                 output.Close();
             }
         }
@@ -326,7 +381,7 @@ internal sealed class WallpaperEngine : IDisposable
             }
             if (window is null)
                 throw new InvalidOperationException("Все попытки привязки отклонены: " + string.Join(" | ", failures));
-            var surface = new Surface(window.Handle, wanted.Bounds.Size);
+            var surface = new Surface(window.Handle, wanted.Bounds.Size, sceneLog.Write);
             var output = new Output(window, selected, surface, wanted.Item.Id, wanted.Bounds,
                 wanted.Item.Kind == "HTML" && wanted.Item.Details.Unsupported is null);
             try
@@ -413,10 +468,9 @@ internal sealed class WallpaperEngine : IDisposable
         throw new TimeoutException("Движок не подтвердил готовность окна обоев.");
     }
 
-    private void ReadPowerAndForeground()
+    private void ReadForeground()
     {
         var settings = store.Settings;
-        batteryPaused = settings.PauseBattery && Forms.SystemInformation.PowerStatus.PowerLineStatus == Forms.PowerLineStatus.Offline;
         Rectangle? foreground = Desktop.Foreground(out uint processId);
         rulePaused = false;
         covered = [];
@@ -434,18 +488,12 @@ internal sealed class WallpaperEngine : IDisposable
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception) { }
         }
+        if (!settings.PauseFullscreen && !settings.PauseCovered) return;
+        var monitors = Forms.Screen.AllScreens.Select(screen => (screen.Bounds, screen.WorkingArea)).ToArray();
         foreach ((string target, Output output) in outputs)
-        {
-            var monitors = Forms.Screen.AllScreens.Where(screen => output.Bounds.IntersectsWith(screen.Bounds));
-            if (monitors.Any(screen =>
-                settings.PauseFullscreen && Fills(bounds, screen.Bounds) ||
-                settings.PauseCovered && Fills(bounds, screen.WorkingArea))) covered.Add(target);
-        }
+            if (WallpaperPlayback.Covered(bounds, output.Bounds, monitors, settings.PauseFullscreen, settings.PauseCovered))
+                covered.Add(target);
     }
-
-    private static bool Fills(Rectangle window, Rectangle target) =>
-        window.Left <= target.Left + 2 && window.Top <= target.Top + 2 &&
-        window.Right >= target.Right - 2 && window.Bottom >= target.Bottom - 2;
 
     public IReadOnlyCollection<uint> ProcessIds()
     {
@@ -498,6 +546,8 @@ internal sealed class WallpaperEngine : IDisposable
         if (disposed) return;
         disposed = true;
         timer.Stop();
+        foreach (nint hook in foregroundHooks)
+            if (hook != 0) UnhookWinEvent(hook);
         audio.Dispose();
         foreach (var output in outputs.Values) output.Close();
         outputs.Clear();
@@ -508,6 +558,9 @@ internal sealed class WallpaperEngine : IDisposable
         UnregisterHotKey(messageWindow, 2);
     }
 
+    private delegate void WinEventCallback(nint hook, uint type, nint window, int objectId, int childId, uint thread, uint time);
+    [DllImport("user32.dll")] private static extern nint SetWinEventHook(uint min, uint max, nint module, WinEventCallback callback, uint process, uint thread, uint flags);
+    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(nint hook);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll")] private static extern nint RegisterPowerSettingNotification(nint window, in Guid guid, uint flags);
     [DllImport("user32.dll")] private static extern bool UnregisterPowerSettingNotification(nint registration);

@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../LiveDeskEngine/Engine/WallpaperPlayback.cs" Link="Engine/WallpaperPlayback.cs"/>
     <Compile Include="../../LiveDeskEngine/Library/*.cs" Link="Library/%(Filename)%(Extension)"/>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />

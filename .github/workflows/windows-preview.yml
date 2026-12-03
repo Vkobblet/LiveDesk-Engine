@@ -1,0 +1,38 @@
+name: LiveDesk Windows preview
+
+on:
+  push:
+    branches: [fix/desktop-wallpaper-flicker]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test playback policy, media bridge and library
+        run: |
+          dotnet run --project tests/LibrarySmoke -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/playback-bridge.mjs
+      - name: Install NSIS
+        run: choco install nsis --yes --no-progress
+      - name: Build Windows x64 preview
+        run: ./build.ps1 -GoogleDrivePackage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveDeskEngine-1.4.1-preview.1
+          path: |
+            dist/LiveDeskEngine_v1.4.1-preview.1_GoogleDrive.zip
+            dist/LiveDeskEngine_v1.4.1-preview.1_GoogleDrive.zip.sha256

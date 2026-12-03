@@ -14,11 +14,11 @@ $publish = Join-Path $work 'publish'
 $package = Join-Path $work 'package'
 $diagnostics = Join-Path $work 'diagnostics'
 $dist = Join-Path $root 'dist'
-$setup = Join-Path $dist 'LiveDeskEngine_1.4_Setup.exe'
-$archive = Join-Path $dist 'LiveDeskEngine_v1.4.zip'
+$setup = Join-Path $dist 'LiveDeskEngine_1.4.1-preview.1_Setup.exe'
+$archive = Join-Path $dist 'LiveDeskEngine_v1.4.1-preview.1.zip'
 if ($GoogleDrivePackage) {
-    $setup = Join-Path $dist 'LiveDeskEngine_1.4_Online_Setup.exe'
-    $archive = Join-Path $dist 'LiveDeskEngine_v1.4_GoogleDrive.zip'
+    $setup = Join-Path $dist 'LiveDeskEngine_1.4.1-preview.1_Online_Setup.exe'
+    $archive = Join-Path $dist 'LiveDeskEngine_v1.4.1-preview.1_GoogleDrive.zip'
 }
 
 if (-not $MakeNsis) {
@@ -75,6 +75,7 @@ try {
     }
     $nsisArguments += (Join-Path $root 'installer/LiveDeskEngine.nsi')
     Invoke-Checked $MakeNsis $nsisArguments
+    Copy-Item -LiteralPath 'CHANGELOG.md' -Destination $package
     Copy-Item -LiteralPath $setup -Destination (Join-Path $package 'Setup.exe')
 
     $source = New-Item -ItemType Directory -Path (Join-Path $package 'Source')
@@ -83,13 +84,9 @@ try {
         $generatedPath = Join-Path $source.FullName $generated
         if (Test-Path -LiteralPath $generatedPath) { Remove-Item -LiteralPath $generatedPath -Recurse -Force }
     }
-    Copy-Item -Path 'README.md', 'TODO.md', 'PROGRESS.md', 'global.json', 'build.ps1', '.gitignore' -Destination $source.FullName
-    Copy-Item -LiteralPath 'PROGRESS.md', 'TODO.md', 'installer/TestDesktop.ps1', 'installer/TestDesktop.cmd' -Destination $package
-    if ($GoogleDrivePackage) {
-        Copy-Item -LiteralPath 'installer/README_GoogleDrive.md' -Destination (Join-Path $package 'README.md')
-    } else {
-        Copy-Item -LiteralPath 'README.md' -Destination $package
-    }
+    Copy-Item -Path 'README.md', 'CHANGELOG.md', 'TODO.md', 'PROGRESS.md', 'global.json', 'build.ps1', '.gitignore' -Destination $source.FullName
+    Copy-Item -LiteralPath 'PROGRESS.md', 'TODO.md', 'installer/TestDesktop.ps1', 'installer/TestDesktop.cmd', 'installer/TestFlicker.ps1', 'installer/README_Flicker.md' -Destination $package
+    Copy-Item -LiteralPath 'installer/README_Flicker.md' -Destination (Join-Path $package 'README.md')
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $temporary = Join-Path $work 'release.zip'

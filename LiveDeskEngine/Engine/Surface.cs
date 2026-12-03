@@ -16,6 +16,31 @@ internal sealed class Surface : IDisposable
           let playing = new WeakSet();
           let activeAnimations = new WeakSet();
           Object.defineProperty(window, 'liveDesk', {get: () => Object.freeze({...state})});
+          const requestFrame = window.requestAnimationFrame.bind(window);
+          const cancelFrame = window.cancelAnimationFrame.bind(window);
+          const frames = new Map();
+          let frameId = 0;
+          function queueFrame(entry) {
+            entry.native = requestFrame(time => {
+              entry.native = null;
+              if (state.paused) return;
+              frames.delete(entry.id);
+              entry.callback.call(window, time);
+            });
+          }
+          window.requestAnimationFrame = function(callback) {
+            if (typeof callback !== 'function') throw new TypeError('Expected an animation callback');
+            const entry = {id: ++frameId, callback, native: null};
+            frames.set(entry.id, entry);
+            if (!state.paused) queueFrame(entry);
+            return entry.id;
+          };
+          window.cancelAnimationFrame = function(id) {
+            const entry = frames.get(Number(id));
+            if (!entry) return;
+            if (entry.native !== null) cancelFrame(entry.native);
+            frames.delete(entry.id);
+          };
           window.chrome.webview.addEventListener('message', ({data}) => {
             if (typeof data.paused !== "boolean") return;
             const next = data.paused !== state.paused || data.volume !== state.volume ||
@@ -23,6 +48,12 @@ internal sealed class Surface : IDisposable
                          data.contrast !== state.contrast || data.saturation !== state.saturation;
             state = data;
             if (data.paused !== previousPaused) {
+              for (const entry of frames.values()) {
+                if (data.paused && entry.native !== null) {
+                  cancelFrame(entry.native);
+                  entry.native = null;
+                } else if (!data.paused && entry.native === null) queueFrame(entry);
+              }
               for (const animation of document.getAnimations()) {
                 if (data.paused && animation.playState === 'running') { activeAnimations.add(animation); animation.pause(); }
                 if (!data.paused && activeAnimations.has(animation) && animation.playState === 'paused') animation.play();
@@ -52,10 +83,80 @@ internal sealed class Surface : IDisposable
 
     private const string Player = """
         <!doctype html><html><head><meta charset="utf-8">__POLICY__
-        <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090811}video,img{width:100%;height:100%;object-fit:cover}p{font:16px system-ui;color:#ded5ff;text-align:center}</style>
+        <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090811}video,img,canvas{width:100%;height:100%;object-fit:cover}p{font:16px system-ui;color:#ded5ff;text-align:center}</style>
         </head><body><script>
-        let source = new URL(location.href).searchParams.get('asset');
-        if (/^[^/\\]+\.(mp4|mov|webm|png|jpe?g|gif)$/i.test(source || '')) {
+        const params = new URL(location.href).searchParams;
+        const source = params.get('asset');
+        async function addGif() {
+          if (!globalThis.ImageDecoder || params.get('gif') !== '1' || !await ImageDecoder.isTypeSupported('image/gif'))
+            return false;
+          const response = await fetch(encodeURIComponent(source));
+          if (!response.ok || !response.body) return false;
+          const decoder = new ImageDecoder({type:'image/gif', data:response.body});
+          try {
+            await decoder.tracks.ready;
+            const track = decoder.tracks.selectedTrack;
+            if (!track?.animated) { decoder.close(); return false; }
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d', {alpha:false});
+            if (!context) { decoder.close(); return false; }
+            let index = 0, repeated = 0, timer = null, rendering = false, ended = false;
+            let due = 0, remaining = 0;
+            function draw(image) {
+              try {
+                if (canvas.width !== image.displayWidth) canvas.width = image.displayWidth;
+                if (canvas.height !== image.displayHeight) canvas.height = image.displayHeight;
+                context.drawImage(image, 0, 0);
+                return Math.max(20, image.duration ? image.duration / 1000 : 100);
+              } finally { image.close(); }
+            }
+            function schedule() {
+              if (ended || rendering || timer !== null || window.liveDesk?.paused) return;
+              due = performance.now() + remaining;
+              timer = setTimeout(advance, remaining);
+            }
+            async function advance() {
+              timer = null;
+              if (window.liveDesk?.paused) return;
+              if (decoder.complete && index >= track.frameCount) {
+                if (repeated >= track.repetitionCount) { ended = true; decoder.close(); return; }
+                repeated++;
+                index = 0;
+              }
+              rendering = true;
+              try {
+                const {image} = await decoder.decode({frameIndex:index});
+                if (window.liveDesk?.paused) { image.close(); remaining = 0; return; }
+                remaining = draw(image);
+                index++;
+              } catch {
+                ended = true;
+                decoder.close(); // keep the last valid frame if a later frame fails
+              } finally { rendering = false; schedule(); }
+            }
+            const {image} = await decoder.decode({frameIndex:0});
+            remaining = draw(image);
+            index = 1;
+            canvas.dataset.ready = 'true';
+            document.body.append(canvas);
+            window.addEventListener('livedesk', () => {
+              if (!window.liveDesk.paused) schedule();
+              else if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+                remaining = Math.max(0, due - performance.now());
+              }
+            });
+            window.addEventListener('pagehide', () => { if (!ended) decoder.close(); }, {once:true});
+            schedule();
+            return true;
+          } catch { decoder.close(); return false; }
+        }
+        async function load() {
+          if (!/^[^/\\]+\.(mp4|mov|webm|png|jpe?g|gif)$/i.test(source || '')) return;
+          if (/\.gif$/i.test(source)) {
+            try { if (await addGif()) return; } catch {}
+          }
           const movie = /\.(mp4|mov|webm)$/i.test(source);
           const media = document.createElement(movie ? 'video' : 'img');
           if (movie) {
@@ -70,6 +171,7 @@ internal sealed class Surface : IDisposable
           media.src = encodeURIComponent(source);
           document.body.append(media);
         }
+        load();
         </script></body></html>
         """;
 
@@ -77,16 +179,18 @@ internal sealed class Surface : IDisposable
     private readonly nint parent;
     private readonly System.Drawing.Size size;
     private CoreWebView2Controller? controller;
+    private readonly Action<string>? log;
 
     public Surface()
     {
         view = new() { DefaultBackgroundColor = System.Drawing.Color.FromArgb(9, 8, 17) };
     }
 
-    public Surface(nint parent, System.Drawing.Size size)
+    public Surface(nint parent, System.Drawing.Size size, Action<string>? log = null)
     {
         this.parent = parent;
         this.size = size;
+        this.log = log;
     }
 
     private readonly string origin = "https://wall-" + Guid.NewGuid().ToString("N") + ".livedesk.invalid";
@@ -104,6 +208,7 @@ internal sealed class Surface : IDisposable
     public bool Ready { get; private set; }
     public string? Failure { get; private set; }
     public bool IsSuspended => suspended;
+    public bool PlaybackPaused => lastMessage is { Paused: true };
     private readonly TaskCompletionSource<bool> navigation = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public static async Task<CoreWebView2Environment> CreateEnvironment(string root)
@@ -121,11 +226,12 @@ internal sealed class Surface : IDisposable
         string entry = Uri.EscapeDataString(Path.GetFileName(item.File));
         if (usePlayer)
         {
-            const string player = "__livedesk_player_13.html";
+            const string player = "__livedesk_player_141.html";
             string playerPath = Path.Combine(folder, player);
             if (!File.Exists(playerPath))
                 File.WriteAllText(playerPath, Player.Replace("__POLICY__", WallpaperPolicy.ContentSecurityPolicy));
             entry = player + "?asset=" + entry;
+            if (item.Kind == "GIF" && new FileInfo(item.File).Length <= 32 * 1024 * 1024) entry += "&gif=1";
         }
         if (view is not null)
         {
@@ -163,6 +269,7 @@ internal sealed class Surface : IDisposable
         core.PermissionRequested += (_, e) => { e.State = CoreWebView2PermissionState.Deny; e.SavesInProfile = false; };
         core.ProcessFailed += (_, e) =>
         {
+            log?.Invoke($"WebView2: {e.ProcessFailedKind} ({e.Reason}), HWND {Desktop.Handle(parent)}.");
             if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
             {
                 Failed = true;
@@ -206,7 +313,8 @@ internal sealed class Surface : IDisposable
         string script = kind switch
         {
             "Video" => "(() => {const e=document.querySelector('video');return e?.readyState >= 2 && e.videoWidth > 0;})()",
-            "Image" or "GIF" => "(() => {const e=document.querySelector('img');return !!e?.complete && e.naturalWidth > 0;})()",
+            "GIF" => "(() => {const e=document.querySelector('img');return !!document.querySelector('canvas[data-ready]') || (!!e?.complete && e.naturalWidth > 0);})()",
+            "Image" => "(() => {const e=document.querySelector('img');return !!e?.complete && e.naturalWidth > 0;})()",
             _ => "document.readyState !== 'loading' && innerWidth > 0 && innerHeight > 0"
         };
         while (!disposed && core is not null && Environment.TickCount64 < end)
@@ -229,15 +337,16 @@ internal sealed class Surface : IDisposable
         uri.GetLeftPart(UriPartial.Authority).Equals(origin, StringComparison.OrdinalIgnoreCase) &&
         string.IsNullOrEmpty(uri.UserInfo);
 
-    public async Task Update(Settings settings, bool shouldPause, double x, double y, double audio, bool canHide = false)
+    public async Task Update(Settings settings, bool shouldPause, double x, double y, double audio, bool suspendForPower = false)
     {
         if (core is null || disposed || busy || Failed || !navigated) return;
         busy = true;
         try
         {
-            if ((!shouldPause || !canHide) && suspended)
+            if ((!shouldPause || !suspendForPower) && suspended)
             {
                 core.Resume();
+                log?.Invoke($"Выход из глубокой паузы WebView2, HWND {Desktop.Handle(parent)}.");
                 suspended = false;
                 SetVisible(true);
             }
@@ -249,11 +358,12 @@ internal sealed class Surface : IDisposable
                 core.PostWebMessageAsJson(JsonSerializer.Serialize(state, JsonSerializerOptions.Web));
                 lastMessage = state;
             }
-            if (shouldPause && canHide && !suspended)
+            if (shouldPause && suspendForPower && !suspended)
             {
                 SetVisible(false);
                 suspended = await core.TrySuspendAsync();
                 if (!suspended) SetVisible(true);
+                else log?.Invoke($"Глубокая пауза WebView2, HWND {Desktop.Handle(parent)}.");
             }
         }
         catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
