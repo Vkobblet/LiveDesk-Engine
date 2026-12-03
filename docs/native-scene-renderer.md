@@ -8,6 +8,8 @@ A failed conversion explicitly says when rendering never started. A partial impo
 
 Static child particle systems are attached at their configured offset even when the parent sprite texture is missing. Per-particle spawn, follow and death events are still unsupported. See the [official child particles reference](https://docs.wallpaperengine.io/en/scene/particles/component/children.html).
 
+The preview attaches the converted scene to the render target, requests the initial frame explicitly, and advances animated scenes using monotonic elapsed time. The host regression checks the clear color and a delayed particle with offscreen readback; it does not certify Windows window presentation.
+
 | Feature | Alpha 6 status |
 |---|---|
 | Ordered layers, native blend and textures | Delegated to Rinka. Windows GPU acceptance pending. |

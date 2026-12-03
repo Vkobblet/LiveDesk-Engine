@@ -22,6 +22,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Rinka import tests failed.' }
         cargo test --locked -p rinka-engine --test render_output --test scene_blend -- --nocapture
         if ($LASTEXITCODE -ne 0) { throw 'Rinka render tests failed.' }
+        cargo test --locked --release -p rinka-host native_preview_draws_scene_instead_of_the_black_fallback -- --nocapture
+        if ($LASTEXITCODE -ne 0) { throw 'Rinka native preview regression failed.' }
         cargo build --locked --release -p rinka-host
         if ($LASTEXITCODE -ne 0) { throw 'Rinka host build failed.' }
         Copy-Item 'target/release/rinka-host.exe' -Destination $Destination

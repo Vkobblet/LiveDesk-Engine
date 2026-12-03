@@ -447,3 +447,344 @@ new file mode 100644
 +    assert!(item.notes.iter().any(|n| n.contains("missing-parent")));
 +    assert!(item.notes.iter().any(|n| n.contains("eventdeath") && n.contains("not supported")));
 +}
+diff --git a/crates/rinka-host/src/main.rs b/crates/rinka-host/src/main.rs
+--- a/crates/rinka-host/src/main.rs
++++ b/crates/rinka-host/src/main.rs
+@@ -109,15 +109,23 @@
+     match Cli::parse().command {
+         Cmd::Serve { socket, restore } => serve(socket, restore),
+         Cmd::Preview { project, color } => {
+-            let loaded = match (project, color) {
+-                (Some(dir), _) => load_with_image(&dir)?,
+-                (None, Some(color)) => preview::Loaded {
+-                    project: Project::solid_color(color.to_string(), color),
+-                    image: None,
+-                },
++            let (loaded, assets) = match (project, color) {
++                (Some(dir), _) => {
++                    let loaded = load_with_image(&dir)?;
++                    let assets = project_io::scene_assets(&dir, &loaded.project)
++                        .map_err(|e| anyhow::anyhow!(e.message))?;
++                    (loaded, assets)
++                }
++                (None, Some(color)) => (
++                    preview::Loaded {
++                        project: Project::solid_color(color.to_string(), color),
++                        image: None,
++                    },
++                    None,
++                ),
+                 (None, None) => unreachable!("clap requires one"),
+             };
+-            preview::run(loaded)
++            preview::run(loaded, assets)
+         }
+         Cmd::Info => info(),
+         Cmd::Thumbnail => thumbnail::run(),
+diff --git a/crates/rinka-host/src/preview.rs b/crates/rinka-host/src/preview.rs
+--- a/crates/rinka-host/src/preview.rs
++++ b/crates/rinka-host/src/preview.rs
+@@ -5,11 +5,15 @@
+ //! wallpaper presentation is not implemented yet (Windows in M0).
+ 
+ use std::sync::Arc;
+-
+-use rinka_engine::{FrameOutcome, GpuInfo, Project, Renderer, Source, SurfaceSetup, Target, gpu};
++use std::time::{Duration, Instant};
++
++use rinka_engine::{
++    Content, FrameOutcome, GpuInfo, GpuScene, Project, Renderer, SceneAssets, Source, SurfaceSetup,
++    Target, gpu,
++};
+ use winit::application::ApplicationHandler;
+ use winit::event::WindowEvent;
+-use winit::event_loop::{ActiveEventLoop, EventLoop};
++use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+ use winit::window::{Window, WindowId};
+ 
+ /// A project with its image asset decoded, if it has one.
+@@ -18,10 +22,11 @@
+     pub image: Option<rinka_engine::ImageData>,
+ }
+ 
+-pub fn run(loaded: Loaded) -> anyhow::Result<()> {
++pub fn run(loaded: Loaded, assets: Option<SceneAssets>) -> anyhow::Result<()> {
+     let event_loop = EventLoop::new()?;
+     let mut app = App {
+         loaded,
++        assets,
+         state: None,
+         error: None,
+     };
+@@ -34,6 +39,7 @@
+ 
+ struct App {
+     loaded: Loaded,
++    assets: Option<SceneAssets>,
+     state: Option<State>,
+     error: Option<anyhow::Error>,
+ }
+@@ -46,10 +52,43 @@
+     setup: SurfaceSetup,
+     renderer: Renderer,
+     target: Target,
++    started: Instant,
++    next_frame: Option<Instant>,
++    occluded: bool,
++    minimized: bool,
++}
++
++/// Both the preview window and its regression test build the target here.
++pub(crate) fn create_target(
++    device: &wgpu::Device,
++    queue: &wgpu::Queue,
++    renderer: &Renderer,
++    loaded: &Loaded,
++    assets: Option<&SceneAssets>,
++    format: wgpu::TextureFormat,
++) -> anyhow::Result<Target> {
++    let image = loaded
++        .image
++        .as_ref()
++        .map(|data| renderer.upload_image(device, queue, data));
++    let mut target =
++        renderer.create_target(device, &loaded.project, image.as_ref().map(Source::Image));
++    if let Content::Scene(content) = &loaded.project.content {
++        let assets =
++            assets.ok_or_else(|| anyhow::anyhow!("preview scene assets were not loaded"))?;
++        target.set_scene(Some(GpuScene::new(
++            device, queue, renderer, content, assets, format,
++        )?));
++    }
++    Ok(target)
+ }
+ 
+ impl State {
+-    fn new(event_loop: &ActiveEventLoop, loaded: &Loaded) -> anyhow::Result<Self> {
++    fn new(
++        event_loop: &ActiveEventLoop,
++        loaded: &Loaded,
++        assets: Option<&SceneAssets>,
++    ) -> anyhow::Result<Self> {
+         let project = &loaded.project;
+         let attrs = Window::default_attributes()
+             .with_title(format!("Rinka preview: {}", project.title))
+@@ -74,11 +113,15 @@
+             .ok_or_else(|| anyhow::anyhow!("surface offers no supported 8-bit format"))?;
+         setup.configure(&surface, &device);
+         let renderer = Renderer::new(&device, &queue, setup.render_format);
+-        let image = loaded
+-            .image
+-            .as_ref()
+-            .map(|data| renderer.upload_image(&device, &queue, data));
+-        let target = renderer.create_target(&device, project, image.as_ref().map(Source::Image));
++        let target = create_target(
++            &device,
++            &queue,
++            &renderer,
++            loaded,
++            assets,
++            setup.config.format,
++        )?;
++        window.request_redraw();
+         Ok(Self {
+             surface,
+             window,
+@@ -87,6 +130,10 @@
+             setup,
+             renderer,
+             target,
++            started: Instant::now(),
++            next_frame: None,
++            occluded: false,
++            minimized: size.width == 0 || size.height == 0,
+         })
+     }
+ }
+@@ -96,7 +143,7 @@
+         if self.state.is_some() {
+             return;
+         }
+-        match State::new(event_loop, &self.loaded) {
++        match State::new(event_loop, &self.loaded, self.assets.as_ref()) {
+             Ok(state) => self.state = Some(state),
+             Err(e) => {
+                 self.error = Some(e);
+@@ -110,27 +157,157 @@
+         match event {
+             WindowEvent::CloseRequested => event_loop.exit(),
+             WindowEvent::Resized(size) => {
+-                s.setup.resize(size.width, size.height);
+-                s.setup.configure(&s.surface, &s.device);
+-                s.window.request_redraw();
+-            }
+-            WindowEvent::RedrawRequested
+-                if s.setup
+-                    .draw(&s.surface, &s.device, &s.queue, |encoder, views, size| {
+-                        let frame = rinka_engine::Frame {
+-                            views,
+-                            size,
+-                            output_size: size,
+-                            time: 0.0,
+-                        };
+-                        s.target.render(&s.renderer, &s.queue, encoder, &frame);
+-                    })
+-                    == FrameOutcome::Lost =>
+-            {
+-                self.error = Some(anyhow::anyhow!("preview surface lost"));
+-                event_loop.exit();
++                s.minimized = size.width == 0 || size.height == 0;
++                s.next_frame = None;
++                if !s.minimized {
++                    s.setup.resize(size.width, size.height);
++                    s.setup.configure(&s.surface, &s.device);
++                    s.window.request_redraw();
++                }
++            }
++            WindowEvent::Occluded(value) => {
++                s.occluded = value;
++                s.next_frame = None;
++                if !value {
++                    s.window.request_redraw();
++                }
++            }
++            WindowEvent::RedrawRequested if !s.minimized && !s.occluded => {
++                let now = Instant::now();
++                let outcome =
++                    s.setup
++                        .draw(&s.surface, &s.device, &s.queue, |encoder, views, size| {
++                            let frame = rinka_engine::Frame {
++                                views,
++                                size,
++                                output_size: size,
++                                time: now.duration_since(s.started).as_secs_f64(),
++                            };
++                            s.target.render(&s.renderer, &s.queue, encoder, &frame);
++                        });
++                s.next_frame = match outcome {
++                    FrameOutcome::Presented if s.target.animated() => {
++                        Some(now + Duration::from_micros(16_667))
++                    }
++                    FrameOutcome::Presented => None,
++                    FrameOutcome::Skipped => Some(now + Duration::from_millis(100)),
++                    FrameOutcome::Lost => {
++                        self.error = Some(anyhow::anyhow!("preview surface lost"));
++                        event_loop.exit();
++                        None
++                    }
++                };
+             }
+             _ => {}
+         }
+     }
+-}
++
++    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
++        let mut flow = ControlFlow::Wait;
++        if let Some(s) = &mut self.state
++            && let Some(next) = s.next_frame
++        {
++            if next <= Instant::now() {
++                s.next_frame = None;
++                s.window.request_redraw();
++            } else {
++                flow = ControlFlow::WaitUntil(next);
++            }
++        }
++        event_loop.set_control_flow(flow);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use rinka_engine::capture;
++
++    #[test]
++    fn native_preview_draws_scene_instead_of_the_black_fallback() -> anyhow::Result<()> {
++        let instance =
++            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
++        let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
++            eprintln!("skipping: no GPU adapter");
++            return Ok(());
++        };
++        let (device, queue) = pollster::block_on(gpu::request_device(&adapter))?;
++        let format = capture::CAPTURE_FORMAT.add_srgb_suffix();
++        let renderer = Renderer::new(&device, &queue, format);
++        let mut project = Project::solid_color("test", rinka_engine::Srgb8::BLACK);
++        project.content = Content::Scene(Box::new(serde_json::from_value(serde_json::json!({
++            "width": 4, "height": 4, "fit": "stretch",
++            "clear_color": [1.0, 0.0, 0.0], "color_space": "gamma",
++            "textures": { "sprite.png": { "nearest": true } },
++            "layers": [{
++                "id": "test-particles", "name": "Particles", "texture": "sprite.png",
++                "origin": [2.0, 2.0], "size": [0.0, 0.0],
++                "particles": {
++                    "max_count": 1, "seed": 7,
++                    "emitters": [{
++                        "shape": { "kind": "disk", "radius": [0.0, 0.0] },
++                        "rate": 0.0, "burst": 1, "delay": 0.25
++                    }],
++                    "initializers": [
++                        { "type": "lifetime", "min": 2.0, "max": 2.0 },
++                        { "type": "size", "min": 2.0, "max": 2.0 }
++                    ]
++                }
++            }]
++        }))?));
++        let loaded = Loaded {
++            project,
++            image: None,
++        };
++        assert!(
++            create_target(
++                &device,
++                &queue,
++                &renderer,
++                &loaded,
++                None,
++                capture::CAPTURE_FORMAT
++            )
++            .is_err()
++        );
++        let mut assets = SceneAssets::default();
++        assets.textures.insert(
++            "sprite.png".into(),
++            rinka_engine::ImageData {
++                width: 1,
++                height: 1,
++                format: rinka_engine::image::PixelFormat::Rgba8Raw,
++                pixels: vec![0, 0, 255, 255],
++                source_size: (1, 1),
++            },
++        );
++        let mut target = create_target(
++            &device,
++            &queue,
++            &renderer,
++            &loaded,
++            Some(&assets),
++            capture::CAPTURE_FORMAT,
++        )?;
++        assert!(target.animated());
++        // A bare target reproduces the previous preview's surface: the project
++        // is known, but its scene renderer was never attached.
++        let mut bare = renderer.create_target(&device, &loaded.project, None);
++        let black = capture::capture(&device, &queue, &renderer, &mut bare, (4, 4), 0.0);
++        assert!(
++            black.chunks_exact(4).all(|p| p == [0, 0, 0, 255]),
++            "{black:?}"
++        );
++        let first = capture::capture(&device, &queue, &renderer, &mut target, (4, 4), 0.0);
++        let later = capture::capture(&device, &queue, &renderer, &mut target, (4, 4), 0.5);
++        assert!(
++            first.chunks_exact(4).all(|p| p == [255, 0, 0, 255]),
++            "{first:?}"
++        );
++        assert!(
++            later.chunks_exact(4).any(|p| p == [0, 0, 255, 255]),
++            "{later:?}"
++        );
++        Ok(())
++    }
++}
