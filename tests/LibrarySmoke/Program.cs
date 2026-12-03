@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.Json;
 using LiveDeskEngine.Library;
 using LiveDeskEngine.Engine;
 using System.Drawing;
@@ -52,6 +53,16 @@ var missingNative = NativeImportResult.Parse("""
     {"format":"rinka.import-report","version":1,"status":"supported","written":false}
     """);
 Check(!missingNative.Written && missingNative.Restrictions.Length > 0, "Native renderer requires a written project");
+
+using (var onlyBackground = JsonDocument.Parse("""{"content":{"type":"scene","layers":[{"texture":"background"}]}}"""))
+    Check(!NativeImportResult.HasAnimationCandidate(onlyBackground.RootElement), "Static fallback cannot open as a native animated scene");
+using (var originalParticle = JsonDocument.Parse("""{"content":{"type":"scene","layers":[{"particles":{"max_count":8}}]}}"""))
+    Check(NativeImportResult.HasAnimationCandidate(originalParticle.RootElement), "Native preview recognizes an imported particle layer");
+using (var originalShader = JsonDocument.Parse("""
+    {"content":{"type":"scene","layers":[{"effects":[{"passes":[{"shader":"weather"}]}]}],
+    "shaders":{"weather":{"uniforms":[{"name":"g_Time"}]}}}}
+    """))
+    Check(NativeImportResult.HasAnimationCandidate(originalShader.RootElement), "Native preview recognizes a referenced time-driven shader");
 
 string marker = Path.Combine(AppContext.BaseDirectory, "portable.flag");
 if (File.Exists(marker)) throw new InvalidOperationException("Test marker already exists.");

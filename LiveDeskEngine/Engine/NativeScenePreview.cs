@@ -51,14 +51,27 @@ internal static class NativeScenePreview
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
             string report = await RunHost(temporary, timeout.Token, "import", workshop, "--out", converted, "--assets", assets, "--allow-partial");
             var result = NativeImportResult.Parse(report);
-            if (!result.Written || !File.Exists(Path.Combine(converted, "project.json")))
+            string manifest = Path.Combine(converted, "project.json");
+            if (!result.Written || !File.Exists(manifest))
                 throw new InvalidDataException(string.Join(Environment.NewLine, result.Restrictions));
+            if (new FileInfo(manifest).Length > 4 * 1024 * 1024 ||
+                Directory.EnumerateFiles(converted, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length) > Importer.Limit)
+                throw new InvalidDataException("Сконвертированный проект превышает допустимый размер.");
+            await using (var stream = File.OpenRead(manifest))
+            {
+                using var project = await JsonDocument.ParseAsync(stream, cancellationToken: token);
+                if (!NativeImportResult.HasAnimationCandidate(project.RootElement))
+                    throw new InvalidDataException("Модуль не перенёс анимированные слои этой сцены." +
+                        Environment.NewLine + string.Join(Environment.NewLine, result.Restrictions));
+            }
             if (result.Restrictions.Length != 0 && !acceptPartial(result.Restrictions)) return;
             await RunHost(temporary, token, "preview", converted);
         }
         finally
         {
-            Directory.Delete(temporary, recursive: true);
+            try { Directory.Delete(temporary, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 

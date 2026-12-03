@@ -35,6 +35,42 @@ internal sealed record NativeImportResult(bool Written, string[] Restrictions)
         return new(written.GetBoolean(), restrictions.ToArray());
     }
 
+    internal static bool HasAnimationCandidate(JsonElement project)
+    {
+        var scene = Member(project, "content");
+        var layers = Member(scene, "layers");
+        if (String(scene, "type") != "scene" || layers.ValueKind != JsonValueKind.Array) return false;
+        var shaders = Member(scene, "shaders");
+        foreach (var layer in layers.EnumerateArray())
+        {
+            if (Member(layer, "visible").ValueKind == JsonValueKind.False) continue;
+            if (Member(layer, "particles").ValueKind == JsonValueKind.Object || HasElements(Member(Member(layer, "mesh"), "animations")))
+                return true;
+            var effects = Member(layer, "effects");
+            if (effects.ValueKind != JsonValueKind.Array) continue;
+            foreach (var effect in effects.EnumerateArray())
+            {
+                var passes = Member(effect, "passes");
+                if (Member(effect, "visible").ValueKind == JsonValueKind.False || passes.ValueKind != JsonValueKind.Array) continue;
+                foreach (var pass in passes.EnumerateArray())
+                {
+                    if (String(pass, "shader") is not { } key) continue;
+                    var uniforms = Member(Member(shaders, key), "uniforms");
+                    if (uniforms.ValueKind == JsonValueKind.Array &&
+                        uniforms.EnumerateArray().Any(uniform => String(uniform, "name") == "g_Time"))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static bool HasElements(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Array && value.GetArrayLength() > 0;
+
+    private static JsonElement Member(JsonElement item, string key) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) ? value : default;
+
     private static string? String(JsonElement item, string key) =>
-        item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        Member(item, key) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
 }
