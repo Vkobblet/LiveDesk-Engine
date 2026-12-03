@@ -15,11 +15,11 @@ $publish = Join-Path $work 'publish'
 $package = Join-Path $work 'package'
 $diagnostics = Join-Path $work 'diagnostics'
 $dist = Join-Path $root 'dist'
-$setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.8_Setup.exe'
-$archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.8.zip'
+$setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.9_Setup.exe'
+$archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.9.zip'
 if ($GoogleDrivePackage) {
-    $setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.8_Online_Setup.exe'
-    $archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.8_GoogleDrive.zip'
+    $setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.9_Online_Setup.exe'
+    $archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.9_GoogleDrive.zip'
 }
 
 if (-not $MakeNsis) {

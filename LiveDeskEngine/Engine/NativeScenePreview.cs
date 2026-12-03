@@ -16,7 +16,7 @@ internal static class NativeScenePreview
 
     internal static bool Available => HostHash is { Length: 64 } && File.Exists(HostPath);
 
-    internal static async Task Run(Wallpaper item, string assetDirectory, Func<string[], bool> acceptPartial, bool russian, CancellationToken token)
+    internal static async Task Run(Wallpaper item, string assetDirectory, Func<string[], bool> acceptPartial, bool russian, CancellationToken token, Func<IDisposable>? suspendExisting = null, Action? trialStarted = null)
     {
         string T(string ru, string en) => russian ? ru : en;
         if (!Available) throw new InvalidOperationException("Сборка не содержит нативный модуль сцен.");
@@ -91,8 +91,16 @@ internal static class NativeScenePreview
                     T("Конвертер не перенёс распознаваемую анимацию. Отрисовка не запускалась.",
                       "No recognizable animation survived conversion. Rendering was not attempted.")
                 }.Concat(details)));
-            if (result.Restrictions.Length != 0 && !acceptPartial(details)) return;
-            await RunHost(temporary, token, "preview", converted);
+            if ((result.Restrictions.Length != 0 || suspendExisting is not null) && !acceptPartial(details)) return;
+            if (suspendExisting is null)
+                await RunHost(temporary, token, "preview", converted);
+            else
+            {
+                string display = System.Windows.Forms.Screen.PrimaryScreen?.DeviceName ??
+                    throw new InvalidOperationException(T("Основной монитор недоступен.", "The primary display is unavailable."));
+                using var previous = suspendExisting();
+                await NativeDesktopTrial.Run(HostPath, temporary, converted, display, trialStarted ?? (() => { }), token);
+            }
         }
         finally
         {
