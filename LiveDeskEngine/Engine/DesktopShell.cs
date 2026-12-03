@@ -116,11 +116,20 @@ internal static class DesktopShell
             if (previous == 0 && error != 0)
                 throw new Win32Exception(error, $"SetParent: Win32 {error} (0x{error:X8})");
         }
+        RestorePosition(host, window, bounds);
+        log?.Invoke(Describe(window));
+    }
+
+    internal static void RestorePosition(Host host, nint window, Rectangle bounds)
+    {
+        if (!IsWindow(window) || !IsWindow(host.Parent) || !IsWindow(host.Icons) ||
+            GetParent(window) != host.Parent || GetParent(host.Icons) != host.IconHost ||
+            (host.After != 0 && host.Worker != 0 && !Above(host.Icons, host.Worker)))
+            throw new InvalidOperationException("Структура рабочего стола изменилась: " + host);
         var origin = ClientOrigin(host.Parent, bounds);
         if (!SetWindowPos(window, host.After, origin.X, origin.Y, bounds.Width, bounds.Height, 0x0070))
             throw LastError("SetWindowPos");
         Verify(host, window, bounds);
-        log?.Invoke(Describe(window));
     }
 
     internal static void Verify(Host host, nint window, Rectangle expected)

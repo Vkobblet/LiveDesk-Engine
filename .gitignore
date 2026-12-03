@@ -4,3 +4,15 @@ dist/
 .build/
 TestResults/
 .vs/
+/attachments/
+/library-files/
+/shared/
+/scratch/
+/lively-upstream/
+*.log
+*.db
+*.db-shm
+*.db-wal
+*.pfx
+*.key
+.env

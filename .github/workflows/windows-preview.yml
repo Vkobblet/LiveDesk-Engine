@@ -2,7 +2,8 @@ name: LiveDesk Windows preview
 
 on:
   push:
-    branches: [fix/desktop-wallpaper-flicker]
+    branches: [main, develop, "feature/**", "fix/**"]
+    tags: ["v*-alpha.*", "v*-beta.*", "v*-rc.*"]
   pull_request:
   workflow_dispatch:
 
@@ -21,18 +22,36 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Audit NuGet dependencies
+        run: dotnet restore LiveDeskEngine/LiveDeskEngine.csproj -r win-x64 -p:NuGetAudit=true -p:NuGetAuditMode=all -p:WarningsAsErrors="NU1903%3BNU1904"
       - name: Test playback policy, media bridge and library
         run: |
-          dotnet run --project tests/LibrarySmoke -c Release
+          dotnet run --project tests/LibrarySmoke -c Release | Tee-Object -FilePath tests-report.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node tests/playback-bridge.mjs
+          node tests/playback-bridge.mjs | Tee-Object -FilePath tests-report.txt -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install NSIS
         run: choco install nsis --yes --no-progress
       - name: Build Windows x64 preview
         run: ./build.ps1 -GoogleDrivePackage
       - uses: actions/upload-artifact@v4
         with:
-          name: LiveDeskEngine-1.4.1-preview.1
+          name: LiveDeskEngine-preview
           path: |
-            dist/LiveDeskEngine_v1.4.1-preview.1_GoogleDrive.zip
-            dist/LiveDeskEngine_v1.4.1-preview.1_GoogleDrive.zip.sha256
+            dist/*_GoogleDrive.zip
+            dist/*_GoogleDrive.zip.sha256
+            dist/DesktopDiagnostic.exe
+            tests-report.txt
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LiveDeskEngine-preview
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/DesktopDiagnostic.exe tests-report.txt --repo "${GITHUB_REPOSITORY}" --verify-tag --prerelease --generate-notes

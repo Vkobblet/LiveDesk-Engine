@@ -239,13 +239,7 @@ internal sealed class WallpaperEngine : IDisposable
                 batteryPaused = store.Settings.PauseBattery &&
                     Forms.SystemInformation.PowerStatus.PowerLineStatus == Forms.PowerLineStatus.Offline;
                 if (!acceptanceTest) CheckMemory();
-                if (outputs.Count > 0 && outputs.Values.Any(output => output.Handle == 0 || !Desktop.IsWindow(output.Handle) ||
-                        !Desktop.IsWindow(output.Host.Parent) || !Desktop.IsWindow(output.Host.Icons) || output.Surface.Failed))
-                {
-                    if (outputs.Values.FirstOrDefault(output => output.Surface.Failed)?.Surface.Failure is { } failure)
-                        PublishError(failure);
-                    Invalidate();
-                }
+                if (!locked && !displayOff && !sleeping) CheckDesktopWindows();
             }
 
             if (dirty && now >= nextAttempt && (!memoryPaused || acceptanceTest) && !sleeping)
@@ -298,6 +292,35 @@ internal sealed class WallpaperEngine : IDisposable
         }
         catch (Exception) when (disposed) { }
         finally { ticking = false; }
+    }
+
+    private void CheckDesktopWindows()
+    {
+        foreach (var output in outputs.Values)
+        {
+            if (output.Surface.Failed || !Desktop.IsWindow(output.Handle))
+            {
+                if (output.Surface.Failure is { } failure) PublishError(failure);
+                Invalidate();
+                continue;
+            }
+
+            try { DesktopShell.Verify(output.Host, output.Handle, output.Bounds); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                try
+                {
+                    DesktopShell.RestorePosition(output.Host, output.Handle, output.Bounds);
+                    sceneLog.Write($"Позиция HWND {Desktop.Handle(output.Handle)} восстановлена: {error.Message}");
+                }
+                catch (Exception restoreError) when (restoreError is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    sceneLog.Write($"Слой Explorer изменился. HWND {Desktop.Handle(output.Handle)}: {restoreError.Message}");
+                    restartDesktop = true;
+                    dirty = true;
+                }
+            }
+        }
     }
 
     private void PublishError(string? message)
