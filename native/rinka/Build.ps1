@@ -8,12 +8,15 @@ $archive = Join-Path $scratch 'source.zip'
 $source = Join-Path $scratch 'rinka-0.1.0'
 try {
     Invoke-WebRequest 'https://codeload.github.com/zaroc-dev/rinka/zip/refs/tags/0.1.0' -OutFile $archive
-    $expected = 'DC7A22CC58CC0939D47C10C93C08D319ADC9D2DACC D4B1BB76BE5DD8E35C633F'.Replace(' ', '')
+    $expected = 'DC7A22CC58CC0939D47C10C93C08D319ADC9D2DACCD4B1BB76BE5DD8E35C633F'
     if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Rinka source archive SHA-256 mismatch.' }
     Expand-Archive -LiteralPath $archive -DestinationPath $scratch
     Push-Location $source
     try {
-        git apply --whitespace=nowarn (Join-Path $PSScriptRoot 'confine-assets.patch')
+        $patch = Join-Path $scratch 'confine-assets-lf.patch'
+        $patchText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'confine-assets.patch')).Replace("`r`n", "`n")
+        [IO.File]::WriteAllText($patch, $patchText, [Text.UTF8Encoding]::new($false))
+        git -c core.autocrlf=false apply --whitespace=nowarn $patch
         if ($LASTEXITCODE -ne 0) { throw 'Rinka asset safety patch failed.' }
         cargo test --locked -p rinka-import
         if ($LASTEXITCODE -ne 0) { throw 'Rinka import tests failed.' }

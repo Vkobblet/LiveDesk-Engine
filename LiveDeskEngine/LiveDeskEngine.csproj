@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>
-    <Version>1.5.0-alpha.3</Version>
+    <Version>1.5.0-alpha.4</Version>
     <AssemblyName>LiveDeskEngine</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
