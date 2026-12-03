@@ -12,7 +12,7 @@ python -m unittest discover -s tools
 
 The verifier requires Python 3.11 or newer and performs read-only checks. It confirms both ZIP digests, the
 release archive's source manifest, the installer version and commit, and the
-browser bridge test report. It neither runs the installer nor extracts files
+library and browser bridge test reports. It neither runs the installer nor extracts files
 into the working tree. A successful result is not interactive Windows desktop
 acceptance, a code signature or proof of scene compatibility. Do not copy
 private media or machine logs into the repository.

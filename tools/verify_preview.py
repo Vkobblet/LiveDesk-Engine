@@ -75,8 +75,12 @@ def verify(path, platform_digest, commit, version):
             reports = [name for name in names if PurePosixPath(name).name == "tests-report.txt"]
             require(len(reports) == 1, "expected one test report")
             report = small_file(artifact, reports[0]).decode("utf-8-sig")
-            require(re.search(r"^PASS .*browser bridge", report, re.M) is not None
-                    and re.search(r"^FAIL\b", report, re.M) is None, "missing or failed playback checks")
+            lines = [line.strip() for line in report.splitlines()]
+            browser = [line for line in lines if line.startswith("PASS ") and "browser bridge" in line]
+            library = [line for line in lines if line.startswith("PASS ") and "browser bridge" not in line]
+            require(bool(browser) and bool(library)
+                    and not any(re.match(r"^FAIL\b", line) for line in lines),
+                    "missing or failed library/browser checks")
     with zipfile.ZipFile(io.BytesIO(package)) as archive:
         names = archive_members(archive)
         info = json.loads(small_file(archive, "BUILD_INFO.json").decode("utf-8-sig"))

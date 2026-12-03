@@ -24,7 +24,7 @@ def zip_bytes(contents):
 
 class VerifyPreviewTests(unittest.TestCase):
     def artifact(self, *, ref="refs/heads/develop", inner_digest=None, extra_path=None,
-                 installer_commit=COMMIT, report="PASS 100 browser bridge cycles\n"):
+                 installer_commit=COMMIT, report="PASS SQLite restores library metadata\nPASS 100 browser bridge cycles\n"):
         setup = bytearray(76)
         setup[:2] = b"MZ"
         struct.pack_into("<I", setup, 0x3C, 64)
@@ -77,5 +77,13 @@ class VerifyPreviewTests(unittest.TestCase):
             verify(self.path, self.artifact(extra_path="../not-allowed.txt"), COMMIT, VERSION)
 
     def test_failed_checks(self):
-        with self.assertRaisesRegex(ValueError, "playback checks"):
-            verify(self.path, self.artifact(report="PASS browser bridge\nFAIL startup\n"), COMMIT, VERSION)
+        with self.assertRaisesRegex(ValueError, "library/browser checks"):
+            verify(self.path, self.artifact(report="PASS library\nPASS browser bridge\n  FAIL startup\n"), COMMIT, VERSION)
+
+    def test_browser_only_is_incomplete(self):
+        with self.assertRaisesRegex(ValueError, "library/browser checks"):
+            verify(self.path, self.artifact(report="PASS browser bridge\n"), COMMIT, VERSION)
+
+    def test_library_only_is_incomplete(self):
+        with self.assertRaisesRegex(ValueError, "library/browser checks"):
+            verify(self.path, self.artifact(report="PASS library\n"), COMMIT, VERSION)
