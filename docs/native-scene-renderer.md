@@ -1,10 +1,10 @@
-# Native scene rendering · Alpha 4
+# Native scene rendering · Alpha 5
 
-The optional Alpha 4 renderer builds Rinka 0.1.0 from pinned GPL-3.0-or-later source. Its Rust/wgpu host provides a GPU render graph, ordered layers, translated shaders, intermediate surfaces and a parameter-driven particle engine. It uses Vulkan or D3D12 on Windows. The installer built with `-NativeSceneRenderer` includes the patched executable, corresponding upstream source, local patch, build script and license. No third-party wallpaper is shipped.
+The optional Alpha 5 renderer builds Rinka 0.1.0 from pinned GPL-3.0-or-later source. Its Rust/wgpu host provides a GPU render graph, ordered layers, translated shaders, sequential intermediate surfaces without named Wallpaper Engine buffers and a parameter-driven particle engine. It uses Vulkan or D3D12 on Windows. The installer built with `-NativeSceneRenderer` includes the patched executable, corresponding upstream source, local patch, build script and license. No third-party wallpaper is shipped.
 
-Import a local scene archive normally. Select **Native scene preview**. The host converts the project in a private temporary directory and runs the native scene in its own window. If Rinka reports a partial conversion, LiveDesk displays the restrictions and asks before opening it. Assets or effects the host cannot translate are not simulated by LiveDesk. A converted project with only static layers is rejected before a preview window opens. Nothing from this operation is persisted as an eligible desktop assignment.
+Import a local scene archive normally. Select **Native scene preview**. The host converts the project in a private temporary directory and runs the native scene in its own window. If Rinka reports a partial conversion, LiveDesk displays the restrictions and asks before opening it. Assets or effects the host cannot translate are not simulated by LiveDesk. A converted project with only static layers is rejected before a preview window opens. The optional assets directory must contain resources you are allowed to use. It is never bundled. Nothing from this operation is persisted as an eligible desktop assignment.
 
-| Feature | Alpha 4 status |
+| Feature | Alpha 5 status |
 |---|---|
 | Ordered layers, native blend and textures | Delegated to Rinka. Windows GPU acceptance pending. |
 | Original GLSL effects and multipass | Uses Rinka's translator where it supports the shader, uniforms and framebuffer graph. Its GPU integration test runs a translated effect on owned test data. |

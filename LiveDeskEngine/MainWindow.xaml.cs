@@ -261,7 +261,7 @@ public partial class MainWindow : Window
                     Say(T("Выберите импортированный архив сцены.", "Select an imported scene package."));
                     return;
                 }
-                await NativeScenePreview.Run(scene, limitations =>
+                await NativeScenePreview.Run(scene, store.Settings.OriginalSceneAssets, limitations =>
                     MessageBox.Show(this, string.Join(Environment.NewLine, limitations) + Environment.NewLine +
                         T("Открыть доступные анимированные слои в отдельном окне?", "Open supported animated layers in a separate window?"),
                         "LiveDesk Engine · Rinka", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes, lifetime.Token);

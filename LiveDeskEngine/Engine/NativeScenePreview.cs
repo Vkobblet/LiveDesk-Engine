@@ -16,7 +16,7 @@ internal static class NativeScenePreview
 
     internal static bool Available => HostHash is { Length: 64 } && File.Exists(HostPath);
 
-    internal static async Task Run(Wallpaper item, Func<string[], bool> acceptPartial, CancellationToken token)
+    internal static async Task Run(Wallpaper item, string assetDirectory, Func<string[], bool> acceptPartial, CancellationToken token)
     {
         if (!Available) throw new InvalidOperationException("Сборка не содержит нативный модуль сцен.");
         using (var binary = File.OpenRead(HostPath))
@@ -27,7 +27,10 @@ internal static class NativeScenePreview
         try
         {
             string workshop = Directory.CreateDirectory(Path.Combine(temporary, "workshop")).FullName;
-            string assets = Directory.CreateDirectory(Path.Combine(temporary, "empty-assets")).FullName;
+            string assets = string.IsNullOrWhiteSpace(assetDirectory)
+                ? Directory.CreateDirectory(Path.Combine(temporary, "empty-assets")).FullName
+                : Path.GetFullPath(assetDirectory);
+            if (!Directory.Exists(assets)) throw new DirectoryNotFoundException("Папка ресурсов сцены недоступна.");
             string converted = Path.Combine(temporary, "converted");
             string packagePath = original;
             if (!Path.GetExtension(original).Equals(".pkg", StringComparison.OrdinalIgnoreCase))
