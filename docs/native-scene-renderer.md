@@ -6,6 +6,8 @@ Import a local scene archive normally. Select **Native scene preview**. The host
 
 A failed conversion explicitly says when rendering never started. A partial import reports visible particle layers, mesh animation definitions, and active effects that reference the renderer's time uniform. These counts describe the converted manifest, not observed frame changes: a shader may not use time in its final output, and a particle system may not emit while observed. If no original assets folder is configured, the partial/failure diagnostic also notes that built-in resources may be missing.
 
+Static child particle systems are attached at their configured offset even when the parent sprite texture is missing. Per-particle spawn, follow and death events are still unsupported. See the [official child particles reference](https://docs.wallpaperengine.io/en/scene/particles/component/children.html).
+
 | Feature | Alpha 6 status |
 |---|---|
 | Ordered layers, native blend and textures | Delegated to Rinka. Windows GPU acceptance pending. |
