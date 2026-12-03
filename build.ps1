@@ -15,11 +15,11 @@ $publish = Join-Path $work 'publish'
 $package = Join-Path $work 'package'
 $diagnostics = Join-Path $work 'diagnostics'
 $dist = Join-Path $root 'dist'
-$setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.11_Setup.exe'
-$archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.11.zip'
+$setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.12_Setup.exe'
+$archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.12.zip'
 if ($GoogleDrivePackage) {
-    $setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.11_Online_Setup.exe'
-    $archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.11_GoogleDrive.zip'
+    $setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.12_Online_Setup.exe'
+    $archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.12_GoogleDrive.zip'
 }
 
 if (-not $MakeNsis) {
@@ -92,7 +92,7 @@ try {
         $generatedPath = Join-Path $source.FullName $generated
         if (Test-Path -LiteralPath $generatedPath) { Remove-Item -LiteralPath $generatedPath -Recurse -Force }
     }
-    Copy-Item -Path 'README.md', 'README_RU.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'TESTING.md', 'CHANGELOG.md', 'TODO.md', 'PROGRESS.md', 'global.json', 'build.ps1', '.gitignore' -Destination $source.FullName
+    Copy-Item -Path 'README.md', 'README_RU.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'TESTING.md', 'CHANGELOG.md', 'TODO.md', 'PROGRESS.md', 'DEVELOPMENT_STATUS.md', 'global.json', 'build.ps1', '.gitignore' -Destination $source.FullName
     Copy-Item -LiteralPath 'PROGRESS.md', 'TODO.md', 'installer/TestDesktop.ps1', 'installer/TestDesktop.cmd', 'installer/TestFlicker.ps1', 'installer/README_Flicker.md' -Destination $package
     Copy-Item -LiteralPath 'installer/README_Flicker.md' -Destination (Join-Path $package 'README.md')
 

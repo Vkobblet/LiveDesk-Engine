@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+using LiveDeskEngine.Library;
 
 namespace LiveDeskEngine.Engine;
 
@@ -28,17 +29,33 @@ internal static class DesktopShell
         nint progman = FindWindow("Progman", null);
         if (progman == 0) { log?.Invoke("Progman отсутствует."); return []; }
         var hosts = Discover(progman);
-        if (hosts.Count == 0)
+        bool raised = (GetWindowLong(progman, -20) & NoRedirectionBitmap) != 0;
+        bool HasRaisedHost() => hosts.Exists(host => host.Layer && host.Worker != 0);
+        if (DesktopLayerPolicy.NeedsInitialization(raised, hosts.Count != 0, HasRaisedHost()))
         {
-            // Private Explorer message. Request the wallpaper layer, without replacing the system wallpaper.
-            foreach (var (wParam, lParam) in new[] { (13, 1), (13, 0), (0, 0) })
+            // A DefView HWND by itself does not establish a back layer. Request
+            // the split only when needed and revalidate the resulting hierarchy.
+            if (log is not null)
+            {
+                log("Explorer: до инициализации слоя обоев.");
+                DescribeTree(progman, 0, log);
+            }
+            var attempts = raised ? new[] { (13, 1) } : new[] { (13, 1), (13, 0), (0, 0) };
+            foreach (var (wParam, lParam) in attempts)
             {
                 Marshal.SetLastPInvokeError(0);
                 nint delivered = SendMessageTimeout(progman, 0x052C, wParam, lParam, 0x2, 600, out var result);
                 int error = Marshal.GetLastPInvokeError();
                 log?.Invoke($"Progman 0x052C ({wParam},{lParam}): delivered={delivered != 0}, result={result}, Win32={error}");
                 hosts = Discover(progman);
-                if (hosts.Count > 0) break;
+                if (!DesktopLayerPolicy.NeedsInitialization(raised, hosts.Count != 0, HasRaisedHost())) break;
+            }
+            if (log is not null)
+            {
+                log("Explorer: после инициализации слоя обоев.");
+                DescribeTree(progman, 0, log);
+                if (raised && !HasRaisedHost())
+                    log("Explorer: видимый WorkerW за значками не подтверждён; Raised Progman не используется.");
             }
         }
         return hosts;
@@ -58,16 +75,23 @@ internal static class DesktopShell
 
         nint icons = FindWindowEx(progman, 0, "SHELLDLL_DefView", null);
         bool raised = (GetWindowLong(progman, -20) & NoRedirectionBitmap) != 0;
-        nint nested = FindWindowEx(progman, 0, "WorkerW", null);
-        bool nestedBehindIcons = nested != 0 && icons != 0 && Above(icons, nested) && Usable(nested);
-        if (icons != 0 && raised && BelongsToExplorer(icons))
+        nint nested = 0;
+        bool ownsIcons = icons != 0 && BelongsToExplorer(icons);
+        if (ownsIcons)
+            for (nint candidate = FindWindowEx(progman, 0, "WorkerW", null); candidate != 0;
+                 candidate = FindWindowEx(progman, candidate, "WorkerW", null))
+                if (BelongsToExplorer(candidate) && Usable(candidate) && Above(icons, candidate))
+                {
+                    nested = candidate;
+                    break;
+                }
+
+        if (DesktopLayerPolicy.CanUseRaisedHost(raised, ownsIcons, nested != 0, nested != 0))
         {
-            hosts.Add(new("Raised Progman / SetParent", progman, progman, progman, icons,
-                nestedBehindIcons ? nested : 0, true, true));
-            hosts.Add(new("Raised Progman / child at creation", progman, progman, progman, icons,
-                nestedBehindIcons ? nested : 0, true, false));
+            hosts.Add(new("Raised Progman / SetParent", progman, progman, progman, icons, nested, true, true));
+            hosts.Add(new("Raised Progman / child at creation", progman, progman, progman, icons, nested, true, false));
         }
-        if (nestedBehindIcons && BelongsToExplorer(nested) && BelongsToExplorer(icons))
+        if (nested != 0)
             hosts.Add(new("Nested WorkerW", progman, nested, progman, icons, nested, false, false));
 
         EnumWindows((window, _) =>
@@ -136,6 +160,9 @@ internal static class DesktopShell
     {
         if (GetParent(window) != host.Parent || !IsWindowVisible(window))
             throw new InvalidOperationException("Родитель или видимость не подтверждены: " + Describe(window));
+        if (host.Layer && (host.Worker == 0 || !IsWindow(host.Worker) || GetParent(host.Worker) != host.IconHost ||
+            !Above(host.Icons, host.Worker)))
+            throw new InvalidOperationException("Слой WorkerW за значками не подтверждён.");
         int style = ReadStyle(window, -16);
         int ex = ReadStyle(window, -20);
         if ((style & 0x40000000) == 0 || (ex & 8) != 0 || (host.Layer && (ex & Layered) == 0))

@@ -117,6 +117,16 @@ catch (TimeoutException)
     Check(true, "Wallpaper startup reaches a deadline instead of waiting forever");
 }
 
+Check(DesktopLayerPolicy.NeedsInitialization(raised: true, hasAnyHost: true, hasRaisedHost: false),
+    "Raised desktop still requests initialization when only an incomplete layout is known");
+Check(!DesktopLayerPolicy.NeedsInitialization(raised: true, hasAnyHost: true, hasRaisedHost: true) &&
+    !DesktopLayerPolicy.NeedsInitialization(raised: false, hasAnyHost: true, hasRaisedHost: false),
+    "Verified raised and classic desktop structures are not reinitialized");
+Check(!DesktopLayerPolicy.CanUseRaisedHost(true, true, false, true) &&
+    !DesktopLayerPolicy.CanUseRaisedHost(true, true, true, false) &&
+    DesktopLayerPolicy.CanUseRaisedHost(true, true, true, true),
+    "A raised host requires the expected visible Explorer background behind icons");
+
 string marker = Path.Combine(AppContext.BaseDirectory, "portable.flag");
 if (File.Exists(marker)) throw new InvalidOperationException("Test marker already exists.");
 File.WriteAllText(marker, "");
