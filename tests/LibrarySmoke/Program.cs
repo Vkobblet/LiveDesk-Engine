@@ -92,6 +92,14 @@ try
         await SceneSmoke.Run(importer, store, sandbox);
         await VsThemesSmoke.Run();
         await UpdateSmoke.Run(sandbox);
+        if (args is [string fixture])
+        {
+            var scene = await importer.Import(fixture);
+            Check(scene.Details.PackageVersion is not null, "External scene fixture imports");
+            Console.WriteLine($"{scene.Name}: {scene.Details.PackageVersion}, {scene.Details.ResourceCount} resources, CanApply={scene.CanApply}");
+            foreach (string reason in scene.Details.Unsupported ?? [])
+                Console.WriteLine(reason);
+        }
     }
     using (var restored = new Store())
     {
