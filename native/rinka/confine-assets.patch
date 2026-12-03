@@ -197,3 +197,115 @@ diff --git a/crates/rinka-import/src/convert.rs b/crates/rinka-import/src/conver
          };
          let Some(mut converted) = particles::convert(&def, &style.overrides, seed(&layer_id), item)
          else {
+diff --git a/crates/rinka-engine/src/particles.rs b/crates/rinka-engine/src/particles.rs
+index 79eea8d..511b6d6 100644
+--- a/crates/rinka-engine/src/particles.rs
++++ b/crates/rinka-engine/src/particles.rs
+@@ -928,19 +928,22 @@ pub fn sprite_quad(
+             max_length,
+         } => {
+             let speed = (sprite.vel[0] * sprite.vel[0] + sprite.vel[1] * sprite.vel[1]).sqrt();
+-            if speed < 1e-6 {
+-                return (sprite.pos, [0.0; 2], [0.0; 2]);
+-            }
+-            let dir = [sprite.vel[0] / speed, sprite.vel[1] / speed];
+-            let stretch = (speed * length).min(max_length).max(min_length);
+-            // Width across the motion; the texture's top leads.
+-            let across = [-dir[1], dir[0]];
++            let (u, v, stretch) = if speed < 1e-6 {
++                // A stationary particle has no direction of motion. Use its
++                // sprite orientation, but still honor the trail's minimum.
++                let (u, v) = sprite_axes(sprite.rot);
++                (u, v, 0.0f32.min(max_length).max(min_length))
++            } else {
++                let dir = [sprite.vel[0] / speed, sprite.vel[1] / speed];
++                // Width across the motion; the texture's top leads.
++                (
++                    [-dir[1], dir[0]],
++                    [-dir[0], -dir[1]],
++                    (speed * length).min(max_length).max(min_length),
++                )
++            };
+             let h = w * aspect * stretch;
+-            (
+-                sprite.pos,
+-                [across[0] * w, across[1] * w],
+-                [-dir[0] * h, -dir[1] * h],
+-            )
++            (sprite.pos, [u[0] * w, u[1] * w], [v[0] * h, v[1] * h])
+         }
+     }
+ }
+diff --git a/crates/rinka-engine/tests/scene_blend.rs b/crates/rinka-engine/tests/scene_blend.rs
+index 43bf2cb..dc7675a 100644
+--- a/crates/rinka-engine/tests/scene_blend.rs
++++ b/crates/rinka-engine/tests/scene_blend.rs
+@@ -178,3 +178,30 @@ fn original_parameters_produce_distinct_gpu_particle_frames() {
+     assert_ne!(before, after);
+     assert!(after.iter().any(|pixel| pixel[2] > 128), "{after:?}");
+ }
++
++#[test]
++fn stationary_sprite_trail_renders_its_configured_minimum_length() {
++    fn trail(min_length: f32) -> Layer {
++        let mut sprite = layer("trail", "textures/blue.png", 1.0, 2.0);
++        sprite.particles = Some(serde_json::from_value(serde_json::json!({
++            "max_count": 1, "seed": 7,
++            "emitters": [{
++                "shape": {"kind": "disk", "radius": [0.0, 0.0]},
++                "rate": 0.0, "burst": 1
++            }],
++            "initializers": [
++                {"type": "lifetime", "min": 2.0, "max": 2.0},
++                {"type": "size", "min": 1.0, "max": 1.0}
++            ],
++            "renderer": {
++                "kind": "trail", "length": 1.0, "min_length": min_length, "max_length": 2.0
++            }
++        })).expect("particle description"));
++        sprite
++    }
++
++    let Some(visible) = render_at(vec![trail(1.0)], 0.25) else { return };
++    let zero = render_at(vec![trail(0.0)], 0.25).expect("GPU disappeared");
++    assert_eq!(visible.iter().filter(|&&pixel| pixel == BLUE).count(), 1, "{visible:?}");
++    assert!(!zero.contains(&BLUE), "{zero:?}");
++}
+diff --git a/crates/rinka-import/src/particles.rs b/crates/rinka-import/src/particles.rs
+index 1c4deef..57fba80 100644
+--- a/crates/rinka-import/src/particles.rs
++++ b/crates/rinka-import/src/particles.rs
+@@ -513,3 +513,33 @@ mod tests {
+         assert_eq!(item.status, Status::Unsupported);
+     }
+ }
++
++#[cfg(test)]
++mod trail_tests {
++    use super::*;
++    use rinka_engine::particles::{Simulation, sprite_quad};
++
++    #[test]
++    fn converted_stationary_trail_uses_minimum_length() {
++        let def = serde_json::json!({
++            "renderer": [{"name": "spritetrail", "length": 1, "minlength": 0.5, "maxlength": 2}],
++            "emitter": [{
++                "name": "sphererandom", "rate": 0, "instantaneous": 1, "distancemax": "0 0 0"
++            }],
++            "initializer": [
++                {"name": "sizerandom", "min": 8, "max": 8},
++                {"name": "lifetimerandom", "min": 2, "max": 2}
++            ]
++        });
++        let mut item = Item::new("synthetic", "stationary trail", "particle system");
++        let system = convert(&def, &Overrides::default(), 7, &mut item).expect("imports").system;
++        let mut simulation = Simulation::new(&system);
++        simulation.advance_to(0.25);
++        let mut sprites = Vec::new();
++        simulation.sprites(&mut sprites);
++        assert_eq!(sprites.len(), 1);
++        assert_eq!(sprites[0].vel, [0.0, 0.0]);
++        let (_, u, v) = sprite_quad(&sprites[0], &system.renderer, 1.0);
++        assert_eq!((u, v), ([4.0, 0.0], [0.0, 2.0]));
++    }
++}

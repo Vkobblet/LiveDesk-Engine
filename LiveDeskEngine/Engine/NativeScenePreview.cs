@@ -31,8 +31,11 @@ internal static class NativeScenePreview
             bool hasConfiguredAssets = !string.IsNullOrWhiteSpace(assetDirectory);
             string assets = !hasConfiguredAssets
                 ? Directory.CreateDirectory(Path.Combine(temporary, "empty-assets")).FullName
-                : Path.GetFullPath(assetDirectory);
-            if (!Directory.Exists(assets)) throw new DirectoryNotFoundException("Папка ресурсов сцены недоступна.");
+                : OriginalSceneAssetsDirectory.Resolve(assetDirectory);
+            if (!Directory.Exists(assets))
+                throw new DirectoryNotFoundException(T(
+                    "Папка ресурсов сцены недоступна. Выбери её заново в настройках или сбрось выбор.",
+                    "The scene assets folder is unavailable. Select it again in Settings or clear the setting."));
             string converted = Path.Combine(temporary, "converted");
             string packagePath = original;
             if (!Path.GetExtension(original).Equals(".pkg", StringComparison.OrdinalIgnoreCase))

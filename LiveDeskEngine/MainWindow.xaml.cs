@@ -734,17 +734,27 @@ public partial class MainWindow : Window
         panel.Children.Add(Slider(T("Насыщенность", "Saturation"), 0, 2.5, settings.Saturation, value => settings.Saturation = value));
         panel.Children.Add(Slider(T("Скорость", "Speed"), .25, 3, settings.Speed, value => settings.Speed = value));
         panel.Children.Add(Slider(T("Громкость", "Volume"), 0, 1, settings.Volume, value => settings.Volume = value));
+        string NoOriginalAssets() => T("Папка оригинальных ресурсов не задана", "No original assets folder configured");
         var originalAssets = Label(string.IsNullOrEmpty(settings.OriginalSceneAssets) ?
-            T("Папка оригинальных ресурсов не задана", "No original assets folder configured") : settings.OriginalSceneAssets);
+            NoOriginalAssets() : settings.OriginalSceneAssets);
         panel.Children.Add(originalAssets);
         var sceneButtons = new WrapPanel();
         sceneButtons.Children.Add(Button(T("Выбрать свои ресурсы Wallpaper Engine", "Choose your own Wallpaper Engine assets"), () =>
         {
-            var dialog = new OpenFolderDialog { Title = "Папка оригинальных ресурсов Wallpaper Engine" };
+            var dialog = new OpenFolderDialog
+            {
+                Title = T("Папка Wallpaper Engine или её подпапка assets", "Wallpaper Engine folder or its assets subfolder")
+            };
             if (dialog.ShowDialog(this) != true) return;
-            settings.OriginalSceneAssets = dialog.FolderName;
+            settings.OriginalSceneAssets = OriginalSceneAssetsDirectory.Resolve(dialog.FolderName);
             store.Save();
             originalAssets.Text = settings.OriginalSceneAssets;
+        }));
+        sceneButtons.Children.Add(Button(T("Сбросить папку ресурсов", "Clear original assets folder"), () =>
+        {
+            settings.OriginalSceneAssets = "";
+            store.Save();
+            originalAssets.Text = NoOriginalAssets();
         }));
         sceneButtons.Children.Add(Button(T("Открыть журнал рендеринга", "Open rendering log"), () =>
         {

@@ -85,6 +85,25 @@ Directory.CreateDirectory(sandbox);
 
 try
 {
+    string installRoot = Directory.CreateDirectory(Path.Combine(sandbox, "asset-root-tests")).FullName;
+    string nestedAssets = Directory.CreateDirectory(Path.Combine(installRoot, "assets")).FullName;
+    Check(OriginalSceneAssetsDirectory.Resolve(installRoot) == installRoot,
+        "An unrelated assets subfolder does not replace a custom resource root");
+    Directory.CreateDirectory(Path.Combine(nestedAssets, "materials"));
+    Check(OriginalSceneAssetsDirectory.Resolve(installRoot) == nestedAssets &&
+        OriginalSceneAssetsDirectory.Resolve(nestedAssets) == nestedAssets,
+        "Both an installation root and its assets folder resolve to the original resources");
+    Directory.CreateDirectory(Path.Combine(installRoot, "shaders"));
+    Check(OriginalSceneAssetsDirectory.Resolve(installRoot) == installRoot,
+        "An explicitly selected resource tree takes priority over its assets subfolder");
+    if (!OperatingSystem.IsWindows())
+    {
+        string linkedRoot = Directory.CreateDirectory(Path.Combine(sandbox, "linked-asset-root")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(linkedRoot, "assets"), nestedAssets);
+        Check(OriginalSceneAssetsDirectory.Resolve(linkedRoot) == linkedRoot,
+            "An automatic assets subfolder cannot redirect the selected root through a link");
+    }
+
     string id;
     using (var store = new Store())
     {
