@@ -43,6 +43,16 @@ Check(WallpaperPlayback.Covered(primary, primary, monitors, true, false) &&
 Check(WallpaperPlayback.Covered(monitors[0].Item2, primary, monitors, false, true) &&
     !WallpaperPlayback.Covered(monitors[0].Item2, primary, monitors, true, false), "Coverage distinguishes a maximized window from fullscreen");
 
+var partialNative = NativeImportResult.Parse("""
+    {"format":"rinka.import-report","version":1,"status":"partial","written":true,
+     "items":[{"name":"Clock","status":"unsupported","notes":["No scene script runtime"]}]}
+    """);
+Check(partialNative.Written && partialNative.Restrictions.Length == 2, "Native partial import keeps limitations visible");
+var missingNative = NativeImportResult.Parse("""
+    {"format":"rinka.import-report","version":1,"status":"supported","written":false}
+    """);
+Check(!missingNative.Written && missingNative.Restrictions.Length > 0, "Native renderer requires a written project");
+
 string marker = Path.Combine(AppContext.BaseDirectory, "portable.flag");
 if (File.Exists(marker)) throw new InvalidOperationException("Test marker already exists.");
 File.WriteAllText(marker, "");
