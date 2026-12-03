@@ -1,0 +1,167 @@
+--- a/crates/rinka-import/src/assets.rs
++++ b/crates/rinka-import/src/assets.rs
+@@ -24,20 +24,21 @@
+     /// Reads `path`, searching `effect_dir` (e.g. `effects/waterripple`)
+     /// between the item and the built-in root.
+     pub fn read(&self, path: &str, effect_dir: Option<&str>) -> Option<Vec<u8>> {
+-        let path = path.trim_start_matches('/');
++        let path = path.strip_prefix('/').unwrap_or(path);
++        if !is_relative_asset(path) { return None; }
+         if let Some(bytes) = self.package.as_ref().and_then(|p| p.get(path)) {
+             return Some(bytes.to_vec());
+         }
+-        if let Ok(bytes) = std::fs::read(self.item_dir.join(path)) {
++        if let Some(bytes) = read_confined(&self.item_dir, path) {
+             return Some(bytes);
+         }
+         let builtin = self.builtin.as_ref()?;
+         if let Some(dir) = effect_dir
+-            && let Ok(bytes) = std::fs::read(builtin.join(dir).join(path))
++            && let Some(bytes) = read_confined(builtin, &format!("{dir}/{path}"))
+         {
+             return Some(bytes);
+         }
+-        std::fs::read(builtin.join(path)).ok()
++        read_confined(builtin, path)
+     }
+ 
+     pub fn read_string(&self, path: &str, effect_dir: Option<&str>) -> Option<String> {
+@@ -60,3 +61,39 @@
+         self.builtin.is_some()
+     }
+ }
++
++// Do not resolve drive paths, device paths, alternate streams, or links leaving an asset root.
++fn is_relative_asset(path: &str) -> bool {
++    !path.is_empty() && path.split('/').all(|segment| {
++        if segment.is_empty() || segment.ends_with(['.', ' '])
++            || segment.chars().any(|c| c.is_control() || "<>:\"|?*\\".contains(c)) {
++            return false;
++        }
++        let name = segment.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
++        !matches!(name.as_str(), "CON" | "NUL" | "AUX" | "PRN" | "CONIN$" | "CONOUT$")
++            && !["COM", "LPT"].iter().any(|prefix| matches!(name.strip_prefix(*prefix), Some("0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")))
++    })
++}
++
++pub(crate) fn read_confined(root: &Path, path: &str) -> Option<Vec<u8>> {
++    if !is_relative_asset(path) { return None; }
++    let root = root.canonicalize().ok()?;
++    let file = root.join(path).canonicalize().ok()?;
++    if !file.starts_with(&root) { return None; }
++    let metadata = file.metadata().ok()?;
++    if !metadata.is_file() || metadata.len() > 64 * 1024 * 1024 { return None; }
++    std::fs::read(file).ok()
++}
++
++#[cfg(test)]
++mod confinement_tests {
++    use super::*;
++    #[test]
++    fn rejects_windows_paths_and_traversal() {
++        for rejected in ["../secret", "a/../secret", "C:/secret", "a:x", "a//b",
++            "CON.txt", "a/COM1.bin", "a\\b", "a/.", "a/..", "/a", "foo."] {
++            assert!(!is_relative_asset(rejected), "{rejected}");
++        }
++        assert!(is_relative_asset("materials/legit file.tex") && is_relative_asset("shaders/common.h"));
++    }
++}
+--- a/crates/rinka-import/src/convert.rs
++++ b/crates/rinka-import/src/convert.rs
+@@ -11,7 +11,7 @@
+ };
+ use serde_json::Value;
+ 
+-use crate::assets::Resolver;
++use crate::assets::{Resolver, read_confined};
+ use crate::particles::{self, Overrides};
+ use crate::pkg::Package;
+ use crate::puppet;
+@@ -97,7 +97,7 @@
+         reference: None,
+     };
+     if let Some(preview) = meta.get("preview").and_then(Value::as_str)
+-        && let Ok(bytes) = std::fs::read(item_dir.join(preview))
++        && let Some(bytes) = read_confined(item_dir, preview)
+     {
+         let ext = Path::new(preview)
+             .extension()
+@@ -159,7 +159,7 @@
+         report.push(item);
+         return Ok(None);
+     };
+-    let Ok(bytes) = std::fs::read(item_dir.join(file)) else {
++    let Some(bytes) = read_confined(item_dir, file) else {
+         item.unsupported(format!("{file} is missing"));
+         report.push(item);
+         return Ok(None);
+--- a/crates/rinka-import/src/pkg.rs
++++ b/crates/rinka-import/src/pkg.rs
+@@ -57,6 +57,7 @@
+             return Err(PkgError::Magic(version));
+         }
+         let count = r.u32()?;
++        if count > 8192 { return Err(PkgError::Truncated); }
+         let mut entries = Vec::with_capacity(count as usize);
+         for _ in 0..count {
+             let name = r.string()?;
+@@ -71,7 +72,7 @@
+             if start + size > data.len() {
+                 return Err(PkgError::Truncated);
+             }
+-            files.insert(name, (start, size));
++            if files.insert(name, (start, size)).is_some() { return Err(PkgError::Truncated); }
+         }
+         Ok(Self {
+             version,
+--- a/crates/rinka-engine/tests/scene_blend.rs
++++ b/crates/rinka-engine/tests/scene_blend.rs
+@@ -48,6 +48,10 @@
+ }
+ 
+ fn render(layers: Vec<Layer>) -> Option<Vec<[u8; 4]>> {
++    render_at(layers, 0.0)
++}
++
++fn render_at(layers: Vec<Layer>, time: f64) -> Option<Vec<[u8; 4]>> {
+     let instance =
+         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+     let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+@@ -105,7 +109,7 @@
+     let mut target = renderer.create_target(&device, &project, None);
+     target.set_scene(Some(scene));
+     let pixels =
+-        rinka_engine::capture::capture(&device, &queue, &renderer, &mut target, (4, 1), 0.0);
++        rinka_engine::capture::capture(&device, &queue, &renderer, &mut target, (4, 1), time);
+     Some(pixels.as_chunks::<4>().0.to_vec())
+ }
+ 
+@@ -149,3 +153,28 @@
+         assert!(close(*p, [200, 100, 153, 255]), "{px:?}");
+     }
+ }
++
++#[test]
++fn original_parameters_produce_distinct_gpu_particle_frames() {
++    fn moving() -> Layer {
++        let mut sprite = layer("particle", "textures/blue.png", 0.0, 1.0);
++        sprite.particles = Some(serde_json::from_str(r#"{
++            "max_count": 8, "seed": 7,
++            "emitters": [{
++                "shape": {"kind": "disk", "radius": [0.0, 0.0]},
++                "rate": 0.0, "burst": 1, "delay": 0.125
++            }],
++            "initializers": [
++                {"type": "velocity", "min": [3.0, 0.0], "max": [3.0, 0.0]},
++                {"type": "lifetime", "min": 2.0, "max": 2.0},
++                {"type": "size", "min": 1.0, "max": 1.0}
++            ]
++        }"#).expect("particle description"));
++        sprite
++    }
++
++    let Some(before) = render_at(vec![moving()], 0.0) else { return };
++    let after = render_at(vec![moving()], 0.5).expect("GPU disappeared");
++    assert_ne!(before, after);
++    assert!(after.iter().any(|pixel| pixel[2] > 128), "{after:?}");
++}

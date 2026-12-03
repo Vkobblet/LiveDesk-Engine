@@ -4,7 +4,8 @@ param(
     [string]$MakeNsis,
     [string]$OfflineWebViewInstaller,
     [string]$WebViewBootstrapper,
-    [switch]$GoogleDrivePackage
+    [switch]$GoogleDrivePackage,
+    [switch]$NativeSceneRenderer
 )
 $ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -14,11 +15,11 @@ $publish = Join-Path $work 'publish'
 $package = Join-Path $work 'package'
 $diagnostics = Join-Path $work 'diagnostics'
 $dist = Join-Path $root 'dist'
-$setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.2_Setup.exe'
-$archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.2.zip'
+$setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.6_Setup.exe'
+$archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.6.zip'
 if ($GoogleDrivePackage) {
-    $setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.2_Online_Setup.exe'
-    $archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.2_GoogleDrive.zip'
+    $setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.6_Online_Setup.exe'
+    $archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.6_GoogleDrive.zip'
 }
 
 if (-not $MakeNsis) {
@@ -54,8 +55,15 @@ Push-Location $root
 try {
     $bootstrap = Get-VerifiedWebView $WebViewBootstrapper 'https://go.microsoft.com/fwlink/?linkid=2124703' 'MicrosoftEdgeWebview2Setup.exe'
     $project = Join-Path $root 'LiveDeskEngine/LiveDeskEngine.csproj'
-    Invoke-Checked 'dotnet' @('publish', $project, '-c', $Configuration, '-r', 'win-x64',
-        '--self-contained', 'true', '-o', $publish)
+    $appPublish = @('publish', $project, '-c', $Configuration, '-r', 'win-x64', '--self-contained', 'true', '-o', $publish)
+    if ($NativeSceneRenderer) {
+        $sceneHost = Join-Path $work 'SceneEngine'
+        & (Join-Path $root 'native/rinka/Build.ps1') -Destination $sceneHost
+        $digest = (Get-FileHash (Join-Path $sceneHost 'rinka-host.exe') -Algorithm SHA256).Hash
+        $appPublish += "-p:NativeSceneHostHash=$digest"
+    }
+    Invoke-Checked 'dotnet' $appPublish
+    if ($NativeSceneRenderer) { Copy-Item -LiteralPath $sceneHost -Destination $publish -Recurse }
     Invoke-Checked 'dotnet' @('publish', 'DesktopDiagnostic/DesktopDiagnostic.csproj', '-c', $Configuration,
         '-r', 'win-x64', '--self-contained', 'true', '-o', $diagnostics)
     Copy-Item -LiteralPath (Join-Path $diagnostics 'DesktopDiagnostic.exe') -Destination $dist -Force
@@ -79,7 +87,7 @@ try {
     Copy-Item -LiteralPath $setup -Destination (Join-Path $package 'Setup.exe')
 
     $source = New-Item -ItemType Directory -Path (Join-Path $package 'Source')
-    Copy-Item -Path 'LiveDeskEngine', 'DesktopDiagnostic', 'installer', 'tests' -Destination $source.FullName -Recurse -Exclude 'bin','obj','node_modules'
+    Copy-Item -Path 'LiveDeskEngine', 'DesktopDiagnostic', 'installer', 'tests', 'native', 'docs' -Destination $source.FullName -Recurse -Exclude 'bin','obj','node_modules'
     foreach ($generated in @('LiveDeskEngine/bin', 'LiveDeskEngine/obj', 'DesktopDiagnostic/bin', 'DesktopDiagnostic/obj', 'tests/LibrarySmoke/bin', 'tests/LibrarySmoke/obj', 'tests/node_modules')) {
         $generatedPath = Join-Path $source.FullName $generated
         if (Test-Path -LiteralPath $generatedPath) { Remove-Item -LiteralPath $generatedPath -Recurse -Force }

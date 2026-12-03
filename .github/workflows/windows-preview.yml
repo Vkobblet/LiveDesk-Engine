@@ -33,7 +33,7 @@ jobs:
       - name: Install NSIS
         run: choco install nsis --yes --no-progress
       - name: Build Windows x64 preview
-        run: ./build.ps1 -GoogleDrivePackage
+        run: ./build.ps1 -GoogleDrivePackage -NativeSceneRenderer
       - uses: actions/upload-artifact@v4
         with:
           name: LiveDeskEngine-preview
@@ -54,4 +54,9 @@ jobs:
           name: LiveDeskEngine-preview
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/DesktopDiagnostic.exe tests-report.txt --repo "${GITHUB_REPOSITORY}" --verify-tag --prerelease --generate-notes
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/DesktopDiagnostic.exe tests-report.txt --repo "${GITHUB_REPOSITORY}"
+            exit $?
+          fi
+          gh release create "${GITHUB_REF_NAME}" dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/DesktopDiagnostic.exe tests-report.txt --repo "${GITHUB_REPOSITORY}" --verify-tag --prerelease --generate-notes

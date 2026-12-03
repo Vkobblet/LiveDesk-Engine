@@ -253,6 +253,20 @@ public partial class MainWindow : Window
             Say(T("Проверяю вывод обоев на экран", "Checking wallpaper output") + " · " + target);
         }, true));
         toolbar.Children.Add(AsyncButton(T("Предпросмотр", "Preview"), PreviewSelected));
+        if (NativeScenePreview.Available)
+            toolbar.Children.Add(AsyncButton(T("Нативный предпросмотр сцены", "Native scene preview"), async () =>
+            {
+                if (selected is not { OriginalFile: not null } scene)
+                {
+                    Say(T("Выберите импортированный архив сцены.", "Select an imported scene package."));
+                    return;
+                }
+                await NativeScenePreview.Run(scene, store.Settings.OriginalSceneAssets, limitations =>
+                    MessageBox.Show(this, string.Join(Environment.NewLine, limitations) + Environment.NewLine +
+                        T("Открыть доступные анимированные слои в отдельном окне?", "Open supported animated layers in a separate window?"),
+                        "LiveDesk Engine · Rinka", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes, lifetime.Token);
+            }));
+
         toolbar.Children.Add(Button(T("Сохранить оригинал сцены", "Save original scene"), () =>
         {
             if (selected?.OriginalFile is not { } path || !File.Exists(path))

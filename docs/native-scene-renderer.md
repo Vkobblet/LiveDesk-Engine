@@ -1,0 +1,19 @@
+# Native scene rendering · Alpha 6
+
+The optional Alpha 6 renderer builds Rinka 0.1.0 from pinned GPL-3.0-or-later source. Its Rust/wgpu host provides a GPU render graph, ordered layers, translated shaders, sequential intermediate surfaces without named Wallpaper Engine buffers and a parameter-driven particle engine. It uses Vulkan or D3D12 on Windows. The installer built with `-NativeSceneRenderer` includes the patched executable, corresponding upstream source, local patch, build script and license. No third-party wallpaper is shipped.
+
+Import a local scene archive normally. Select **Native scene preview**. The host converts the project in a private temporary directory and runs the native scene in its own window. If Rinka reports a partial conversion, LiveDesk displays the restrictions and asks before opening it. Assets or effects the host cannot translate are not simulated by LiveDesk. A converted project with only static layers is rejected before a preview window opens. The optional assets directory must contain resources you are allowed to use. It is never bundled. Nothing from this operation is persisted as an eligible desktop assignment.
+
+| Feature | Alpha 6 status |
+|---|---|
+| Ordered layers, native blend and textures | Delegated to Rinka. Windows GPU acceptance pending. |
+| Original GLSL effects and multipass | Uses Rinka's translator where it supports the shader, uniforms and framebuffer graph. Its GPU integration test runs a translated effect on owned test data. |
+| SHDV / DXBC | No direct execution in this wgpu backend. Direct3D 11 loading and binding would require a distinct backend. |
+| Fog, rain, splashes, leaves, birds and lightning | Rinka can convert supported emitters and operators. The exact scene and each effect still require acceptance. |
+| Motion regression | A synthetic native GPU readback test compares frames before and after a delayed particle emission. Runner output must be checked for an unavailable GPU. |
+| Clock, original sound and thunder sync | No original SceneScript or sound execution in this integration. |
+| Desktop presentation | Existing compatibility gate remains in force. Multi-monitor assignment and Explorer recovery are pending native visual acceptance. |
+
+Verification on a real Windows system: first run the imported scene in a native preview, compare effects to the reference, and record which objects actually animate. Do not treat compilation, a render test with generated media, or the presence of a preview window as proof that the original scene works on the desktop.
+
+Build on Windows with .NET 10 SDK, Rust stable/MSVC, Visual Studio Build Tools and NSIS: `./build.ps1 -GoogleDrivePackage -NativeSceneRenderer`.
