@@ -1,6 +1,6 @@
 # Development status
 
-Updated 2026-12-03. Target milestone: **2026-12-10**. Treat this as a preview milestone unless all applicable acceptance gates are met. Development continues on separate branches; a successful build is not sufficient for a stable release.
+Updated 2026-12-03. Target milestone: **2026-12-10**. Treat this as a preview milestone unless all applicable acceptance gates are met. `develop` is the integration branch; development continues on separate branches from it; a successful build is not sufficient for a stable release.
 
 ## Verified baseline
 
@@ -11,6 +11,13 @@ Updated 2026-12-03. Target milestone: **2026-12-10**. Treat this as a preview mi
 | Desktop trial | [PR #12](https://github.com/Vkobblet/LiveDesk-Engine/pull/12) adds an opt-in trial on the primary display without changing saved assignments. [Windows CI](https://github.com/Vkobblet/LiveDesk-Engine/actions/runs/47157502796) builds and tests the trial. | Physical desktop visibility, animation and restoration still need acceptance. |
 | Named intermediate targets | [PR #13](https://github.com/Vkobblet/LiveDesk-Engine/pull/13) verifies a single 1:1 RGBA8 scratch target with authored Vulkan pixel readback. | Downsampled buffers, commands, feedback and arbitrary pass graphs are not supported. |
 | Startup diagnostics | [PR #14](https://github.com/Vkobblet/LiveDesk-Engine/pull/14), [Windows CI](https://github.com/Vkobblet/LiveDesk-Engine/actions/runs/47162397873). Apply reports readiness, failure or its last stage on timeout. | A ready renderer and a valid HWND do not prove that the wallpaper is visible. |
+
+## Integration and handoff
+
+- Codex source: [PR #1](https://github.com/Vkobblet/LiveDesk-Engine/pull/1), [PR #3](https://github.com/Vkobblet/LiveDesk-Engine/pull/3), and its [handoff commit](https://github.com/Vkobblet/LiveDesk-Engine/commit/909fd95). The stale Alpha 6 packaging failure in that handoff was addressed by PR #4.
+- Dot source: PRs #4 and #6–#15 were stacked on the earlier Codex renderer tip. [PR #15](https://github.com/Vkobblet/LiveDesk-Engine/pull/15) requires a valid Explorer WorkerW and retries discovery after bounded initialization. Desktop visibility still needs interactive verification.
+- Effects inventory: [PR #5](https://github.com/Vkobblet/LiveDesk-Engine/pull/5), combined with Codex evidence. Repository branches with no unique commits were left unchanged.
+- Codex continues renderer and scene work; Dot owns integration, release publishing, and cross-component acceptance. Uncommitted hosted work is not assumed to be in this snapshot: snapshot and inspect it privately before opening further PRs.
 
 ## Next work
 
