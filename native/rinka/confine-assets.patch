@@ -165,3 +165,35 @@
 +    assert_ne!(before, after);
 +    assert!(after.iter().any(|pixel| pixel[2] > 128), "{after:?}");
 +}
+diff --git a/crates/rinka-import/src/convert.rs b/crates/rinka-import/src/convert.rs
+--- a/crates/rinka-import/src/convert.rs
++++ b/crates/rinka-import/src/convert.rs
+@@ -970,18 +970,18 @@
+             .unwrap_or("util/white");
+         let (texture, frames) = match self.sheet(texture_name) {
+             Ok(Some((path, frames))) => (path, Some(frames)),
+-            other => {
+-                if let Err(e) = other {
+-                    item.partial(format!("{e}; particles show its first frame"));
++            other => match self.particle_texture(texture_name) {
++                Ok(p) => {
++                    if let Err(e) = other {
++                        item.partial(format!("{e}; particles show its first frame"));
++                    }
++                    (p, None)
+                 }
+-                match self.particle_texture(texture_name) {
+-                    Ok(p) => (p, None),
+-                    Err(e) => {
+-                        item.partial(format!("{path}: {e}; the system is missing"));
+-                        return;
+-                    }
++                Err(e) => {
++                    item.partial(format!("{path}: {e}; the system is missing"));
++                    return;
+                 }
+-            }
++            },
+         };
+         let Some(mut converted) = particles::convert(&def, &style.overrides, seed(&layer_id), item)
+         else {

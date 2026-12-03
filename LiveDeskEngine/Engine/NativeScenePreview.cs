@@ -16,8 +16,9 @@ internal static class NativeScenePreview
 
     internal static bool Available => HostHash is { Length: 64 } && File.Exists(HostPath);
 
-    internal static async Task Run(Wallpaper item, string assetDirectory, Func<string[], bool> acceptPartial, CancellationToken token)
+    internal static async Task Run(Wallpaper item, string assetDirectory, Func<string[], bool> acceptPartial, bool russian, CancellationToken token)
     {
+        string T(string ru, string en) => russian ? ru : en;
         if (!Available) throw new InvalidOperationException("Сборка не содержит нативный модуль сцен.");
         using (var binary = File.OpenRead(HostPath))
             if (!string.Equals(Convert.ToHexString(SHA256.HashData(binary)), HostHash, StringComparison.OrdinalIgnoreCase))
@@ -27,7 +28,8 @@ internal static class NativeScenePreview
         try
         {
             string workshop = Directory.CreateDirectory(Path.Combine(temporary, "workshop")).FullName;
-            string assets = string.IsNullOrWhiteSpace(assetDirectory)
+            bool hasConfiguredAssets = !string.IsNullOrWhiteSpace(assetDirectory);
+            string assets = !hasConfiguredAssets
                 ? Directory.CreateDirectory(Path.Combine(temporary, "empty-assets")).FullName
                 : Path.GetFullPath(assetDirectory);
             if (!Directory.Exists(assets)) throw new DirectoryNotFoundException("Папка ресурсов сцены недоступна.");
@@ -55,19 +57,38 @@ internal static class NativeScenePreview
             string report = await RunHost(temporary, timeout.Token, "import", workshop, "--out", converted, "--assets", assets, "--allow-partial");
             var result = NativeImportResult.Parse(report);
             string manifest = Path.Combine(converted, "project.json");
+            string[] importNotes = hasConfiguredAssets ? result.Restrictions :
+            [
+                T("Папка оригинальных ресурсов не настроена: встроенные эффекты и текстуры могут отсутствовать.",
+                  "No original assets folder is configured: built-in effects and textures may be unavailable."),
+                .. result.Restrictions
+            ];
             if (!result.Written || !File.Exists(manifest))
-                throw new InvalidDataException(string.Join(Environment.NewLine, result.Restrictions));
+                throw new InvalidDataException(string.Join(Environment.NewLine, new[]
+                {
+                    T("Конвертер не создал сцену. Отрисовка не запускалась.",
+                      "The importer did not create a scene. Rendering was not attempted.")
+                }.Concat(importNotes)));
             if (new FileInfo(manifest).Length > 4 * 1024 * 1024 ||
                 Directory.EnumerateFiles(converted, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length) > Importer.Limit)
                 throw new InvalidDataException("Сконвертированный проект превышает допустимый размер.");
+            NativeMotionCandidates candidates;
             await using (var stream = File.OpenRead(manifest))
             {
                 using var project = await JsonDocument.ParseAsync(stream, cancellationToken: token);
-                if (!NativeImportResult.HasAnimationCandidate(project.RootElement))
-                    throw new InvalidDataException("Модуль не перенёс анимированные слои этой сцены." +
-                        Environment.NewLine + string.Join(Environment.NewLine, result.Restrictions));
+                candidates = NativeImportResult.InspectMotion(project.RootElement);
             }
-            if (result.Restrictions.Length != 0 && !acceptPartial(result.Restrictions)) return;
+            string motionSummary = T(
+                $"После импорта: слоёв частиц: {candidates.ParticleLayers}, анимированных мешей: {candidates.AnimatedMeshes}, эффектов с g_Time: {candidates.TimeDrivenEffects}. Отрисовка ещё не проверена.",
+                $"After import: {candidates.ParticleLayers} particle layers, {candidates.AnimatedMeshes} animated meshes, {candidates.TimeDrivenEffects} effects using g_Time. Rendering has not been verified.");
+            string[] details = [motionSummary, .. importNotes];
+            if (!candidates.Any)
+                throw new InvalidDataException(string.Join(Environment.NewLine, new[]
+                {
+                    T("Конвертер не перенёс распознаваемую анимацию. Отрисовка не запускалась.",
+                      "No recognizable animation survived conversion. Rendering was not attempted.")
+                }.Concat(details)));
+            if (result.Restrictions.Length != 0 && !acceptPartial(details)) return;
             await RunHost(temporary, token, "preview", converted);
         }
         finally

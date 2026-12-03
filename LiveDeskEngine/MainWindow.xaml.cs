@@ -264,7 +264,7 @@ public partial class MainWindow : Window
                 await NativeScenePreview.Run(scene, store.Settings.OriginalSceneAssets, limitations =>
                     MessageBox.Show(this, string.Join(Environment.NewLine, limitations) + Environment.NewLine +
                         T("Открыть доступные анимированные слои в отдельном окне?", "Open supported animated layers in a separate window?"),
-                        "LiveDesk Engine · Rinka", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes, lifetime.Token);
+                        "LiveDesk Engine · Rinka", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes, store.Settings.Language == "ru", lifetime.Token);
             }));
 
         toolbar.Children.Add(Button(T("Сохранить оригинал сцены", "Save original scene"), () =>
