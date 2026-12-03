@@ -309,3 +309,141 @@ index 1c4deef..57fba80 100644
 +        assert_eq!((u, v), ([4.0, 0.0], [0.0, 2.0]));
 +    }
 +}
+diff --git a/crates/rinka-import/src/convert.rs b/crates/rinka-import/src/convert.rs
+--- a/crates/rinka-import/src/convert.rs
++++ b/crates/rinka-import/src/convert.rs
+@@ -968,18 +968,18 @@
+             .and_then(|t| t.get(0))
+             .and_then(Value::as_str)
+             .unwrap_or("util/white");
+-        let (texture, frames) = match self.sheet(texture_name) {
+-            Ok(Some((path, frames))) => (path, Some(frames)),
++        let drawable = match self.sheet(texture_name) {
++            Ok(Some((path, frames))) => Some((path, Some(frames))),
+             other => match self.particle_texture(texture_name) {
+                 Ok(p) => {
+                     if let Err(e) = other {
+                         item.partial(format!("{e}; particles show its first frame"));
+                     }
+-                    (p, None)
++                    Some((p, None))
+                 }
+                 Err(e) => {
+                     item.partial(format!("{path}: {e}; the system is missing"));
+-                    return;
++                    None
+                 }
+             },
+         };
+@@ -987,28 +987,32 @@
+         else {
+             return;
+         };
+-        if let Some(frames) = frames {
+-            converted.system.sheet = Some(particles::sheet(&def, frames));
+-        }
+-        layers.push(Layer {
+-            id: layer_id.clone(),
+-            name: style.name.to_owned(),
+-            visible: t.visible,
+-            texture,
+-            origin: [t.origin[0], style.canvas_height - t.origin[1]],
+-            size: [0.0, 0.0],
+-            scale: t.scale,
+-            angle: -t.angle,
+-            color: style.color,
+-            alpha: 1.0,
+-            brightness: overbright * style.brightness,
+-            blend,
+-            color_blend: None,
+-            effects: Vec::new(),
+-            particles: Some(converted.system),
+-            mesh: None,
+-            attach: None,
+-        });
++        // A static child is anchored to the system origin, not to a
++        // parent sprite. Missing parent pixels must not remove that child.
++        if let Some((texture, frames)) = drawable {
++            if let Some(frames) = frames {
++                converted.system.sheet = Some(particles::sheet(&def, frames));
++            }
++            layers.push(Layer {
++                id: layer_id.clone(),
++                name: style.name.to_owned(),
++                visible: t.visible,
++                texture,
++                origin: [t.origin[0], style.canvas_height - t.origin[1]],
++                size: [0.0, 0.0],
++                scale: t.scale,
++                angle: -t.angle,
++                color: style.color,
++                alpha: 1.0,
++                brightness: overbright * style.brightness,
++                blend,
++                color_blend: None,
++                effects: Vec::new(),
++                particles: Some(converted.system),
++                mesh: None,
++                attach: None,
++            });
++        }
+         for (i, child) in converted.children.iter().enumerate() {
+             let local = Transform {
+                 origin: [child.origin[0], child.origin[1]],
+diff --git a/crates/rinka-import/tests/static_children.rs b/crates/rinka-import/tests/static_children.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/rinka-import/tests/static_children.rs
+@@ -0,0 +1,52 @@
++use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
++use rinka_engine::{Content, Project};
++use rinka_import::{Options, Status};
++
++struct Fixture(PathBuf);
++impl Drop for Fixture {
++    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
++}
++
++#[test]
++fn static_child_does_not_need_the_parent_texture() {
++    let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
++    let fixture = Fixture(std::env::temp_dir().join(format!("rinka-static-child-{}-{n}", std::process::id())));
++    fs::create_dir(&fixture.0).unwrap();
++    let workshop = fixture.0.join("workshop");
++    let out = fixture.0.join("output");
++    fs::create_dir_all(workshop.join("materials")).unwrap();
++    fs::write(workshop.join("project.json"), r#"{"type":"scene","file":"scene.json"}"#).unwrap();
++    fs::write(workshop.join("scene.json"), r#"{"general":{"orthogonalprojection":{"width":128,"height":128}},
++        "objects":[{"id":7,"particle":"parent.json","origin":"20 40 0"}]}"#).unwrap();
++    fs::write(workshop.join("parent.json"), r#"{"material":"parent-material.json",
++        "emitter":[{"name":"sphererandom","instantaneous":1,"rate":0}],
++        "children":[{"name":"child.json","type":"static","origin":"3 5 0"},
++                    {"name":"child.json","type":"eventdeath"}]}"#).unwrap();
++    fs::write(workshop.join("child.json"), r#"{"material":"child-material.json",
++        "emitter":[{"name":"sphererandom","instantaneous":1,"rate":0}]}"#).unwrap();
++    fs::write(workshop.join("parent-material.json"), r#"{"passes":[{"textures":["missing-parent"]}]}"#).unwrap();
++    fs::write(workshop.join("child-material.json"), r#"{"passes":[{"textures":["authored-child"]}]}"#).unwrap();
++    let mut tex = b"TEXV0005\0TEXI0001\0".to_vec();
++    for x in [0_i32, 0, 1, 1, 1, 1, 0] { tex.extend(x.to_le_bytes()); }
++    tex.extend(b"TEXB0001\0");
++    for x in [1_i32, 1, 1, 1, 4] { tex.extend(x.to_le_bytes()); }
++    tex.extend([13, 37, 93, 255]);
++    fs::write(workshop.join("materials/authored-child.tex"), tex).unwrap();
++
++    let report = rinka_import::import(&workshop, Some(&out), &Options {
++        builtin_assets: None, allow_partial: true,
++    }).unwrap();
++    let project = Project::from_json(&fs::read_to_string(out.join("project.json")).unwrap()).unwrap();
++    let Content::Scene(scene) = project.content else { panic!("expected scene"); };
++    assert_eq!(scene.layers.len(), 1, "only the independent static system should be visible");
++    let layer = &scene.layers[0];
++    assert_eq!(layer.id, "7.0");
++    assert_eq!(layer.origin, [23.0, 83.0]);
++    assert!(layer.particles.is_some());
++    assert!(out.join(&layer.texture).is_file());
++
++    let item = report.items.iter().find(|i| i.source == "object 7").unwrap();
++    assert_eq!(item.status, Status::Partial);
++    assert!(item.notes.iter().any(|n| n.contains("missing-parent")));
++    assert!(item.notes.iter().any(|n| n.contains("eventdeath") && n.contains("not supported")));
++}
