@@ -77,6 +77,8 @@ function Get-VerifiedWebView([string]$InputFile, [string]$Url, [string]$FileName
 New-Item -ItemType Directory -Force -Path $publish, $package, $dist | Out-Null
 Push-Location $root
 try {
+    Invoke-Checked 'dotnet' @('publish', 'DesktopDiagnostic/DesktopDiagnostic.csproj', '-c', $Configuration,
+        '-r', 'win-x64', '--self-contained', 'true', '-o', $diagnostics)
     $bootstrap = Get-VerifiedWebView $WebViewBootstrapper 'https://go.microsoft.com/fwlink/?linkid=2124703' 'MicrosoftEdgeWebview2Setup.exe'
     $project = Join-Path $root 'LiveDeskEngine/LiveDeskEngine.csproj'
     $appPublish = @('publish', $project, '-c', $Configuration, '-r', 'win-x64', '--self-contained', 'true', '-o', $publish)
@@ -88,8 +90,6 @@ try {
     }
     Invoke-Checked 'dotnet' $appPublish
     if ($NativeSceneRenderer) { Copy-Item -LiteralPath $sceneHost -Destination $publish -Recurse }
-    Invoke-Checked 'dotnet' @('publish', 'DesktopDiagnostic/DesktopDiagnostic.csproj', '-c', $Configuration,
-        '-r', 'win-x64', '--self-contained', 'true', '-o', $diagnostics)
     Copy-Item -LiteralPath (Join-Path $diagnostics 'DesktopDiagnostic.exe') -Destination $dist -Force
     Copy-Item -LiteralPath 'DesktopDiagnostic/README.md' -Destination (Join-Path $package 'DesktopDiagnostic.md')
     $buildInfo | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath (Join-Path $publish 'BUILD_INFO.json')

@@ -15,7 +15,7 @@ Updated 2026-12-03. Target milestone: **2026-12-10**. Treat this as a preview mi
 ## Integration and handoff
 
 - Codex source: [PR #1](https://github.com/Vkobblet/LiveDesk-Engine/pull/1), [PR #3](https://github.com/Vkobblet/LiveDesk-Engine/pull/3), and its [handoff commit](https://github.com/Vkobblet/LiveDesk-Engine/commit/909fd95). The stale Alpha 6 packaging failure in that handoff was addressed by PR #4.
-- Dot source: PRs #4 and #6–#15 were stacked on the earlier Codex renderer tip. [PR #15](https://github.com/Vkobblet/LiveDesk-Engine/pull/15) requires a valid Explorer WorkerW and retries discovery after bounded initialization. Desktop visibility still needs interactive verification.
+- Dot source: PRs #4 and #6–#15 were stacked on the earlier Codex renderer tip. [PR #15](https://github.com/Vkobblet/LiveDesk-Engine/pull/15) requires a valid Explorer WorkerW and retries discovery after bounded initialization. Desktop visibility still needs interactive verification. The standalone DesktopDiagnostic now compiles the shared layer policy as well; the missing compile item blocked the Alpha 12 package.
 - Effects inventory: [PR #5](https://github.com/Vkobblet/LiveDesk-Engine/pull/5), combined with Codex evidence. Repository branches with no unique commits were left unchanged.
 - Codex continues renderer and scene work; Dot owns integration, release publishing, and cross-component acceptance. Uncommitted hosted work is not assumed to be in this snapshot: snapshot and inspect it privately before opening further PRs.
 
