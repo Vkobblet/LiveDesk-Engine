@@ -15,11 +15,11 @@ internal sealed class WallpaperEngine : IDisposable
 {
     private sealed record Output(HwndSource Window, DesktopShell.Host Host, Surface Surface, string Id, Rectangle Bounds, bool Interactive)
     {
-        public nint Handle => Window.IsDisposed ? 0 : Window.Handle;
+        public nint Handle => Desktop.AttachmentHandle(Window);
         public void Close()
         {
             Surface.Dispose();
-            Window.Dispose();
+            Desktop.DisposeChild(Window);
         }
     }
 
@@ -57,6 +57,7 @@ internal sealed class WallpaperEngine : IDisposable
     private bool restartDesktop;
     private string stage = "Ожидание назначения.";
     private bool acceptanceTest;
+    private bool nativeDesktopTrial;
     private (string Target, Wallpaper Item)? testAssignment;
     private readonly Settings testSettings = new() { AudioReactive = false };
     private HashSet<string> covered = [];
@@ -123,6 +124,7 @@ internal sealed class WallpaperEngine : IDisposable
 
     public void Apply(string target, Wallpaper item)
     {
+        if (nativeDesktopTrial) throw new InvalidOperationException("Дождитесь окончания короткой проверки нативной сцены.");
         if (!item.CanApply) throw new InvalidOperationException(item.CompatibilityNotice);
         var assignments = store.Settings.Assignments;
         if (target == Store.Span) assignments.Clear();
@@ -142,6 +144,37 @@ internal sealed class WallpaperEngine : IDisposable
         else store.Settings.Assignments.Remove(target);
         store.Save();
         Invalidate();
+    }
+
+    internal IDisposable BeginNativeDesktopTrial()
+    {
+        if (disposed || ticking || acceptanceTest || nativeDesktopTrial || locked || sleeping || displayOff)
+            throw new InvalidOperationException("Рабочий стол занят другим тестом или недоступен.");
+        nativeDesktopTrial = true;
+        var lease = new NativeTrialLease(this);
+        try
+        {
+            foreach (var output in outputs.Values) output.Close();
+            outputs.Clear();
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class NativeTrialLease(WallpaperEngine engine) : IDisposable
+    {
+        private bool disposed;
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            engine.nativeDesktopTrial = false;
+            engine.Invalidate();
+        }
     }
 
     public void Invalidate()
@@ -222,7 +255,7 @@ internal sealed class WallpaperEngine : IDisposable
 
     private async void Tick(object? sender, EventArgs args)
     {
-        if (ticking || disposed) return;
+        if (ticking || disposed || nativeDesktopTrial) return;
         ticking = true;
         try
         {
@@ -376,13 +409,15 @@ internal sealed class WallpaperEngine : IDisposable
         }
         sceneLog.Write(hostDetails);
         if (hosts.Count == 0) throw new InvalidOperationException("Слой рабочего стола Explorer недоступен. " + hostDetails);
-        stage = "Запуск WebView2.";
+        stage = "Подготовка среды WebView2.";
+        sceneLog.Write(stage);
         var webEnvironment = await EnvironmentTask().WaitAsync(TimeSpan.FromSeconds(20));
         sceneLog.Write("WebView2: " + webEnvironment.BrowserVersionString);
         foreach ((string key, var wanted) in desired)
         {
             if (disposed) return;
             if (outputs.ContainsKey(key)) continue;
+            stage = "Привязка окна к рабочему столу для " + key + ".";
             HwndSource? window = null;
             DesktopShell.Host selected = default;
             var failures = new List<string>();
@@ -417,10 +452,10 @@ internal sealed class WallpaperEngine : IDisposable
                 DesktopShell.Verify(output.Host, output.Handle, wanted.Bounds);
                 sceneLog.Write($"Win32 подтвердил родителя, видимость и границы окна {Desktop.Handle(output.Handle)}; WebView2 подтвердил готовность {wanted.Item.Kind}.");
             }
-            catch
+            catch (Exception error)
             {
                 if (outputs.Remove(key) || !disposed) output.Close();
-                throw;
+                throw new InvalidOperationException($"Экран {key}, этап «{surface.StartupStage}»: {error.Message}", error);
             }
         }
         stage = "WebView2 и окна заднего плана готовы. Фактические пиксели проверяются отдельным тестом.";
@@ -474,22 +509,16 @@ internal sealed class WallpaperEngine : IDisposable
         Invalidate();
     }
 
-    public async Task WaitUntilReady(string target, Wallpaper item, CancellationToken token)
-    {
-        long end = Environment.TickCount64 + 40000;
-        while (Environment.TickCount64 < end)
+    public string StartupStage => stage;
+
+    public Task WaitUntilReady(string target, Wallpaper item, CancellationToken token, TimeSpan? timeout = null) =>
+        WallpaperStartupCheck.Wait(() =>
         {
-            token.ThrowIfCancellationRequested();
-            if (outputs.TryGetValue(target, out var output) && output.Id == item.Id && output.Surface.Ready)
-            {
-                DesktopShell.Verify(output.Host, output.Handle, output.Bounds);
-                return;
-            }
-            if (lastError is not null) throw new InvalidOperationException(lastError);
-            await Task.Delay(150, token);
-        }
-        throw new TimeoutException("Движок не подтвердил готовность окна обоев.");
-    }
+            if (!outputs.TryGetValue(target, out var output) || output.Id != item.Id || !output.Surface.Ready)
+                return false;
+            DesktopShell.Verify(output.Host, output.Handle, output.Bounds);
+            return true;
+        }, () => lastError, timeout ?? TimeSpan.FromSeconds(40), token);
 
     private void ReadForeground()
     {

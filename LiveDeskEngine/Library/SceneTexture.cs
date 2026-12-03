@@ -35,8 +35,8 @@ internal static class SceneTexture
                 break;
             case "TEXB0004":
                 int format = input.ReadInt32();
-                if (input.ReadInt32() == 1 || format < 0) throw Unsupported();
-                embedded = true;
+                if (input.ReadInt32() != 0 || format < -1) throw Unsupported();
+                embedded = format >= 0;
                 break;
             default:
                 throw Unsupported();
