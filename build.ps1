@@ -15,11 +15,35 @@ $publish = Join-Path $work 'publish'
 $package = Join-Path $work 'package'
 $diagnostics = Join-Path $work 'diagnostics'
 $dist = Join-Path $root 'dist'
-$setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.12_Setup.exe'
-$archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.12.zip'
+$setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.13_Setup.exe'
+$archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.13.zip'
 if ($GoogleDrivePackage) {
-    $setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.12_Online_Setup.exe'
-    $archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.12_GoogleDrive.zip'
+    $setup = Join-Path $dist 'LiveDeskEngine_1.5.0-alpha.13_Online_Setup.exe'
+    $archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.13_GoogleDrive.zip'
+}
+
+# Use full checked-out SHA for traceability. A source ZIP rebuilt outside Git is unofficial.
+$commit = $null
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    $gitRoot = & git -C $root rev-parse --show-toplevel 2>$null
+    if ($LASTEXITCODE -eq 0 -and $gitRoot -and (Resolve-Path $gitRoot).Path -eq (Resolve-Path $root).Path) {
+        $revision = & git -C $root rev-parse --verify HEAD 2>$null
+        if ($LASTEXITCODE -eq 0 -and $revision -cmatch '^[0-9a-f]{40}$') { $commit = $revision }
+    }
+}
+if ($env:GITHUB_ACTIONS -eq 'true' -and (-not $commit -or $commit -cne $env:GITHUB_SHA)) {
+    throw 'Build checkout SHA does not match the GitHub Actions run.'
+}
+[xml]$appProject = Get-Content -Raw (Join-Path $root 'LiveDeskEngine/LiveDeskEngine.csproj')
+$version = [string]($appProject.Project.PropertyGroup.Version)
+if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$' -or
+    -not ((Split-Path -Leaf $archive) -in @("LiveDeskEngine_v${version}.zip", "LiveDeskEngine_v${version}_GoogleDrive.zip"))) {
+    throw 'Build output filenames do not match the application version.'
+}
+$buildInfo = [ordered]@{
+    version = $version
+    commit = $commit
+    ref = $env:GITHUB_REF
 }
 
 if (-not $MakeNsis) {
@@ -53,6 +77,8 @@ function Get-VerifiedWebView([string]$InputFile, [string]$Url, [string]$FileName
 New-Item -ItemType Directory -Force -Path $publish, $package, $dist | Out-Null
 Push-Location $root
 try {
+    Invoke-Checked 'dotnet' @('publish', 'DesktopDiagnostic/DesktopDiagnostic.csproj', '-c', $Configuration,
+        '-r', 'win-x64', '--self-contained', 'true', '-o', $diagnostics)
     $bootstrap = Get-VerifiedWebView $WebViewBootstrapper 'https://go.microsoft.com/fwlink/?linkid=2124703' 'MicrosoftEdgeWebview2Setup.exe'
     $project = Join-Path $root 'LiveDeskEngine/LiveDeskEngine.csproj'
     $appPublish = @('publish', $project, '-c', $Configuration, '-r', 'win-x64', '--self-contained', 'true', '-o', $publish)
@@ -64,11 +90,11 @@ try {
     }
     Invoke-Checked 'dotnet' $appPublish
     if ($NativeSceneRenderer) { Copy-Item -LiteralPath $sceneHost -Destination $publish -Recurse }
-    Invoke-Checked 'dotnet' @('publish', 'DesktopDiagnostic/DesktopDiagnostic.csproj', '-c', $Configuration,
-        '-r', 'win-x64', '--self-contained', 'true', '-o', $diagnostics)
     Copy-Item -LiteralPath (Join-Path $diagnostics 'DesktopDiagnostic.exe') -Destination $dist -Force
     Copy-Item -LiteralPath 'DesktopDiagnostic/README.md' -Destination (Join-Path $package 'DesktopDiagnostic.md')
+    $buildInfo | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath (Join-Path $publish 'BUILD_INFO.json')
     $nsisArguments = @("/DOUTPUT=$setup", "/DPUBLISH=$publish")
+    if ($commit) { $nsisArguments += "/DBUILD_COMMIT=$commit" }
     if ($GoogleDrivePackage) {
         $nsisArguments += @('/DONLINE_PACKAGE', "/DWEBVIEW=$bootstrap")
         Copy-Item -LiteralPath 'installer/Portable.cmd' -Destination $package
@@ -83,6 +109,7 @@ try {
     }
     $nsisArguments += (Join-Path $root 'installer/LiveDeskEngine.nsi')
     Invoke-Checked $MakeNsis $nsisArguments
+    Copy-Item -LiteralPath (Join-Path $publish 'BUILD_INFO.json') -Destination $package
     Copy-Item -LiteralPath 'CHANGELOG.md' -Destination $package
     Copy-Item -LiteralPath $setup -Destination (Join-Path $package 'Setup.exe')
 
@@ -92,7 +119,7 @@ try {
         $generatedPath = Join-Path $source.FullName $generated
         if (Test-Path -LiteralPath $generatedPath) { Remove-Item -LiteralPath $generatedPath -Recurse -Force }
     }
-    Copy-Item -Path 'README.md', 'README_RU.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'TESTING.md', 'CHANGELOG.md', 'TODO.md', 'PROGRESS.md', 'DEVELOPMENT_STATUS.md', 'global.json', 'build.ps1', '.gitignore' -Destination $source.FullName
+    Copy-Item -Path 'README.md', 'README_RU.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'TESTING.md', 'CHANGELOG.md', 'TODO.md', 'PROGRESS.md', 'AGENTS.md', 'DEVELOPMENT_STATUS.md', 'EFFECTS_COMPATIBILITY.md', 'ROADMAP.md', 'global.json', 'build.ps1', '.gitignore' -Destination $source.FullName
     Copy-Item -LiteralPath 'PROGRESS.md', 'TODO.md', 'installer/TestDesktop.ps1', 'installer/TestDesktop.cmd', 'installer/TestFlicker.ps1', 'installer/README_Flicker.md' -Destination $package
     Copy-Item -LiteralPath 'installer/README_Flicker.md' -Destination (Join-Path $package 'README.md')
 
@@ -101,7 +128,7 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($package, $temporary, [IO.Compression.CompressionLevel]::Optimal, $false)
     $verification = [IO.Compression.ZipFile]::OpenRead($temporary)
     try {
-        $expected = @('Setup.exe', 'Source/build.ps1', 'README.md', 'TestDesktop.cmd')
+        $expected = @('Setup.exe', 'BUILD_INFO.json', 'Source/build.ps1', 'README.md', 'TestDesktop.cmd')
         if ($GoogleDrivePackage) { $expected += 'Portable.cmd' }
         else { $expected += @('Portable/LiveDeskEngine.exe', 'Portable/portable.flag') }
         foreach ($required in $expected) {

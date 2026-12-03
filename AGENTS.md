@@ -4,6 +4,9 @@ Keep desktop acceptance separate from compiler, player preview and CI results. R
 
 Before each continued session, check DEVELOPMENT_STATUS.md, remote changes and active work. Preserve other contributors' commits and avoid duplicate sessions. Update DEVELOPMENT_STATUS.md and EFFECTS_COMPATIBILITY.md with test evidence after meaningful changes. Treat the 10 December 2026 date as a target, never as evidence of completion.
 
-## Branch coordination
+## Branches and releases
 
-Codex coordinates integration and official builds. Start new work from the latest develop; deliver reviewed changes through pull requests to develop. Dot works on unoccupied components. Preserve all active branches and never force-push. Stable releases use main. Preview releases use verified develop and carry a unique version and commit SHA. Before a task check remote branches, pull requests and active sessions.
+- Fetch the canonical Vkobblet/LiveDesk-Engine repository and check open PRs, CI and DEVELOPMENT_STATUS.md before starting work. Start new feature/* and fix/* branches from current develop. Integrate finished work via PRs to develop, preserving both agents' commits; do not force-push or delete another contributor's branches.
+- Codex coordinates integration and official releases. Dot works on unoccupied components. Reserve a new version before producing an official package. Feature/fix CI artifacts are candidates, not official releases.
+- Cut official prereleases only from the tested develop SHA and stable releases only from main. Do not merge a stable promotion until automated checks, Windows 11 Pro 25H2 playback/Explorer acceptance and the reference-scene results are recorded. Keep the 10 December 2026 target; publish only at the tested level.
+- Record the package version, full checkout SHA, SHA-256, GitHub Release and private Google Drive backup in the release evidence. Never publish third-party test scenes or personal diagnostics.

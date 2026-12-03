@@ -6,6 +6,16 @@
 
 Опорные ревизии: [Alpha 2: декодирование TEXB0004](https://github.com/Vkobblet/LiveDesk-Engine/commit/23d1f8e), [Alpha 6: нативный предпросмотр Rinka](https://github.com/Vkobblet/LiveDesk-Engine/commit/d9b758e), [ветка рендера PR #3](https://github.com/Vkobblet/LiveDesk-Engine/pull/3), [упаковка PR #4](https://github.com/Vkobblet/LiveDesk-Engine/pull/4), [Windows CI сборки](https://github.com/Vkobblet/LiveDesk-Engine/actions/runs/47129600055).
 
+### Проверки в интеграционной сборке
+
+| Возможность | Подтверждение и ограничение |
+|---|---|
+| TEXB0004 BC1/LZ4 и нативный GPU-рендерер Codex | [23d1f8e](https://github.com/Vkobblet/LiveDesk-Engine/commit/23d1f8e), [PR #3](https://github.com/Vkobblet/LiveDesk-Engine/pull/3), тесты `SceneSmoke.cs` и `native/rinka/Build.ps1`. Импорт и синтетические GPU-тесты не заменяют приёмку сцены. |
+| Нативное окно предпросмотра | [PR #9](https://github.com/Vkobblet/LiveDesk-Engine/pull/9): синтетическая проверка меняющихся кадров. Точный результат за значками не подтверждён. |
+| Именованный промежуточный буфер | [PR #13](https://github.com/Vkobblet/LiveDesk-Engine/pull/13): один RGBA8 в масштабе 1:1, чтение проверено на Vulkan. Другие размеры, feedback и произвольные графы не подтверждены. |
+| Исходные SceneScript, часы, звук и гром | Нативная реализация отсутствует. |
+| Рабочий стол и восстановление Explorer | [PR #12](https://github.com/Vkobblet/LiveDesk-Engine/pull/12), [PR #15](https://github.com/Vkobblet/LiveDesk-Engine/pull/15), `TESTING.md`. Нужно визуальное подтверждение за значками на Windows. |
+
 ## 1. Эффекты редактора
 
 Названия ниже — идентификаторы из [официального списка эффектов](https://docs.wallpaperengine.io/en/scene/effects/overview.html). Некоторые сцены строят дождь, птиц и дым как комбинацию частиц, шейдеров, аудио и скриптов, а не как один одноимённый эффект. Эффекты могут применяться к изображению, тексту, композиции или всему кадру. Порядок проходов и связи между слоями имеют значение.

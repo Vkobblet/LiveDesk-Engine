@@ -1,6 +1,6 @@
-# Native scene rendering · Alpha 12
+# Native scene rendering · Alpha 13
 
-The optional Alpha 12 renderer builds Rinka 0.1.0 from pinned GPL-3.0-or-later source. Its Rust/wgpu host provides a GPU render graph, ordered layers, translated shaders, sequential intermediate surfaces and a restricted effect-local named buffer and a parameter-driven particle engine. It uses Vulkan or D3D12 on Windows. The installer built with `-NativeSceneRenderer` includes the patched executable, corresponding upstream source, local patch, build script and license. No third-party wallpaper is shipped.
+The optional Alpha 13 renderer builds Rinka 0.1.0 from pinned GPL-3.0-or-later source. Its Rust/wgpu host provides a GPU render graph, ordered layers, translated shaders, sequential intermediate surfaces and a restricted effect-local named buffer and a parameter-driven particle engine. It uses Vulkan or D3D12 on Windows. The installer built with `-NativeSceneRenderer` includes the patched executable, corresponding upstream source, local patch, build script and license. No third-party wallpaper is shipped.
 
 Import a local scene archive normally. Select **Native scene preview**. The host converts the project in a private temporary directory and runs the native scene in its own window. If Rinka reports a partial conversion, LiveDesk displays the restrictions and asks before opening it. Assets or effects the host cannot translate are not simulated by LiveDesk. A converted project with only static layers is rejected before a preview window opens. The optional assets directory must contain resources you are allowed to use. It is never bundled. In Settings, choose the assets folder or its parent installation folder; use **Clear original assets folder** to fall back to package-only conversion. The application does not look for third-party installations or download their resources. Nothing from this operation is persisted as an eligible desktop assignment.
 
@@ -15,7 +15,7 @@ With a native build, use **Desktop trial (30 sec)** for an imported scene and co
 
 On a physical Windows machine, start a trial, press Win+D, and verify that the scene appears behind the icons and animates. Switch with Alt+Tab, minimize, and reveal the desktop again. Confirm the previous wallpapers return when the trial ends. Note any flash, nonresponsive icons, or failure to restore. Compilation and protocol tests do not establish these visual results.
 
-| Feature | Alpha 12 status |
+| Feature | Alpha 13 status |
 |---|---|
 | Ordered layers, native blend and textures | Delegated to Rinka. Windows GPU acceptance pending. |
 | Original GLSL effects and multipass | Uses Rinka's translator where it supports the shader and uniforms. A single effect-local RGBA8 scratch buffer at original scale can be written and read later in the same effect without replacing the main frame. Authored Vulkan readback tests compare pixels. Multi-buffer, rescaled and feedback effects are still unsupported. |
