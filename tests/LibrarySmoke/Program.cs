@@ -145,6 +145,43 @@ try
         await SceneSmoke.Run(importer, store, sandbox);
         await VsThemesSmoke.Run();
         await UpdateSmoke.Run(sandbox);
+        async Task<Wallpaper> ImportWebData(string archiveName, bool includeModule, bool includeExe = false)
+        {
+            string path = Path.Combine(sandbox, archiveName);
+            using (var z = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                async Task Add(string name, string content)
+                {
+                    await using var writer = new StreamWriter(z.CreateEntry(name).Open());
+                    await writer.WriteAsync(content);
+                }
+                await Add("project.json", """{"type":"web","file":"index.html"}""");
+                await Add("index.html", "<html><title>Synthetic data fixture</title></html>");
+                await Add("Build/Demo.loader.js", "// Not executed by the import test.");
+                if (includeModule) await Add("Build/Demo.wasm", "module fixture");
+                await Add("Build/Demo.data", "read-only test asset");
+                if (includeExe) await Add("app.exe", "dummy executable entry");
+            }
+            return await importer.Import(path);
+        }
+        var webData = await ImportWebData("web-with-data.zip", includeModule: true);
+        Check(File.Exists(Path.Combine(Path.GetDirectoryName(webData.File)!, "Build", "Demo.data")),
+            "An HTML wallpaper retains its matching local WebAssembly data sidecar");
+        await Reject(() => ImportWebData("web-unmatched-data.zip", includeModule: false),
+            "An unmatched .data file remains unsupported");
+        await Reject(() => ImportWebData("web-data-with-exe.zip", includeModule: true, includeExe: true),
+            "A recognized web data sidecar does not permit a Windows executable");
+        string packedWithData = Path.Combine(sandbox, "packed-scene-data.zip");
+        using (var z = ZipFile.Open(packedWithData, ZipArchiveMode.Create))
+        {
+            z.CreateEntry("scene.pkg"); // An extraction-policy fixture, not a scene to import.
+            z.CreateEntry("opaque.data");
+        }
+        string extracted = Path.Combine(sandbox, "packaged-extracted");
+        await ArchiveFiles.Extract(packedWithData, extracted, allowWallpaperProjects: true, CancellationToken.None);
+        Check(File.Exists(Path.Combine(extracted, "scene.pkg")) && !File.Exists(Path.Combine(extracted, "opaque.data")),
+            "A packaged scene does not extract an unused .data entry");
+
         if (args is [string fixture])
         {
             var scene = await importer.Import(fixture);

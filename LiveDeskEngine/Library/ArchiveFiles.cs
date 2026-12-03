@@ -45,11 +45,16 @@ internal static class ArchiveFiles
     {
         long remaining = Importer.Limit;
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        string[] names = entries.Where(entry => !entry.Directory).Select(entry =>
-            Path.GetFileName(entry.Name.Replace('\\', '/'))).ToArray();
+        var files = entries.Where(entry => !entry.Directory).Select(entry => entry.Name.Replace('\\', '/'))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string[] names = files.Select(Path.GetFileName).OfType<string>().ToArray();
         bool packaged = allowWallpaperProjects && names.Contains("scene.pkg", StringComparer.OrdinalIgnoreCase);
         bool hasProject = allowWallpaperProjects &&
             (packaged || names.Contains("scene.json", StringComparer.OrdinalIgnoreCase) || names.Contains("project.json", StringComparer.OrdinalIgnoreCase));
+        bool hasWebEntry = allowWallpaperProjects && !packaged && names.Any(name =>
+            Path.GetExtension(name) is string extension &&
+            (extension.Equals(".html", StringComparison.OrdinalIgnoreCase) ||
+                extension.Equals(".htm", StringComparison.OrdinalIgnoreCase)));
         foreach (var entry in entries)
         {
             token.ThrowIfCancellationRequested();
@@ -66,8 +71,13 @@ internal static class ArchiveFiles
             if (!paths.Add(destination) || entry.Length < 0 || entry.Length > remaining)
                 throw new InvalidDataException("Дублирующаяся запись или превышен лимит архива.");
             bool isPackage = file.Equals("scene.pkg", StringComparison.OrdinalIgnoreCase);
-            bool ignorable = hasProject && SceneAssets.Contains(kind) && !kind.Equals(".tex", StringComparison.OrdinalIgnoreCase);
-            if (!ignorable && !Media.Contains(kind) && !(hasProject && (isPackage || SceneAssets.Contains(kind))))
+            bool data = kind.Equals(".data", StringComparison.OrdinalIgnoreCase);
+            bool ignorable = hasProject && SceneAssets.Contains(kind) && !kind.Equals(".tex", StringComparison.OrdinalIgnoreCase)
+                || packaged && data; // A packaged scene's extra data is never extracted or executed.
+            string stem = data ? string.Join('/', segments)[..^kind.Length] : "";
+            bool webData = data && hasWebEntry && files.Contains(stem + ".wasm") &&
+                (files.Contains(stem + ".loader.js") || files.Contains(stem + ".js"));
+            if (!ignorable && !webData && !Media.Contains(kind) && !(hasProject && (isPackage || SceneAssets.Contains(kind))))
                 throw new InvalidDataException($"Файл в архиве не поддерживается: {file}");
             if (ignorable || packaged && !isPackage && !file.Equals("project.json", StringComparison.OrdinalIgnoreCase) &&
                 !IsPreview(kind))
