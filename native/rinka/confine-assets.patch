@@ -101,7 +101,7 @@
              return Err(PkgError::Magic(version));
          }
          let count = r.u32()?;
-+        if count == 0 || count > 8192 { return Err(PkgError::Truncated); }
++        if count > 8192 { return Err(PkgError::Truncated); }
          let mut entries = Vec::with_capacity(count as usize);
          for _ in 0..count {
              let name = r.string()?;

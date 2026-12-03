@@ -2,7 +2,7 @@ Unicode true
 ManifestDPIAware true
 RequestExecutionLevel user
 Name "LiveDesk Engine"
-Caption "LiveDesk Engine 1.5.0 Alpha 5"
+Caption "LiveDesk Engine 1.5.0 Alpha 6"
 BrandingText "LiveDesk Engine"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\LiveDeskEngine"
@@ -152,7 +152,7 @@ Section "LiveDesk Engine"
   CreateShortcut "$SMPROGRAMS\LiveDesk Engine\LiveDesk Engine.lnk" "$INSTDIR\app\LiveDeskEngine.exe"
   CreateShortcut "$DESKTOP\LiveDesk Engine.lnk" "$INSTDIR\app\LiveDeskEngine.exe"
   WriteRegStr HKCU "${APP_KEY}" "DisplayName" "LiveDesk Engine"
-  WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "1.5.0-alpha.5"
+  WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "1.5.0-alpha.6"
   WriteRegStr HKCU "${APP_KEY}" "Publisher" "LiveDesk Engine"
   WriteRegStr HKCU "${APP_KEY}" "DisplayIcon" "$INSTDIR\app\LiveDeskEngine.exe"
   WriteRegStr HKCU "${APP_KEY}" "InstallLocation" "$INSTDIR"
