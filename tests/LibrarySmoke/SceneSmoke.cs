@@ -90,6 +90,52 @@ internal static class SceneSmoke
         Check(store.List().Count == count, "Failed scene imports do not add library records");
         var unsupported = await importer.Import(package);
         Check(!unsupported.CanApply && File.Exists(unsupported.OriginalFile), "Unsupported-only scenes retain their original package without being installable");
+
+        string animatedPackage = Path.Combine(directory, "animated-workshop-scene.pkg");
+        byte[] wav = new byte[12];
+        "RIFF"u8.CopyTo(wav);
+        "WAVE"u8.CopyTo(wav.AsSpan(8));
+        var animatedFiles = new List<(string Name, byte[] Data)>
+        {
+            ("scene.json", Bytes("""
+                {"general":{"orthogonalprojection":{"width":3840,"height":2160},"bloom":true,"cameraparallax":true},
+                 "objects":[
+                   {"image":"models/base.json","origin":"1920 1080 0","size":"3840 2160","effects":[
+                     {"file":"effects/foliagesway/effect.json"},{"file":"effects/opacity/effect.json"},{"file":"effects/depthparallax/effect.json"}]},
+                   {"name":"Clock","origin":"1900 1700 0","size":"1258 1376","scale":"1 1.3 1","alpha":0.7,
+                    "text":{"scriptproperties":{"delimiter":":","showSeconds":true,"use24hFormat":{"value":false}},"value":"12:34"}},
+                   {"particle":"particles/presets/rainperspective.json","origin":"1920 1080 0","instanceoverride":{"alpha":0.6,"count":2,"rate":2,"speed":0.45}},
+                   {"particle":"particles/presets/fog1.json","origin":"1992 368 0","instanceoverride":{"alpha":0.46,"rate":0.75}},
+                   {"particle":"particles/presets/leaves2.json","origin":"3334 749 0","instanceoverride":{"alpha":0.7,"count":0.2,"rate":0.5,"speed":2.55}},
+                   {"particle":"particles/presets/lightning2.json","origin":"1916 1642 0"},
+                   {"particle":"particles/presets/light_shafts_1.json","origin":"2240 859 0"},
+                   {"particle":"particles/presets/rain_splashes.json","origin":"335 46 0"},
+                   {"particle":"particles/workshop/2478413376/Bird.json","origin":"2796 1581 0"},
+                   {"sound":["sounds/rain sound.wav"]}
+                 ]}
+                """)),
+            ("models/base.json", Bytes("""{"material":"materials/base.json","fullscreen":true}""")),
+            ("materials/base.json", Bytes("""{"passes":[{"shader":"genericimage4","blending":"translucent","textures":["background"]}]}""")),
+            ("materials/background.tex", baseTexture),
+            ("sounds/rain sound.wav", wav)
+        };
+        foreach (string particle in new[] {"rainperspective","fog1","leaves2","lightning2","light_shafts_1","rain_splashes"})
+            animatedFiles.Add(($"particles/presets/{particle}.json", Bytes("""{"renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
+        animatedFiles.Add(("particles/workshop/2478413376/Bird.json", Bytes("""{"renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
+        WritePackage(animatedPackage, animatedFiles.ToArray());
+        Wallpaper animated = await importer.Import(animatedPackage);
+        string animatedHtml = File.ReadAllText(animated.File);
+        Check(animated.CanApply && !animated.PartialScene, "Recognized workshop scene features are installable");
+        Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
+            animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
+            animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
+            animatedHtml.Contains("\"kind\":\"shafts\"") && animatedHtml.Contains("\"kind\":\"splash\""),
+            "Rain, fog, leaves, lightning, birds, light shafts and splashes are rendered by the particle runtime");
+        Check(animatedHtml.Contains("id='scene-clock'") && animatedHtml.Contains("data-format24='false'") &&
+            animatedHtml.Contains("data-seconds='true'"), "Scene clock preserves its format and seconds settings");
+        Check(animatedHtml.Contains("foliage-sway") && animatedHtml.Contains("cameraParallax") &&
+            File.Exists(Path.Combine(Path.GetDirectoryName(animated.File)!, "ambient-0.wav")),
+            "Foliage motion, camera parallax and ambient audio are exported");
     }
 
     private static void Check(bool condition, string description)
