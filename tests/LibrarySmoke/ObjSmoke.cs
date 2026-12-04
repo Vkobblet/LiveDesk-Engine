@@ -227,6 +227,40 @@ internal static class ObjSmoke
             glbHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) && glbNodeScaleApplied,
             "GLB v2 binary chunk imports with its node scale applied in the WebGL 2 renderer");
 
+
+        string gltfArchive = Path.Combine(directory, "gltf-external.zip");
+        string externalGltf = JsonSerializer.Serialize(new
+        {
+            asset = new { version = "2.0" },
+            buffers = new[] { new { byteLength = 42, uri = "mesh.bin" } },
+            bufferViews = new[]
+            {
+                new { buffer = 0, byteOffset = 0, byteLength = 36 },
+                new { buffer = 0, byteOffset = 36, byteLength = 6 }
+            },
+            accessors = new[]
+            {
+                new { bufferView = 0, componentType = 5126, count = 3, type = "VEC3" },
+                new { bufferView = 1, componentType = 5123, count = 3, type = "SCALAR" }
+            },
+            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4 } } } }
+        });
+        using (ZipArchive archive = ZipFile.Open(gltfArchive, ZipArchiveMode.Create))
+        {
+            await using (Stream entry = archive.CreateEntry("triangle.gltf").Open())
+            {
+                byte[] json = Encoding.UTF8.GetBytes(externalGltf);
+                await entry.WriteAsync(json);
+            }
+            await using (Stream entry = archive.CreateEntry("mesh.bin").Open())
+                await entry.WriteAsync(gltfBuffer);
+        }
+        Wallpaper archivedGltf = await importer.Import(gltfArchive);
+        string archivedGltfHtml = await File.ReadAllTextAsync(archivedGltf.File);
+        Check(archivedGltfHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
+            archivedGltfHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal),
+            "ZIP project resolves safe relative glTF buffer resources");
+
         string unsafeMaterial = Path.Combine(directory, "unsafe-texture.mtl");
         string unsafeModel = Path.Combine(directory, "unsafe-texture.obj");
         await File.WriteAllTextAsync(unsafeMaterial, "newmtl bad\nmap_Kd ../outside.png\n");
