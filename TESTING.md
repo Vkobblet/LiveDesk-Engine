@@ -1,4 +1,4 @@
-# Testing / Тестирование
+# Testing / Тестирование\n\n## Автоматическая визуальная приёмка (Windows CI)\n\nКаждый CI-прогон устанавливает Playwright Chromium и запускает `tests/render.mjs` после `tests/LibrarySmoke`. Smoke-тесты экспортируют реальные HTML-документы, созданные импортёрами OBJ, glTF и GLB, в `TestResults/visual-fixtures`. Браузер открывает эти документы, проверяет WebGL 2, ошибки JavaScript/WebGL, наличие нарисованной геометрии и изменение кадров камеры. Также проверяются встроенные сцены редактора и медиатесты PNG/GIF/MP4/HTML при нескольких размерах окна. Скриншоты и `visual-report.txt` сохраняются как CI artifact даже при падении теста.\n\nЭта проверка использует headless Chromium и SwiftShader: она подтверждает декодирование и программный рендеринг, но не реальное ускорение GPU, встраивание окна за значками Explorer, HDR, физические мониторы или поведение WebView2 в пользовательском рабочем столе. Для этого нужна ручная приёмка на Windows 11 25H2 и реальном оборудовании.
 
 The Linux build verifies compilation, logic and packaging. Behind-icons presentation, DWM latency and hardware acceleration require a real Windows desktop.
 
