@@ -348,6 +348,8 @@ try {
         return {
           sceneMarker: document.documentElement.dataset.livedeskScene === 'true',
           sceneReady: document.documentElement.dataset.livedeskSceneReady === 'true',
+          sceneImageCount: Number(document.documentElement.dataset.livedeskSceneImageCount || 0),
+          sceneMissing: JSON.parse(document.documentElement.dataset.livedeskSceneMissing || '[]'),
           viewBox: svg.getAttribute('viewBox'),
           svgWidth: svg.getBoundingClientRect().width,
           svgHeight: svg.getBoundingClientRect().height,
@@ -361,7 +363,8 @@ try {
           frameCount: window.__sceneFrameCount
         };
       });
-      assert.ok(state.sceneMarker && state.sceneReady, name + ' scene did not complete its texture readiness handshake: ' + JSON.stringify(state));
+      assert.ok(state.sceneMarker && state.sceneReady && state.sceneImageCount > 0 && state.sceneMissing.length === 0,
+        name + ' scene did not complete its texture readiness handshake: ' + JSON.stringify(state));
       assert.ok(state.viewBox && state.svgWidth > 0 && state.svgHeight > 0, name + ' SVG scene has no visible viewport: ' + JSON.stringify(state));
       assert.ok(state.imageCount > 0 && state.loadedImages === state.imageCount,
         name + ' scene textures did not decode: ' + JSON.stringify(state));
