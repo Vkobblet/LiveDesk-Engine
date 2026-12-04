@@ -135,9 +135,7 @@ internal static class SceneSmoke
         WritePackage(animatedPackage, animatedFiles.ToArray());
         Wallpaper animated = await importer.Import(animatedPackage);
         string animatedHtml = File.ReadAllText(animated.File);
-        Console.WriteLine("ANIMATED UNSUPPORTED " + string.Join(" | ", animated.Details.Unsupported ?? []));
         Check(animated.CanApply && !animated.PartialScene, "Recognized workshop scene features are installable");
-        Console.WriteLine("ANIMATED SCENE CONFIG " + animatedHtml[animatedHtml.IndexOf("const sceneConfig=")..Math.Min(animatedHtml.Length, animatedHtml.IndexOf("</script>", animatedHtml.IndexOf("const sceneConfig=")))]);
         Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
             animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
             animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
@@ -206,6 +204,7 @@ internal static class SceneSmoke
         writer.Write(1);
         writer.Write(0);
         writer.Write(Bytes("TEXB0003\0"));
+        writer.Write(1);
         writer.Write(1);
         writer.Write(1);
         writer.Write(1);
