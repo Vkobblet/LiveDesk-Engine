@@ -488,6 +488,7 @@ internal sealed class WallpaperEngine : IDisposable
         lastError = null;
         synchronizationFailures = 0;
         retryBlocked = false;
+        dirty = false;
         Invalidate();
         sceneLog.Write("Ручной перезапуск рендерера.");
     }
