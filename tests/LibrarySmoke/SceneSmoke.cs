@@ -118,8 +118,8 @@ internal static class SceneSmoke
             ("scene.json", Bytes("""
                 {"general":{"orthogonalprojection":{"width":3840,"height":2160},"bloom":true,"cameraparallax":true},
                  "objects":[
-                   {"image":"models/base.json","origin":"1920 1080 0","size":"3840 2160","effects":[
-                     {"file":"effects/foliagesway/effect.json"},{"file":"effects/opacity/effect.json","passes":[{"textures":[null,"masks/mask"]}]},{"file":"effects/depthparallax/effect.json"}]},
+                   {"image":"models/base.json","origin":"1920 1080 0","size":"3840 2160","visible":{"user":"depthparallax","value":true},"effects":[
+                     {"file":"effects/foliagesway/effect.json"},{"file":"effects/opacity/effect.json","passes":[{"textures":[null,"masks/mask"]}]},{"file":"effects/depthparallax/effect.json"},{"file":"effects/blur/effect.json"},{"file":"effects/clouds/effect.json"}]},
                    {"name":"Clock","origin":"1900 1700 0","size":"1258 1376","scale":"1 1.3 1","alpha":0.7,
                     "text":{"scriptproperties":{"delimiter":":","showSeconds":true,"use24hFormat":{"value":false}},"value":"12:34"}},
                    {"particle":"particles/presets/rainperspective.json","origin":"1920 1080 0","instanceoverride":{"alpha":0.6,"count":2,"rate":2,"speed":0.45}},
@@ -153,8 +153,10 @@ internal static class SceneSmoke
         ExportVisualFixture("scene-workshop", animated);
         string animatedHtml = File.ReadAllText(animated.File);
         Check(!animated.CanApply && animated.PartialScene && animated.CompatibilityNotice.Contains("Bloom") &&
-            animated.CompatibilityNotice.Contains("Depth Parallax"),
-            "Workshop scene remains previewable but is blocked while original Bloom and depth shaders are unsupported");
+            animated.CompatibilityNotice.Contains("Depth Parallax") && animated.CompatibilityNotice.Contains("Blur") &&
+            animated.CompatibilityNotice.Contains("Clouds") && animated.CompatibilityNotice.Contains("Foliage Sway") &&
+            !animated.CompatibilityNotice.Contains("сценические скрипты"),
+            "Asian Temple-like scene reports each unsupported original effect without misclassifying its user visibility setting");
         Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
             animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
             animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
