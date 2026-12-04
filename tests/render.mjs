@@ -197,6 +197,29 @@ try {
     await page.close();
   }
 
+  // Imported BMP and SVG fixtures: verify Chromium can decode the exact files accepted by the importer.
+  {
+    const fixture = path.join(fixtures, 'image-formats', 'index.html');
+    const page = await browser.newPage({ viewport: viewports[0] });
+    const errors = [];
+    await collectErrors(page, errors);
+    await page.goto(pathToFileURL(fixture).href, { waitUntil: 'load' });
+    await page.waitForFunction(() => ['bmp', 'svg'].every(id => {
+      const image = document.getElementById(id);
+      return image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+    }));
+    const dimensions = await page.evaluate(() => ['bmp', 'svg'].map(id => {
+      const image = document.getElementById(id);
+      return [id, image.naturalWidth, image.naturalHeight];
+    }));
+    assert.deepEqual(dimensions.map(item => item[0]), ['bmp', 'svg']);
+    assert.ok(dimensions.every(item => item[1] > 0 && item[2] > 0), 'Imported static images have invalid dimensions');
+    assert.deepEqual(errors, [], 'Imported BMP/SVG browser errors');
+    await save(page, 'imported-bmp-svg');
+    pass('Imported BMP and SVG files decoded and displayed in Chromium');
+    await page.close();
+  }
+
   // Bundled real media files: decoding, animation/playback and visible non-empty output.
   const diagnostic = path.join(base, 'diagnostic');
   for (const viewport of [viewports[0], viewports[1], viewports[3]]) {
