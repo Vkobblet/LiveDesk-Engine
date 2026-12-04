@@ -82,6 +82,7 @@ jobs:
             dist/DesktopDiagnostic.exe
             tests-report.txt
             TestResults/visual/**
+            TestResults/visual-fixtures/**
   publish:
     if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/beta-')
     needs: build
