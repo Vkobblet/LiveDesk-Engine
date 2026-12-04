@@ -139,9 +139,11 @@ internal static class SceneSmoke
         Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
             animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
             animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
-            animatedHtml.Contains("\"kind\":\"shafts\"") && animatedHtml.Contains("\"kind\":\"splash\"") &&
-            animatedHtml.Contains("\"birdTexture\":\"scene-birds.png\""),
+            animatedHtml.Contains("\"kind\":\"shafts\"") && animatedHtml.Contains("\"kind\":\"splash\""),
             "Rain, fog, leaves, lightning, birds, light shafts and splashes are rendered by the particle runtime");
+        Check(animatedHtml.Contains("\"birdTexture\":\"scene-birds.png\"") &&
+            File.Exists(Path.Combine(Path.GetDirectoryName(animated.File)!, "scene-birds.png")),
+            "Bird particle sprite sheet is extracted and referenced by the runtime");
         Check(animatedHtml.Contains("id='scene-clock'") && animatedHtml.Contains("data-format24='false'") &&
             animatedHtml.Contains("data-seconds='true'"), "Scene clock preserves its format and seconds settings");
         Check(animatedHtml.Contains("foliage-sway") && animatedHtml.Contains("cameraParallax") &&
