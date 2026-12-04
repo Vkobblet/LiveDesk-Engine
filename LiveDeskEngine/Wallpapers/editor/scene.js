@@ -210,7 +210,6 @@ function drawEffects(layer, w, h, t, state) {
   const kind = c.kind;
   if (EXTENDED_EFFECTS.has(kind)) {
     const n = Math.floor((kind === "Matrix" || kind === "DigitalRain" ? 42 : 72) * state.quality);
-    const pulse = .5 + .5 * Math.sin(t * 1.8);
     const glow = (color, blur = 12) => { ctx.shadowColor = color; ctx.shadowBlur = blur; };
     if (["Smoke","Clouds","Plasma","Lava","Ocean","Underwater","Energy"].includes(kind)) {
       const colors = kind === "Lava" ? ["#ff3b18","#ffb02e"] : kind === "Ocean" || kind === "Underwater" ? ["#087eaa","#42e6ce"] : kind === "Energy" ? ["#f65cff","#5af4ff"] : ["#6178ff","#54e8c0"];
