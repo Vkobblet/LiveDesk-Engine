@@ -108,10 +108,16 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
             entry ??= ResolveFile(root, "index.html");
             if (entry is null && !external && type is null)
             {
-                string[] files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-                    .Where(file => (MediaTypes.Contains(Path.GetExtension(file)) || ModelTypes.Contains(Path.GetExtension(file))) &&
-                        !Path.GetFileName(file).StartsWith("preview.", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
-                if (files.Length == 1) entry = files[0];
+                string[] models = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                    .Where(file => ModelTypes.Contains(Path.GetExtension(file))).Take(2).ToArray();
+                if (models.Length == 1) entry = models[0];
+                else
+                {
+                    string[] files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                        .Where(file => MediaTypes.Contains(Path.GetExtension(file)) &&
+                            !Path.GetFileName(file).StartsWith("preview.", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                    if (files.Length == 1) entry = files[0];
+                }
             }
             if (entry is null) throw new InvalidDataException("В архиве не найден файл обоев.");
             string extension = Path.GetExtension(entry).ToLowerInvariant();
