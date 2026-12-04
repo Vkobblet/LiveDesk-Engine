@@ -199,6 +199,31 @@ try {
     await page.close();
   }
 
+
+  // Generated scene preview: wait for all exported SVG image resources, not just DOM navigation.
+  {
+    const fixture = path.join(fixtures, 'scene-workshop', 'index.html');
+    const page = await browser.newPage({ viewport: viewports[0] });
+    const errors = [];
+    await collectErrors(page, errors);
+    await page.goto(pathToFileURL(fixture).href, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.documentElement.dataset.livedeskSceneReady === 'true', null, { timeout: 6000 });
+    const result = await page.evaluate(() => {
+      const root = document.querySelector('#scene-root');
+      const rect = root?.getBoundingClientRect();
+      return { marked: document.documentElement.dataset.livedeskScene === 'true',
+        ready: document.documentElement.dataset.livedeskSceneReady === 'true',
+        images: root?.querySelectorAll('image').length || 0,
+        width: rect?.width || 0, height: rect?.height || 0 };
+    });
+    assert.ok(result.marked && result.ready && result.images > 0 && result.width > 0 && result.height > 0,
+      'Generated scene did not load a visible image layer: ' + JSON.stringify(result));
+    assert.deepEqual(errors, [], 'Generated scene browser errors');
+    await save(page, 'generated-scene-preview');
+    pass('Generated scene preview loaded its image resources and exposed a visible SVG scene');
+    await page.close();
+  }
+
   // Imported BMP and SVG fixtures: verify Chromium can decode the exact files accepted by the importer.
   {
     const fixture = path.join(fixtures, 'image-formats', 'index.html');

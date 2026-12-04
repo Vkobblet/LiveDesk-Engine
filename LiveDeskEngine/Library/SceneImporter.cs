@@ -221,7 +221,7 @@ internal static class SceneImporter
         var color = Vector(Get(settings, "clearcolor"));
         string? fontFile = clock is null ? null : ExportFont(package, clockFont, destination);
         var html = new StringBuilder("""
-            <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <!doctype html><html data-livedesk-scene="true"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'self'; font-src 'self';">
             <title>LiveDesk · Scene</title>
             <style>
@@ -286,6 +286,24 @@ internal static class SceneImporter
         foreach (string audio in audioFiles)
             html.Append("<audio class='scene-audio' src='").Append(audio).Append("' autoplay loop></audio>");
         html.Append("<script>const sceneConfig=").Append(JsonSerializer.Serialize(new { width = viewWidth, height = viewHeight, particles, birdTexture, cameraParallax = Bool(Get(settings, "cameraparallax")) }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })).Append(";</script>");
+
+        html.Append("""
+            <script>
+            (() => {
+              const nodes = [...document.querySelectorAll('#scene-root image')];
+              const checks = nodes.map(node => new Promise(resolve => {
+                const probe = new Image();
+                probe.onload = () => resolve(true);
+                probe.onerror = () => resolve(false);
+                probe.src = node.getAttribute('href') || '';
+                if (probe.complete) resolve(probe.naturalWidth > 0);
+              }));
+              Promise.all(checks).then(results => {
+                document.documentElement.dataset.livedeskSceneReady = results.every(Boolean) ? 'true' : 'false';
+              });
+            })();
+            </script>
+            """);
         html.Append(RuntimeScript);
         html.Append("</body></html>");
         string outputPath = Path.Combine(destination, "index.html");
