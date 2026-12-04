@@ -15,7 +15,7 @@ On Windows 10 version 2004 or later or Windows 11 x64, extract the release ZIP a
 |---|---|
 | MP4, WebM, MOV | Playback depends on WebView2 and installed codecs |
 | AVI | Conversion through Windows media components where supported |
-| PNG, JPEG, GIF | Image playback |
+| PNG, JPEG, BMP, WebP, AVIF, SVG, GIF | Image playback; decoding depends on WebView2 runtime support |
 | HTML/CSS/JavaScript | Isolated local web wallpaper |
 | OBJ | Experimental WebGL 2 preview; geometry, normals, UV coordinates and one embedded MTL `map_Kd` texture (PNG/JPEG/WebP) per model. Skeletal animation and multi-texture materials are not supported |
 | ZIP/RAR/7Z, project.json, scene.pkg, scene.json | Import and inspection. Original scene playback is experimental and incomplete |

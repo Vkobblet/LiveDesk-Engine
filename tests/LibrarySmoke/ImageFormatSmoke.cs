@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using LiveDeskEngine.Library;
 
 internal static class ImageFormatSmoke
@@ -51,6 +52,13 @@ internal static class ImageFormatSmoke
             "BMP, SVG, WebP and AVIF imports are consistently classified as images");
         Check(new[] { bmpPath, svgPath, webpPath, avifPath }.All(Importer.IsVisualAsset),
             "All supported static image extensions are recognized as visual assets");
+
+        string archivePath = Path.Combine(sandbox, "bmp-archive.zip");
+        using (var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
+        await using (var stream = archive.CreateEntry("pixel.bmp").Open())
+            await stream.WriteAsync(CreateBmp());
+        var archivedBmp = await importer.Import(archivePath);
+        Check(archivedBmp.Kind == "Image", "BMP assets are accepted and classified correctly inside ZIP archives");
 
         if (Environment.GetEnvironmentVariable("LIVEDESK_VISUAL_FIXTURES") is { Length: > 0 } fixtureRoot)
         {
