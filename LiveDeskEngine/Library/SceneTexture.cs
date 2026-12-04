@@ -90,7 +90,7 @@ internal static class SceneTexture
         if (embedded)
         {
             string extension = ImageExtension(data) ?? throw Unsupported();
-            if ((flags & 4) != 0 && extension != ".gif") throw Unsupported();
+            if ((flags & 4) != 0 && extension is not (".gif" or ".png")) throw Unsupported();
             remaining -= data.Length;
             File.WriteAllBytes(outputBase + extension, data);
             return (extension, width, height);
