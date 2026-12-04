@@ -65,10 +65,11 @@ internal static class ObjImporter
                         var face = new Corner[fields.Length - 1];
                         for (int i = 1; i < fields.Length; i++)
                             face[i - 1] = ParseCorner(fields[i], positions.Count, texCoords.Count, normals.Count);
-                        for (int i = 1; i + 1 < face.Length; i++)
+                        foreach (var triangle in TriangulateFace(face, positions))
                         {
                             if (++triangles > TriangleLimit) throw new InvalidDataException("В OBJ слишком много полигонов.");
-                            AddTriangle(face[0], face[i], face[i + 1], positions, texCoords, normals, currentColor, vertices);
+                            AddTriangle(face[triangle.A], face[triangle.B], face[triangle.C],
+                                positions, texCoords, normals, currentColor, vertices);
                         }
                     }
                 }
@@ -246,6 +247,91 @@ internal static class ObjImporter
     {
         int result = index > 0 ? index - 1 : count + index;
         if (result < 0 || result >= count) throw new InvalidDataException("OBJ ссылается на отсутствующую вершину, UV или нормаль.");
+        return result;
+    }
+
+    private static List<(int A, int B, int C)> TriangulateFace(Corner[] face, List<Vector3> positions)
+    {
+        if (face.Length == 3) return new() { (0, 1, 2) };
+
+        // Project the polygon onto the plane where its Newell normal has the largest component.
+        Vector3 normal = Vector3.Zero;
+        for (int i = 0; i < face.Length; i++)
+        {
+            Vector3 a = positions[face[i].Position], b = positions[face[(i + 1) % face.Length].Position];
+            normal.X += (a.Y - b.Y) * (a.Z + b.Z);
+            normal.Y += (a.Z - b.Z) * (a.X + b.X);
+            normal.Z += (a.X - b.X) * (a.Y + b.Y);
+        }
+        Vector3 absolute = Vector3.Abs(normal);
+        int drop = absolute.X >= absolute.Y && absolute.X >= absolute.Z ? 0 :
+            absolute.Y >= absolute.Z ? 1 : 2;
+        if (absolute.LengthSquared() < 1e-16f)
+            throw new InvalidDataException("В OBJ найдена вырожденная грань.");
+
+        Vector2 Project(Vector3 p) => drop switch
+        {
+            0 => new(p.Y, p.Z),
+            1 => new(p.X, p.Z),
+            _ => new(p.X, p.Y)
+        };
+
+        var points = face.Select(c => Project(positions[c.Position])).ToArray();
+        float area = 0;
+        for (int i = 0; i < points.Length; i++)
+        {
+            Vector2 a = points[i], b = points[(i + 1) % points.Length];
+            area += a.X * b.Y - b.X * a.Y;
+        }
+        if (Math.Abs(area) < 1e-8f)
+            throw new InvalidDataException("В OBJ найдена вырожденная грань.");
+        float orientation = Math.Sign(area);
+        float Cross(Vector2 a, Vector2 b, Vector2 c) =>
+            (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+        bool Inside(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+        {
+            const float epsilon = 1e-7f;
+            return Cross(a, b, p) * orientation >= -epsilon &&
+                Cross(b, c, p) * orientation >= -epsilon &&
+                Cross(c, a, p) * orientation >= -epsilon;
+        }
+
+        var remaining = Enumerable.Range(0, face.Length).ToList();
+        var result = new List<(int A, int B, int C)>(face.Length - 2);
+        int guard = face.Length * face.Length;
+        while (remaining.Count > 3 && guard-- > 0)
+        {
+            bool clipped = false;
+            for (int i = 0; i < remaining.Count; i++)
+            {
+                int previous = remaining[(i + remaining.Count - 1) % remaining.Count];
+                int current = remaining[i];
+                int next = remaining[(i + 1) % remaining.Count];
+                if (Cross(points[previous], points[current], points[next]) * orientation <= 1e-8f)
+                    continue;
+
+                bool containsVertex = false;
+                foreach (int candidate in remaining)
+                {
+                    if (candidate == previous || candidate == current || candidate == next) continue;
+                    if (Inside(points[candidate], points[previous], points[current], points[next]))
+                    {
+                        containsVertex = true;
+                        break;
+                    }
+                }
+                if (containsVertex) continue;
+                result.Add((previous, current, next));
+                remaining.RemoveAt(i);
+                clipped = true;
+                break;
+            }
+            if (!clipped)
+                throw new InvalidDataException("Не удалось триангулировать грань OBJ: проверьте самопересечения и дублирующиеся вершины.");
+        }
+        if (remaining.Count != 3)
+            throw new InvalidDataException("Не удалось завершить триангуляцию грани OBJ.");
+        result.Add((remaining[0], remaining[1], remaining[2]));
         return result;
     }
 
