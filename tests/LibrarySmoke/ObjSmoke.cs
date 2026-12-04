@@ -96,7 +96,7 @@ internal static class ObjSmoke
         await File.WriteAllBytesAsync(Path.Combine(directory, "second.webp"), Convert.FromBase64String(
             "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA=="));
         await File.WriteAllTextAsync(multiMaterialFile,
-            "newmtl first\nKd 1 1 1\nmap_Kd first.png\nnewmtl second\nKd 1 1 1\nmap_Kd second.webp\n");
+            "newmtl painted metal\nKd 1 1 1\nmap_Kd first.png\nnewmtl second\nKd 1 1 1\nmap_Kd second.webp\n");
         await File.WriteAllTextAsync(multiMaterialModel, """
             mtllib multi-material.mtl
             v 0 0 0
