@@ -2,7 +2,7 @@ Unicode true
 ManifestDPIAware true
 RequestExecutionLevel user
 Name "LiveDesk Engine"
-Caption "LiveDesk Engine 1.5.0 Alpha 1"
+Caption "LiveDesk Engine ${APP_VERSION}"
 BrandingText "LiveDesk Engine"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\LiveDeskEngine"
@@ -10,10 +10,10 @@ Icon "..\LiveDeskEngine\Assets\app.ico"
 UninstallIcon "..\LiveDeskEngine\Assets\app.ico"
 SetCompressor lzma
 SetCompressorDictSize 32
-VIProductVersion "1.5.0.0"
+VIProductVersion "${APP_VERSION_NUM}"
 VIAddVersionKey /LANG=1033 "ProductName" "LiveDesk Engine"
 VIAddVersionKey /LANG=1033 "FileDescription" "LiveDesk Engine Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "1.5.0.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION_NUM}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "LiveDesk Engine contributors"
 
 !include "MUI2.nsh"
@@ -152,7 +152,7 @@ Section "LiveDesk Engine"
   CreateShortcut "$SMPROGRAMS\LiveDesk Engine\LiveDesk Engine.lnk" "$INSTDIR\app\LiveDeskEngine.exe"
   CreateShortcut "$DESKTOP\LiveDesk Engine.lnk" "$INSTDIR\app\LiveDeskEngine.exe"
   WriteRegStr HKCU "${APP_KEY}" "DisplayName" "LiveDesk Engine"
-  WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "1.5.0-alpha.1"
+  WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${APP_KEY}" "Publisher" "LiveDesk Engine"
   WriteRegStr HKCU "${APP_KEY}" "DisplayIcon" "$INSTDIR\app\LiveDeskEngine.exe"
   WriteRegStr HKCU "${APP_KEY}" "InstallLocation" "$INSTDIR"
