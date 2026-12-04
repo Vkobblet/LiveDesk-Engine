@@ -14,6 +14,6 @@ for (const feature of [
   'sceneConfig.particles', 'birdSheet', 'drawLightning', 'drawLeaf',
   'drawBird', 'scene-audio', 'scene-clock', 'cameraParallax',
   'ResizeObserver', 'requestAnimationFrame'
-]) assert.ok(script[1].includes(feature), \`Scene runtime is missing \${feature}\`);
+]) assert.ok(script[1].includes(feature), 'Scene runtime is missing ' + feature);
 
 console.log('PASS scene runtime JavaScript syntax and particle, clock, audio and parallax hooks');
