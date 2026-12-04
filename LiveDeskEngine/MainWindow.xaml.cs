@@ -419,7 +419,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Multiselect = true, Filter = "Файлы обоев|*.mp4;*.webm;*.mov;*.avi;*.gif;*.png;*.jpg;*.jpeg;*.html;*.htm;*.zip;*.rar;*.7z;*.pkg;*.json"
+            Multiselect = true, Filter = "Файлы обоев|*.mp4;*.webm;*.mov;*.avi;*.gif;*.png;*.jpg;*.jpeg;*.html;*.htm;*.zip;*.rar;*.7z;*.pkg;*.json;*.obj"
         };
         if (dialog.ShowDialog(this) == true) await Import(dialog.FileNames);
     }
