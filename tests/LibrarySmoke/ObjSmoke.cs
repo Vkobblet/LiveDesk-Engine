@@ -93,10 +93,10 @@ internal static class ObjSmoke
         string multiMaterialFile = Path.Combine(directory, "multi-material.mtl");
         await File.WriteAllBytesAsync(Path.Combine(directory, "first.png"), Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
-        await File.WriteAllBytesAsync(Path.Combine(directory, "second.png"), Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+        await File.WriteAllBytesAsync(Path.Combine(directory, "second.webp"), Convert.FromBase64String(
+            "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA=="));
         await File.WriteAllTextAsync(multiMaterialFile,
-            "newmtl first\nKd 1 1 1\nmap_Kd first.png\nnewmtl second\nKd 1 1 1\nmap_Kd second.png\n");
+            "newmtl first\nKd 1 1 1\nmap_Kd first.png\nnewmtl second\nKd 1 1 1\nmap_Kd second.webp\n");
         await File.WriteAllTextAsync(multiMaterialModel, """
             mtllib multi-material.mtl
             v 0 0 0
@@ -121,7 +121,8 @@ internal static class ObjSmoke
             JsonElement.ArrayEnumerator groups = groupsJson.RootElement.EnumerateArray();
             JsonElement[] groupItems = groups.ToArray();
             Check(groupItems.Length == 2 &&
-                groupItems.All(group => group.GetProperty("TextureData").GetString()?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true) &&
+                groupItems[0].GetProperty("TextureData").GetString()?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true &&
+                groupItems[1].GetProperty("TextureData").GetString()?.StartsWith("data:image/webp;base64,", StringComparison.Ordinal) == true &&
                 multiMaterialHtml.Contains("gl.drawArrays(gl.TRIANGLES,group.start,group.count)", StringComparison.Ordinal),
                 "OBJ renders separate material groups with independent MTL diffuse textures");
         }
