@@ -85,6 +85,18 @@ internal static class SceneSmoke
         Check(!looseResult.CanApply && File.ReadAllText(looseResult.File).Contains("layer-0.png"),
             "Standalone scene.json loads its local model and texture resources without substituting particles");
 
+        string conditionalPackage = Path.Combine(directory, "conditional-visibility.pkg");
+        WritePackage(conditionalPackage,
+        [
+            ("scene.json", Bytes("""{"objects":[{"image":"models/base.json","origin":"8 6 0","size":"16 12","visible":{"user":"depthparallax","value":true}}]}""")),
+            ("models/base.json", Bytes("""{"material":"materials/base.json"}""")),
+            ("materials/base.json", Bytes("""{"passes":[{"textures":["base"]}]}""")),
+            ("materials/base.tex", baseTexture)
+        ]);
+        Wallpaper conditional = await importer.Import(conditionalPackage);
+        Check(conditional.CanApply && !conditional.PartialScene,
+            "A user-configurable visible flag is evaluated without being misclassified as a scene script");
+
         int count = store.List().Count;
         WritePackage(package, [("scene.json", files[0].Data), ("../escape", [1])]);
         await Reject(() => importer.Import(package), "Rejects unsafe paths in a scene.pkg");
@@ -140,7 +152,9 @@ internal static class SceneSmoke
         Wallpaper animated = await importer.Import(animatedPackage);
         ExportVisualFixture("scene-workshop", animated);
         string animatedHtml = File.ReadAllText(animated.File);
-        Check(animated.CanApply && !animated.PartialScene, "Recognized workshop scene features are installable");
+        Check(!animated.CanApply && animated.PartialScene && animated.CompatibilityNotice.Contains("Bloom") &&
+            animated.CompatibilityNotice.Contains("Depth Parallax"),
+            "Workshop scene remains previewable but is blocked while original Bloom and depth shaders are unsupported");
         Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
             animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
             animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&

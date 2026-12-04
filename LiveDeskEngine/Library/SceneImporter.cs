@@ -50,6 +50,7 @@ internal static class SceneImporter
         string? birdTexture = null;
         var unsupported = new SortedSet<string>(StringComparer.Ordinal);
         if (Bool(Get(settings, "hdr"))) unsupported.Add("HDR-рендеринг");
+        if (Bool(Get(settings, "bloom"))) unsupported.Add("Постобработка Bloom");
         if (Bool(Get(settings, "camerashake"))) unsupported.Add("Тряска камеры");
         int order = 0;
         long remaining = 256L * 1024 * 1024;
@@ -136,8 +137,14 @@ internal static class SceneImporter
                         string effectName = Path.GetFileName(Path.GetDirectoryName(effectFile) ?? "");
                         switch (effectName.ToLowerInvariant())
                         {
-                            case "foliagesway": foliageSway = true; break;
-                            case "depthparallax": depthParallax = true; break;
+                            case "foliagesway":
+                                foliageSway = true;
+                                unsupported.Add("Оригинальный шейдер Foliage Sway (сейчас доступна только упрощённая анимация)");
+                                break;
+                            case "depthparallax":
+                                depthParallax = true;
+                                unsupported.Add("Оригинальный эффект Depth Parallax и карта глубины");
+                                break;
                             case "opacity":
                                 JsonElement effectPasses = Get(effect, "passes");
                                 if (effectPasses.ValueKind == JsonValueKind.Array && effectPasses.GetArrayLength() > 0)
@@ -160,7 +167,8 @@ internal static class SceneImporter
                                     }
                                 }
                                 break;
-                            case "blur": case "clouds": break;
+                            case "blur": unsupported.Add("Оригинальный эффект Blur"); break;
+                            case "clouds": unsupported.Add("Оригинальный эффект Clouds"); break;
                             case "": unsupported.Add("Неизвестный эффект сцены"); break;
                             default: unsupported.Add("Шейдерный эффект: " + effectName); break;
                         }
@@ -471,7 +479,9 @@ internal static class SceneImporter
         value.ValueKind == JsonValueKind.Object && value.EnumerateObject().Any(property =>
             property.Name.Equals("script", StringComparison.OrdinalIgnoreCase) ||
             property.Value.ValueKind == JsonValueKind.Object &&
-            (property.Value.TryGetProperty("script", out _) || property.Value.TryGetProperty("user", out _)));
+            (property.Value.TryGetProperty("script", out _) ||
+             property.Value.TryGetProperty("user", out _) &&
+             !(property.Name.Equals("visible", StringComparison.OrdinalIgnoreCase) && property.Value.TryGetProperty("value", out _))));
 
     private static string FindTexture(ISceneResources package, string texture)
     {

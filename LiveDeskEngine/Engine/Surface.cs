@@ -315,14 +315,16 @@ internal sealed class Surface : IDisposable
             "Video" => "(() => {const e=document.querySelector('video');return e?.readyState >= 2 && e.videoWidth > 0;})()",
             "GIF" => "(() => {const e=document.querySelector('img');return !!document.querySelector('canvas[data-ready]') || (!!e?.complete && e.naturalWidth > 0);})()",
             "Image" => "(() => {const e=document.querySelector('img');return !!e?.complete && e.naturalWidth > 0;})()",
-            _ => "document.readyState !== 'loading' && innerWidth > 0 && innerHeight > 0"
+            _ => "(() => { const doc=document.documentElement; if(doc.dataset.livedeskScene === 'true') return doc.dataset.livedeskSceneReady === 'true'; return document.readyState !== 'loading' && innerWidth > 0 && innerHeight > 0; })()"
         };
         while (!disposed && core is not null && Environment.TickCount64 < end)
         {
             if (await core.ExecuteScriptAsync(script).WaitAsync(TimeSpan.FromSeconds(3)) == "true") return;
             await Task.Delay(150);
         }
-        if (!disposed) throw new InvalidOperationException($"WebView2 не подтвердил готовность {kind}. Для видео проверьте видеокодек.");
+        if (!disposed) throw new InvalidOperationException(kind == "HTML"
+            ? "Предпросмотр сцены не подтвердил загрузку текстур. Проверьте ресурсы и журнал сцены."
+            : $"WebView2 не подтвердил готовность {kind}. Для видео проверьте видеокодек.");
     }
 
 

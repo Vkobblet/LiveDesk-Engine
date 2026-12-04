@@ -13,6 +13,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      LIVEDESK_VISUAL_FIXTURES: ${{ github.workspace }}/TestResults/visual-fixtures
+      LIVEDESK_VISUAL_OUTPUT: ${{ github.workspace }}/TestResults/visual
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -27,8 +30,6 @@ jobs:
       - name: Test playback policy, media bridge, library and editor effects
         shell: pwsh
         run: |
-          $env:LIVEDESK_VISUAL_FIXTURES = Join-Path $PWD 'TestResults/visual-fixtures'
-          $env:LIVEDESK_VISUAL_OUTPUT = Join-Path $PWD 'TestResults/visual'
           New-Item -ItemType Directory -Force -Path $env:LIVEDESK_VISUAL_FIXTURES, $env:LIVEDESK_VISUAL_OUTPUT | Out-Null
           dotnet run --project tests/LibrarySmoke -c Release | Tee-Object -FilePath tests-report.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -385,7 +385,17 @@ public partial class MainWindow : Window
         var surface = new Surface();
         preview = surface;
         engine.SetAudioPreview(true);
-        previewContainer.Child = surface.View;
+        var previewHost = new Grid();
+        previewHost.Children.Add(surface.View);
+        var loading = new TextBlock
+        {
+            Text = T("Загрузка сцены…", "Loading scene…"), Foreground = Brush("#E6EDF5"),
+            FontSize = 15, TextAlignment = TextAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(18), IsHitTestVisible = false
+        };
+        previewHost.Children.Add(loading);
+        previewContainer.Child = previewHost;
         Wallpaper item = selected;
         try
         {
@@ -393,14 +403,26 @@ public partial class MainWindow : Window
             if (preview == surface)
             {
                 await surface.Open(environment, item);
-                if (preview == surface) previewTimer.Start();
+                if (preview == surface)
+                {
+                    loading.Visibility = Visibility.Collapsed;
+                    previewTimer.Start();
+                }
             }
         }
-        catch
+        catch (Exception error)
         {
             if (preview != surface) return;
             ClosePreview();
-            if (previewContainer is not null) previewContainer.Child = null;
+            if (previewContainer is not null)
+                previewContainer.Child = new TextBlock
+                {
+                    Text = T("Не удалось отобразить обои.\n", "Wallpaper preview failed.\n") + error.Message,
+                    Foreground = Brush("#FFB4AB"), TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(18)
+                };
+            Say(T("Ошибка предпросмотра: ", "Preview error: ") + error.Message);
             throw;
         }
     }
