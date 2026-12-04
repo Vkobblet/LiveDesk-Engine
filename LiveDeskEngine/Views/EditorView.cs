@@ -40,7 +40,7 @@ public sealed class SceneProject
 internal sealed class EditorView : StackPanel, IDisposable
 {
     private const long AssetLimit = 512L * 1024 * 1024;
-    private static readonly string[] Types = ["Text", "Clock", "Image", "Video", "Particles", "Snow", "Rain", "Fog", "Water", "Aurora", "Stars", "Fireflies", "Galaxy", "Bubbles", "Embers", "Smoke", "Clouds", "Lightning", "Comets", "MeteorShower", "Plasma", "Lava", "Matrix", "DigitalRain", "Circuit", "HexGrid", "Waveform", "Equalizer", "Rings", "Ripples", "Vortex", "Tunnel", "Fractal", "Mandala", "NeonGrid", "CityLights", "Ocean", "Underwater", "Leaves", "Petals", "Sakura", "Dandelions", "Dust", "Confetti", "Bokeh", "Geometric", "Orbs", "Energy", "Spectrum", "GLSL"];
+    private static readonly string[] Types = ["Text", "Clock", "Date", "Calendar", "Image", "Video", "Particles", "Snow", "Rain", "Fog", "Water", "Aurora", "Stars", "Fireflies", "Galaxy", "Bubbles", "Embers", "Smoke", "Clouds", "Lightning", "Comets", "MeteorShower", "Plasma", "Lava", "Matrix", "DigitalRain", "Circuit", "HexGrid", "Waveform", "Equalizer", "Rings", "Ripples", "Vortex", "Tunnel", "Fractal", "Mandala", "NeonGrid", "CityLights", "Ocean", "Underwater", "Leaves", "Petals", "Sakura", "Dandelions", "Dust", "Confetti", "Bokeh", "Geometric", "Orbs", "Energy", "Spectrum", "GLSL"];
     private readonly MainWindow owner;
     private readonly Importer importer;
     private readonly WallpaperEngine engine;
@@ -120,6 +120,7 @@ internal sealed class EditorView : StackPanel, IDisposable
     private string TypeLabel(string type) => type switch
     {
         "Text" => T("Текст", "Text"), "Clock" => T("Часы и дата", "Clock and date"),
+        "Date" => T("Дата", "Date"), "Calendar" => T("Календарь", "Calendar"),
         "Image" => T("Изображение", "Image"), "Video" => T("Видео", "Video"),
         "Particles" => T("Частицы", "Particles"), "Snow" => T("Снег", "Snow"),
         "Rain" => T("Дождь", "Rain"), "Fog" => T("Туман", "Fog"),
