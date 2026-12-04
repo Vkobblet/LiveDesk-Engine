@@ -71,7 +71,8 @@ internal static class ArchiveFiles
             bool isPackage = file.Equals("scene.pkg", StringComparison.OrdinalIgnoreCase);
             bool ignorable = hasProject && SceneAssets.Contains(kind) && !kind.Equals(".tex", StringComparison.OrdinalIgnoreCase);
             if (!ignorable && !Media.Contains(kind) && !(hasProject && (isPackage || SceneAssets.Contains(kind))) &&
-                !(webProject && kind.Equals(".data", StringComparison.OrdinalIgnoreCase)) &&\n                !(has3DModel && kind.Equals(".bin", StringComparison.OrdinalIgnoreCase)) &&
+                !(webProject && kind.Equals(".data", StringComparison.OrdinalIgnoreCase)) &&
+                !(has3DModel && kind.Equals(".bin", StringComparison.OrdinalIgnoreCase)) &&
                 !(has3DModel && kind.Equals(".mtl", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException($"Файл в архиве не поддерживается: {file}");
             if (ignorable || packaged && !isPackage && !file.Equals("project.json", StringComparison.OrdinalIgnoreCase) &&
