@@ -78,7 +78,11 @@ internal static class SceneImporter
                                     birdTexture = ExportBirdTexture(package, sprite, destination, ref remaining);
                                 }
                             }
-                            catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException) { }
+                            catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
+                            {
+                                string reason = error.Message.Length > 100 ? error.Message[..100] : error.Message;
+                                unsupported.Add("Текстура анимации птиц: " + reason);
+                            }
                         }
                     }
                     else unsupported.Add("Система частиц: " + Path.GetFileNameWithoutExtension(particleName));
