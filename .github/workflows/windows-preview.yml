@@ -2,7 +2,7 @@ name: LiveDesk Windows preview
 
 on:
   push:
-    branches: [main, develop, "feature/**", "fix/**"]
+    branches: [main, develop, "feature/**", "fix/**", "beta-*"]
     tags: ["v*-alpha.*", "v*-beta.*", "v*-rc.*"]
   pull_request:
   workflow_dispatch:
@@ -39,8 +39,12 @@ jobs:
       - name: Build Windows x64 preview
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          if ($env:GITHUB_REF_TYPE -ne 'tag') { $version = '' }
+          $version = ''
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          } elseif ($env:GITHUB_REF_TYPE -eq 'branch' -and $env:GITHUB_REF_NAME.StartsWith('beta-')) {
+            $version = $env:GITHUB_REF_NAME -replace '^beta-v?', ''
+          }
           if ($version) { ./build.ps1 -GoogleDrivePackage -Version $version }
           else { ./build.ps1 -GoogleDrivePackage }
       - uses: actions/upload-artifact@v4
@@ -53,7 +57,7 @@ jobs:
             dist/DesktopDiagnostic.exe
             tests-report.txt
   publish:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/beta-')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -67,9 +71,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          assets=(dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/*_Online_Setup.exe dist/DesktopDiagnostic.exe tests-report.txt)
-          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
+          if [[ "${GITHUB_REF}" == refs/heads/beta-* ]]; then
+            version="${GITHUB_REF_NAME#beta-}"
           else
-            gh release create "${GITHUB_REF_NAME}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --verify-tag --prerelease --generate-notes
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          version="${version#v}"
+          tag="v${version}"
+          assets=(dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/*_Online_Setup.exe dist/DesktopDiagnostic.exe tests-report.txt)
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --prerelease --generate-notes
           fi
