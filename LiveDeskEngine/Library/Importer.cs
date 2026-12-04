@@ -14,7 +14,7 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
     private static readonly HashSet<string> MediaTypes = new(StringComparer.OrdinalIgnoreCase)
         { ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".html", ".htm" };
     private static readonly HashSet<string> ArchiveTypes = new(StringComparer.OrdinalIgnoreCase) { ".zip", ".rar", ".7z" };
-    private static readonly HashSet<string> ModelTypes = new(StringComparer.OrdinalIgnoreCase) { ".obj" };
+    private static readonly HashSet<string> ModelTypes = new(StringComparer.OrdinalIgnoreCase) { ".obj", ".gltf", ".glb" };
     private static readonly HttpClient Http = new(new HttpClientHandler
         { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(45) };
 
@@ -148,8 +148,13 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
     {
         string renderDirectory = Path.Combine(destination, "scene");
         Directory.CreateDirectory(renderDirectory);
-        string html = await Task.Run(() => ObjImporter.Convert(model, renderDirectory), token);
-        return new(html, Details: new(Description: "3D OBJ mesh rendered with WebGL 2"));
+        string html = await Task.Run(() => Path.GetExtension(model).ToLowerInvariant() switch
+        {
+            ".obj" => ObjImporter.Convert(model, renderDirectory),
+            ".gltf" or ".glb" => GltfImporter.Convert(model, renderDirectory),
+            _ => throw new InvalidDataException("Формат 3D-модели не поддерживается.")
+        }, token);
+        return new(html, Details: new(Description: "3D model rendered with WebGL 2"));
     }
 
     private static async Task<ImportResult> ConvertScene(string package, string destination, bool loose, CancellationToken token)
