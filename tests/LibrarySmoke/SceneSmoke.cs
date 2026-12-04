@@ -130,6 +130,7 @@ internal static class SceneSmoke
             animatedFiles.Add(($"particles/presets/{particle}.json", Bytes(definition)));
         }
         animatedFiles.Add(("particles/workshop/2478413376/Bird.json", Bytes("""{"renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
+        animatedFiles.Add(("materials/workshop/2478413376/particle/bird sprite sheet.tex", MakeEmbeddedPngTexture()));
         WritePackage(animatedPackage, animatedFiles.ToArray());
         Wallpaper animated = await importer.Import(animatedPackage);
         string animatedHtml = File.ReadAllText(animated.File);
@@ -137,7 +138,8 @@ internal static class SceneSmoke
         Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
             animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
             animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
-            animatedHtml.Contains("\"kind\":\"shafts\"") && animatedHtml.Contains("\"kind\":\"splash\""),
+            animatedHtml.Contains("\"kind\":\"shafts\"") && animatedHtml.Contains("\"kind\":\"splash\"") &&
+            animatedHtml.Contains("\"birdTexture\":\"layer-1.png\""),
             "Rain, fog, leaves, lightning, birds, light shafts and splashes are rendered by the particle runtime");
         Check(animatedHtml.Contains("id='scene-clock'") && animatedHtml.Contains("data-format24='false'") &&
             animatedHtml.Contains("data-seconds='true'"), "Scene clock preserves its format and seconds settings");
@@ -183,6 +185,31 @@ internal static class SceneSmoke
             writer.Write(field.Length);
             writer.Write(field);
         }
+    }
+
+    private static byte[] MakeEmbeddedPngTexture()
+    {
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZsAAAAASUVORK5CYII=");
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Bytes("TEXV0005\\0TEXI0001\\0"));
+        writer.Write(0);
+        writer.Write(6);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(0);
+        writer.Write(Bytes("TEXB0003\\0"));
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(0);
+        writer.Write(0);
+        writer.Write(png.Length);
+        writer.Write(png);
+        return stream.ToArray();
     }
 
     private static byte[] MakeTextureV4(byte[] data, int format, int width, int height)
