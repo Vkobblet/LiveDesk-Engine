@@ -10,6 +10,7 @@ internal static class GltfImporter
     private const int FileLimit = 64 * 1024 * 1024;
     private const int BufferLimit = 64 * 1024 * 1024;
     private const int PrimitiveLimit = 100_000;
+    private const long ResourceLimit = 128L * 1024 * 1024;
     private sealed record ImageData(byte[] Bytes, string Extension);
 
     public static string Convert(string input, string destination)
@@ -157,7 +158,9 @@ internal static class GltfImporter
     private static byte[][] LoadBuffers(JsonElement root, string directory, byte[]? binaryChunk)
     {
         JsonElement list = GetArray(root, "buffers");
+        if (list.GetArrayLength() > 256) throw new InvalidDataException("В GLTF слишком много buffers.");
         var result = new byte[list.GetArrayLength()][];
+        long total = 0;
         for (int i = 0; i < result.Length; i++)
         {
             JsonElement buffer = list[i];
@@ -170,6 +173,8 @@ internal static class GltfImporter
             else throw new InvalidDataException("В GLTF не найден источник buffer.");
             if (data.Length < length || data.Length > BufferLimit)
                 throw new InvalidDataException("Длина GLTF buffer не совпадает с объявленной.");
+            total += data.Length;
+            if (total > ResourceLimit) throw new InvalidDataException("Суммарный размер GLTF buffers превышает 128 МиБ.");
             result[i] = data;
         }
         return result;
@@ -178,7 +183,9 @@ internal static class GltfImporter
     private static ImageData[] LoadImages(JsonElement root, string directory, byte[][] buffers)
     {
         JsonElement list = GetOptionalArray(root, "images");
+        if (list.GetArrayLength() > 512) throw new InvalidDataException("В GLTF слишком много images.");
         var result = new ImageData[list.GetArrayLength()];
+        long total = 0;
         for (int i = 0; i < result.Length; i++)
         {
             JsonElement image = list[i];
@@ -190,6 +197,14 @@ internal static class GltfImporter
                 bytes = ReadUri(value, directory);
                 if (value.StartsWith("data:", StringComparison.Ordinal))
                     mime = value[5..value.IndexOf(';')];
+                else if (string.IsNullOrWhiteSpace(mime))
+                    mime = Path.GetExtension(Uri.UnescapeDataString(value)).ToLowerInvariant() switch
+                    {
+                        ".png" => "image/png",
+                        ".jpg" or ".jpeg" => "image/jpeg",
+                        ".webp" => "image/webp",
+                        _ => ""
+                    };
             }
             else if (image.TryGetProperty("bufferView", out JsonElement view))
             {
@@ -204,6 +219,8 @@ internal static class GltfImporter
                 "image/webp" => ".webp",
                 _ => throw new InvalidDataException("GLTF-текстуры должны быть PNG, JPEG или WebP.")
             };
+            total += bytes.Length;
+            if (total > ResourceLimit) throw new InvalidDataException("Суммарный размер GLTF images превышает 128 МиБ.");
             result[i] = new(bytes, extension);
         }
         return result;
@@ -329,7 +346,15 @@ internal static class GltfImporter
         if (Path.IsPathRooted(relative) || relative.Split(Path.DirectorySeparatorChar).Any(part => part is "." or ".."))
             throw new InvalidDataException("GLTF не может ссылаться за пределы своей папки.");
         string path = Path.Combine(directory, relative);
-        if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        string current = directory;
+        foreach (string part in relative.Split(Path.DirectorySeparatorChar))
+        {
+            current = Path.Combine(current, part);
+            if ((File.Exists(current) || Directory.Exists(current)) &&
+                (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("GLTF не может ссылаться через символические ссылки.");
+        }
+        if (!File.Exists(path))
             throw new InvalidDataException("Не найден безопасный ресурс GLTF: " + uri);
         var info = new FileInfo(path);
         if (info.Length is < 1 or > BufferLimit) throw new InvalidDataException("Ресурс GLTF пуст или слишком велик.");
