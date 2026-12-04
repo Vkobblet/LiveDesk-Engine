@@ -179,6 +179,19 @@ try {
       const errors = [];
       await collectErrors(page, errors);
       await page.addInitScript(() => {
+        window.__liveDeskGlErrors = [];
+        const proto = WebGL2RenderingContext.prototype;
+        const originalGetError = proto.getError;
+        for (const method of ['texImage2D', 'generateMipmap', 'texParameteri', 'pixelStorei', 'drawArrays',
+          'vertexAttribPointer', 'uniformMatrix4fv', 'uniform1f', 'uniform1i', 'readPixels']) {
+          const original = proto[method];
+          proto[method] = function(...args) {
+            const result = original.apply(this, args);
+            const error = originalGetError.call(this);
+            if (error !== this.NO_ERROR) window.__liveDeskGlErrors.push({ method, error });
+            return result;
+          };
+        }
         const original = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function(type, options) {
           if (type === 'webgl2') options = { ...options, preserveDrawingBuffer: true };
@@ -206,11 +219,12 @@ try {
           if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) count++;
         }
         return { webgl: true, count, width: canvas.width, height: canvas.height, rendererErrors, readError,
-          hint: document.querySelector('#hint')?.textContent || '' };
+          methodErrors: window.__liveDeskGlErrors, hint: document.querySelector('#hint')?.textContent || '' };
       });
       assert.equal(pixels.webgl, true, name + ' failed to create WebGL 2');
       assert.ok(pixels.count > 20, name + ' rendered no visible geometry: ' + JSON.stringify(pixels));
       assert.deepEqual(pixels.rendererErrors, [], name + ' renderer WebGL errors: ' + JSON.stringify(pixels));
+      assert.deepEqual(pixels.methodErrors, [], name + ' WebGL operation errors: ' + JSON.stringify(pixels));
       assert.equal(pixels.readError, 0, name + ' readPixels WebGL error');
       assert.ok(!pixels.hint.includes('Не удалось декодировать'), name + ' texture decode failed');
       assert.equal(await page.locator('#error').count(), 0, name + ' displayed a renderer error');
@@ -238,10 +252,11 @@ try {
             if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) visible++;
           }
           return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, visible, rendererErrors, readError,
-            hint: document.querySelector('#hint')?.textContent || '' };
+            methodErrors: window.__liveDeskGlErrors, hint: document.querySelector('#hint')?.textContent || '' };
         });
         assert.equal(finalState.contextLost, false, name + ' lost its WebGL context during the 10-second playback soak');
         assert.deepEqual(finalState.rendererErrors, [], name + ' renderer produced WebGL errors during the 10-second playback soak: ' + JSON.stringify(finalState));
+        assert.deepEqual(finalState.methodErrors, [], name + ' WebGL operation errors during the 10-second playback soak: ' + JSON.stringify(finalState));
         assert.equal(finalState.readError, 0, name + ' pixel readback failed during the 10-second playback soak: ' + JSON.stringify(finalState));
         assert.ok(finalState.width > 0 && finalState.height > 0 && finalState.visible > 20,
           name + ' geometry disappeared or rendering stopped during the 10-second playback soak: ' + JSON.stringify(finalState));
