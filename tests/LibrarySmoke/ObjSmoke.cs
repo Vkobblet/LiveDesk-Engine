@@ -37,7 +37,7 @@ internal static class ObjSmoke
         Wallpaper concaveWallpaper = await importer.Import(concaveModel);
         string concaveHtml = await File.ReadAllTextAsync(concaveWallpaper.File);
         int meshStart = concaveHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
-        int meshEnd = concaveHtml.IndexOf(",textureSource=", meshStart, StringComparison.Ordinal);
+        int meshEnd = concaveHtml.IndexOf(",groups=", meshStart, StringComparison.Ordinal);
         using (JsonDocument meshJson = JsonDocument.Parse(concaveHtml[meshStart..meshEnd]))
         {
             float[] values = meshJson.RootElement.EnumerateArray().Select(v => v.GetSingle()).ToArray();
