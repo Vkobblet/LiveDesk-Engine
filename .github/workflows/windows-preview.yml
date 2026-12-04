@@ -22,6 +22,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test preview artifact verifier
+        run: python -m unittest discover -s tools -v
       - name: Audit NuGet dependencies
         run: dotnet restore LiveDeskEngine/LiveDeskEngine.csproj -r win-x64 -p:NuGetAudit=true -p:NuGetAuditMode=all -p:WarningsAsErrors="NU1903%3BNU1904"
       - name: Test playback policy, media bridge and library
