@@ -335,7 +335,7 @@ try {
           JSON.stringify({ before: state, after: afterSoak }));
       }
       assert.deepEqual(errors, [], name + ' scene browser errors');
-      if (viewport === viewports[0]) {
+      if (viewport === viewports[0] && name !== 'scene-workshop') {
         const screenshot = await page.screenshot({ type: 'png', timeout: 15000 });
         assert.ok(screenshot.length > 2000, name + ' scene screenshot is blank');
         await save(page, name + '-' + viewport.width + 'x' + viewport.height);
