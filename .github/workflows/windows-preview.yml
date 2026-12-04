@@ -79,7 +79,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == tag && "${GITHUB_REF_NAME}" =~ ^beta-([0-9]+)-alpha-([0-9]+)$ ]]; then
+          if [[ "${GITHUB_REF_NAME}" =~ ^beta-([0-9]+)-alpha-([0-9]+)$ ]]; then
             tag="${GITHUB_REF_NAME}"
             title="Beta ${BASH_REMATCH[1]} – Alpha ${BASH_REMATCH[2]}"
           else
