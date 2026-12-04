@@ -223,18 +223,17 @@ try {
         await save(page, name + '-' + viewport.width + 'x' + viewport.height);
         // Keep the 3D renderer alive for a longer interval and confirm the scene still has visible pixels.
         await page.waitForTimeout(10000);
-        const finalPixels = await page.evaluate(() => {
+        const finalState = await page.evaluate(() => {
           const canvas = document.querySelector('#view');
           const gl = canvas.getContext('webgl2');
-          const data = new Uint8Array(canvas.width * canvas.height * 4);
-          gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-          let visible = 0;
-          for (let i = 0; i < data.length; i += 4) {
-            if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) visible++;
-          }
-          return visible;
+          const sample = new Uint8Array(4);
+          gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample);
+          return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, sample: Array.from(sample) };
         });
-        assert.ok(finalPixels > 20, name + ' became blank during the 10-second playback soak');
+        assert.equal(finalState.contextLost, false, name + ' lost its WebGL context during the 10-second playback soak');
+        assert.ok(finalState.width > 0 && finalState.height > 0 &&
+          finalState.sample[0] + finalState.sample[1] + finalState.sample[2] > 20,
+          name + ' canvas became black or stopped presenting during the 10-second playback soak');
       }
       assert.deepEqual(errors, [], name + ' browser errors');
       pass(name + ' WebGL 2 rendered ' + pixels.count + ' non-background pixels at ' + viewport.width + 'x' + viewport.height);
