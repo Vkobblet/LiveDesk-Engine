@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.Json;
 using SharpCompress.Archives;
 
 namespace LiveDeskEngine.Library;
@@ -50,6 +51,7 @@ internal static class ArchiveFiles
         bool packaged = allowWallpaperProjects && names.Contains("scene.pkg", StringComparer.OrdinalIgnoreCase);
         bool hasProject = allowWallpaperProjects &&
             (packaged || names.Contains("scene.json", StringComparer.OrdinalIgnoreCase) || names.Contains("project.json", StringComparer.OrdinalIgnoreCase));
+        bool webProject = allowWallpaperProjects && IsWebProject(entries);
         bool has3DModel = names.Any(name => new[] { ".obj", ".gltf", ".glb" }.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase));
         foreach (var entry in entries)
         {
@@ -69,7 +71,7 @@ internal static class ArchiveFiles
             bool isPackage = file.Equals("scene.pkg", StringComparison.OrdinalIgnoreCase);
             bool ignorable = hasProject && SceneAssets.Contains(kind) && !kind.Equals(".tex", StringComparison.OrdinalIgnoreCase);
             if (!ignorable && !Media.Contains(kind) && !(hasProject && (isPackage || SceneAssets.Contains(kind))) &&
-                !(hasProject && kind.Equals(".data", StringComparison.OrdinalIgnoreCase)) &&\n                !(has3DModel && kind.Equals(".bin", StringComparison.OrdinalIgnoreCase)) &&
+                !(webProject && kind.Equals(".data", StringComparison.OrdinalIgnoreCase)) &&\n                !(has3DModel && kind.Equals(".bin", StringComparison.OrdinalIgnoreCase)) &&
                 !(has3DModel && kind.Equals(".mtl", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException($"Файл в архиве не поддерживается: {file}");
             if (ignorable || packaged && !isPackage && !file.Equals("project.json", StringComparison.OrdinalIgnoreCase) &&
@@ -83,6 +85,44 @@ internal static class ArchiveFiles
             long copied = await Importer.CopyBounded(source, destination, entry.Length, token, expectedCrc: entry.Crc);
             if (copied != entry.Length) throw new InvalidDataException("Размер распакованного файла не совпал с записью архива.");
             remaining -= copied;
+        }
+    }
+
+    private static bool IsWebProject(Entry[] entries)
+    {
+        Entry[] manifests = entries.Where(entry => !entry.Directory &&
+            Path.GetFileName(entry.Name.Replace('\\', '/')).Equals("project.json", StringComparison.OrdinalIgnoreCase))
+            .Take(2).ToArray();
+        if (manifests.Length != 1 || manifests[0].Length is < 2 or > 1024 * 1024) return false;
+
+        try
+        {
+            using var stream = manifests[0].Open();
+            using var document = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 48 });
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String ||
+                !string.Equals(type.GetString(), "web", StringComparison.OrdinalIgnoreCase) ||
+                !root.TryGetProperty("file", out var file) || file.ValueKind != JsonValueKind.String ||
+                string.IsNullOrWhiteSpace(file.GetString()))
+                return false;
+
+            string manifestPath = manifests[0].Name.Replace('\\', '/');
+            int separator = manifestPath.LastIndexOf('/');
+            string prefix = separator < 0 ? "" : manifestPath[..(separator + 1)];
+            string entryPath = prefix + ScenePackage.Normalize(file.GetString()!);
+            var files = new HashSet<string>(entries.Where(entry => !entry.Directory)
+                .Select(entry => entry.Name.Replace('\\', '/')), StringComparer.OrdinalIgnoreCase);
+            bool hasEntry = files.Contains(entryPath);
+            bool hasData = files.Any(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                name.EndsWith(".data", StringComparison.OrdinalIgnoreCase));
+            bool hasWasm = files.Any(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                name.EndsWith(".wasm", StringComparison.OrdinalIgnoreCase));
+            return hasEntry && hasData && hasWasm;
+        }
+        catch (Exception error) when (error is JsonException or IOException or InvalidDataException or ArgumentException)
+        {
+            return false;
         }
     }
 
