@@ -371,10 +371,16 @@ internal sealed class WallpaperEngine : IDisposable
         var screens = Forms.Screen.AllScreens;
         foreach ((string key, string id) in assignments)
         {
-            if (!items.TryGetValue(id, out var item) || !item.CanApply) continue;
-            if (key == Store.Span) desired[key] = (item, Forms.SystemInformation.VirtualScreen);
+            if (!items.TryGetValue(id, out var item))
+                throw new InvalidOperationException($"Назначенные обои с идентификатором {id} не найдены в библиотеке. Повторно импортируйте обои и назначьте их заново.");
+            if (!item.CanApply)
+                throw new InvalidOperationException(item.CompatibilityNotice ?? $"Формат обоев «{item.Name}» пока нельзя применить.");
+            if (key == Store.Span)
+                desired[key] = (item, Forms.SystemInformation.VirtualScreen);
             else if (screens.FirstOrDefault(screen => screen.DeviceName == key) is { } screen)
                 desired[key] = (item, screen.Bounds);
+            else
+                throw new InvalidOperationException($"Монитор «{key}» из назначения обоев не найден. Проверьте подключение монитора и назначьте обои повторно.");
         }
 
         stage = "Поиск окна Explorer.";
