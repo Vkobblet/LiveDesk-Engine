@@ -35,8 +35,10 @@ internal static class SceneTexture
                 break;
             case "TEXB0004":
                 int format = input.ReadInt32();
-                if (input.ReadInt32() == 1 || format < 0) throw Unsupported();
-                embedded = true;
+                if (input.ReadInt32() == 1) throw Unsupported();
+                // A negative format marks a regular compressed GPU texture payload,
+                // while non-negative formats identify an embedded image stream.
+                embedded = format >= 0;
                 break;
             default:
                 throw Unsupported();
@@ -88,7 +90,7 @@ internal static class SceneTexture
         if (embedded)
         {
             string extension = ImageExtension(data) ?? throw Unsupported();
-            if ((flags & 4) != 0 && extension != ".gif") throw Unsupported();
+            if ((flags & 4) != 0 && extension is not (".gif" or ".png")) throw Unsupported();
             remaining -= data.Length;
             File.WriteAllBytes(outputBase + extension, data);
             return (extension, width, height);
@@ -103,7 +105,8 @@ internal static class SceneTexture
             for (int i = 0, index = 0; i < expanded.Length; i += 4, index += channels)
             {
                 expanded[i] = data[index];
-                expanded[i + 1] = channels == 2 ? data[index + 1] : (byte)0;
+                expanded[i + 1] = channels == 2 ? data[index + 1] : data[index];
+                expanded[i + 2] = channels == 2 ? (byte)0 : data[index];
                 expanded[i + 3] = 255;
             }
             rgba = expanded;

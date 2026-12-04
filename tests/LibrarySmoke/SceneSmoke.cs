@@ -10,7 +10,7 @@ internal static class SceneSmoke
     {
         string package = Path.Combine(directory, "scene.pkg");
         byte[] baseTexture = MakeTexture([16, 96, 224, 255, 40, 0, 0, 255], format: 0, width: 2, height: 1);
-        byte[] bc1 = MakeTexture([0, 248, 0, 0, 0, 0, 0, 0], format: 7, width: 4, height: 4, compress: true);
+        byte[] bc1 = MakeTextureV4([0, 248, 0, 0, 0, 0, 0, 0], format: 7, width: 4, height: 4);
         (string Name, byte[] Data)[] files =
         [
             ("scene.json", Bytes("""
@@ -30,11 +30,14 @@ internal static class SceneSmoke
         WritePackage(package, files);
         Wallpaper imported = await importer.Import(package);
         string html = File.ReadAllText(imported.File);
-        Check(imported.PartialScene && !imported.CanApply && html.Contains("Content-Security-Policy") &&
-            html.Contains("viewBox='0 0 16 12'") && html.Contains("translate(4 9)") && html.Contains("opacity='0.5'") &&
-            !html.Contains("class='scene-snow'") &&
-            html.IndexOf("layer-0.png", StringComparison.Ordinal) < html.IndexOf("layer-1.png", StringComparison.Ordinal),
-            "PKG preserves layer order and blocks installation instead of simulating native effects");
+        Check(imported.PartialScene && !imported.CanApply, "Unknown particle scenes are blocked from installation");
+        Check(html.Contains("Content-Security-Policy"), "Generated scene preview receives a restrictive CSP");
+        Check(html.Contains("viewBox='0 0 16 12'"), "PKG preserves the scene projection");
+        Check(html.Contains("translate(4 9)"), "PKG preserves layer position");
+        Check(html.Contains("opacity='0.5'"), "PKG preserves layer opacity");
+        Check(!html.Contains("class='scene-snow'"), "Unknown particle systems are not falsely simulated");
+        Check(html.IndexOf("layer-0.png", StringComparison.Ordinal) < html.IndexOf("layer-1.png", StringComparison.Ordinal),
+            "PKG preserves image layer order");
         Check(imported.Details.PackageVersion == "PKGV0001" && imported.Details.ResourceCount == files.Length &&
             File.ReadAllBytes(imported.OriginalFile!).SequenceEqual(File.ReadAllBytes(package)),
             "Original package bytes and resource catalog metadata are preserved");
@@ -90,6 +93,66 @@ internal static class SceneSmoke
         Check(store.List().Count == count, "Failed scene imports do not add library records");
         var unsupported = await importer.Import(package);
         Check(!unsupported.CanApply && File.Exists(unsupported.OriginalFile), "Unsupported-only scenes retain their original package without being installable");
+
+        string animatedPackage = Path.Combine(directory, "animated-workshop-scene.pkg");
+        byte[] wav = new byte[12];
+        "RIFF"u8.CopyTo(wav);
+        "WAVE"u8.CopyTo(wav.AsSpan(8));
+        var animatedFiles = new List<(string Name, byte[] Data)>
+        {
+            ("scene.json", Bytes("""
+                {"general":{"orthogonalprojection":{"width":3840,"height":2160},"bloom":true,"cameraparallax":true},
+                 "objects":[
+                   {"image":"models/base.json","origin":"1920 1080 0","size":"3840 2160","effects":[
+                     {"file":"effects/foliagesway/effect.json"},{"file":"effects/opacity/effect.json","passes":[{"textures":[null,"masks/mask"]}]},{"file":"effects/depthparallax/effect.json"}]},
+                   {"name":"Clock","origin":"1900 1700 0","size":"1258 1376","scale":"1 1.3 1","alpha":0.7,
+                    "text":{"scriptproperties":{"delimiter":":","showSeconds":true,"use24hFormat":{"value":false}},"value":"12:34"}},
+                   {"particle":"particles/presets/rainperspective.json","origin":"1920 1080 0","instanceoverride":{"alpha":0.6,"count":2,"rate":2,"speed":0.45}},
+                   {"particle":"particles/presets/fog1.json","origin":"1992 368 0","instanceoverride":{"alpha":0.46,"rate":0.75}},
+                   {"particle":"particles/presets/leaves2.json","origin":"3334 749 0","instanceoverride":{"alpha":0.7,"count":0.2,"rate":0.5,"speed":2.55}},
+                   {"particle":"particles/presets/lightning2.json","origin":"1916 1642 0"},
+                   {"particle":"particles/presets/light_shafts_1.json","origin":"2240 859 0"},
+                   {"particle":"particles/presets/rain_splashes.json","origin":"335 46 0"},
+                   {"particle":"particles/workshop/2478413376/Bird.json","origin":"2796 1581 0"},
+                   {"sound":["sounds/rain sound.wav"]}
+                 ]}
+                """)),
+            ("models/base.json", Bytes("""{"material":"materials/base.json","fullscreen":true}""")),
+            ("materials/base.json", Bytes("""{"passes":[{"shader":"genericimage4","blending":"translucent","textures":["background"]}]}""")),
+            ("materials/background.tex", baseTexture),
+            ("materials/masks/mask.tex", MakeTexture([0, 255, 255, 0], format: 9, width: 2, height: 2)),
+            ("sounds/rain sound.wav", wav)
+        };
+        foreach (string particle in new[] {"rainperspective","fog1","leaves2","lightning2","light_shafts_1","rain_splashes"})
+        {
+            string definition = particle == "light_shafts_1"
+                ? """{"emitter":[{"name":"sphererandom","rate":1}]}"""
+                : """{"renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""";
+            animatedFiles.Add(($"particles/presets/{particle}.json", Bytes(definition)));
+        }
+        animatedFiles.Add(("particles/workshop/2478413376/Bird.json", Bytes("""{"material":"materials/workshop/2478413376/particle/halo_1.json","renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
+        animatedFiles.Add(("materials/workshop/2478413376/particle/halo_1.json", Bytes("""{"passes":[{"textures":["workshop/2478413376/particle/bird sprite sheet"]}]}""")));
+        animatedFiles.Add(("materials/workshop/2478413376/particle/bird sprite sheet.tex", MakeEmbeddedPngTexture()));
+        WritePackage(animatedPackage, animatedFiles.ToArray(), version: "PKGV0024");
+        Wallpaper animated = await importer.Import(animatedPackage);
+        string animatedHtml = File.ReadAllText(animated.File);
+        Check(animated.CanApply && !animated.PartialScene, "Recognized workshop scene features are installable");
+        Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
+            animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
+            animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
+            animatedHtml.Contains("\"kind\":\"shafts\"") && animatedHtml.Contains("\"kind\":\"splash\""),
+            "Rain, fog, leaves, lightning, birds, light shafts and splashes are rendered by the particle runtime");
+        Check(animatedHtml.Contains("\"birdTexture\":\"scene-birds.png\"") &&
+            File.Exists(Path.Combine(Path.GetDirectoryName(animated.File)!, "scene-birds.png")),
+            "Bird particle sprite sheet is extracted and referenced by the runtime");
+        Check(animatedHtml.Contains("id='scene-clock'") && animatedHtml.Contains("data-format24='false'") &&
+            animatedHtml.Contains("data-seconds='true'"), "Scene clock preserves its format and seconds settings");
+        Check(animatedHtml.Contains("foliage-sway") && animatedHtml.Contains("cameraParallax") &&
+            File.Exists(Path.Combine(Path.GetDirectoryName(animated.File)!, "ambient-0.wav")),
+            "Foliage motion, camera parallax and ambient audio are exported");
+        Check(animatedHtml.Contains("mask='url(#opacity-mask-0)'") &&
+            File.Exists(Path.Combine(Path.GetDirectoryName(animated.File)!, "scene-mask-0.png")),
+            "Opacity effect exports and applies its grayscale mask texture");
     }
 
     private static void Check(bool condition, string description)
@@ -107,10 +170,10 @@ internal static class SceneSmoke
 
     private static byte[] Bytes(string value) => Encoding.UTF8.GetBytes(value);
 
-    private static void WritePackage(string output, (string Name, byte[] Data)[] entries, bool truncate = false)
+    private static void WritePackage(string output, (string Name, byte[] Data)[] entries, bool truncate = false, string version = "PKGV0001")
     {
         using var writer = new BinaryWriter(File.Create(output));
-        WriteField("PKGV0001");
+        WriteField(version);
         writer.Write(entries.Length);
         int offset = 0;
         foreach (var entry in entries)
@@ -129,6 +192,60 @@ internal static class SceneSmoke
             writer.Write(field.Length);
             writer.Write(field);
         }
+    }
+
+    private static byte[] MakeEmbeddedPngTexture()
+    {
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZsAAAAASUVORK5CYII=");
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Bytes("TEXV0005\0TEXI0001\0"));
+        writer.Write(0);
+        writer.Write(6);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(0);
+        writer.Write(Bytes("TEXB0003\0"));
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(1);
+        writer.Write(0);
+        writer.Write(0);
+        writer.Write(png.Length);
+        writer.Write(png);
+        return stream.ToArray();
+    }
+
+    private static byte[] MakeTextureV4(byte[] data, int format, int width, int height)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Bytes("TEXV0005\0TEXI0001\0"));
+        writer.Write(format);
+        writer.Write(0);
+        writer.Write(width);
+        writer.Write(height);
+        writer.Write(width);
+        writer.Write(height);
+        writer.Write(0);
+        writer.Write(Bytes("TEXB0004\0"));
+        writer.Write(1);
+        writer.Write(-1);
+        writer.Write(0);
+        writer.Write(1);
+        writer.Write(width);
+        writer.Write(height);
+        writer.Write(1);
+        writer.Write(data.Length);
+        var packed = new byte[LZ4Codec.MaximumOutputSize(data.Length)];
+        int encodedLength = LZ4Codec.Encode(data.AsSpan(), packed.AsSpan());
+        writer.Write(encodedLength);
+        writer.Write(packed.AsSpan(0, encodedLength));
+        return stream.ToArray();
     }
 
     private static byte[] MakeTexture(byte[] data, int format, int width, int height, bool compress = false)
