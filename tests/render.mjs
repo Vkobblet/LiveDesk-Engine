@@ -228,12 +228,14 @@ try {
           const gl = canvas.getContext('webgl2');
           const sample = new Uint8Array(4);
           gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample);
-          return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, sample: Array.from(sample) };
+          const error = gl.getError();
+          return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, sample: Array.from(sample), error,
+            hint: document.querySelector('#hint')?.textContent || '' };
         });
         assert.equal(finalState.contextLost, false, name + ' lost its WebGL context during the 10-second playback soak');
         assert.ok(finalState.width > 0 && finalState.height > 0 &&
           finalState.sample[0] + finalState.sample[1] + finalState.sample[2] > 20,
-          name + ' canvas became black or stopped presenting during the 10-second playback soak');
+          name + ' canvas became black or stopped presenting during the 10-second playback soak: ' + JSON.stringify(finalState));
       }
       assert.deepEqual(errors, [], name + ' browser errors');
       pass(name + ' WebGL 2 rendered ' + pixels.count + ' non-background pixels at ' + viewport.width + 'x' + viewport.height);
