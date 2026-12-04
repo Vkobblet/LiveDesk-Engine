@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Text.Json;
 using LiveDeskEngine.Library;
 using System.IO.Compression;
 
@@ -22,6 +24,34 @@ internal static class ObjSmoke
             "OBJ imports as an interactive WebGL 2 3D wallpaper");
         Check(File.Exists(wallpaper.File) && wallpaper.File.EndsWith("index.html", StringComparison.Ordinal),
             "OBJ conversion produces a local, self-contained scene document");
+
+        string concaveModel = Path.Combine(directory, "concave-model.obj");
+        await File.WriteAllTextAsync(concaveModel, """
+            v 0 0 0
+            v 2 0 0
+            v 2 2 0
+            v 1 1 0
+            v 0 2 0
+            f 1 2 3 4 5
+            """);
+        Wallpaper concaveWallpaper = await importer.Import(concaveModel);
+        string concaveHtml = await File.ReadAllTextAsync(concaveWallpaper.File);
+        int meshStart = concaveHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
+        int meshEnd = concaveHtml.IndexOf(",textureSource=", meshStart, StringComparison.Ordinal);
+        using (JsonDocument meshJson = JsonDocument.Parse(concaveHtml[meshStart..meshEnd]))
+        {
+            float[] values = meshJson.RootElement.EnumerateArray().Select(v => v.GetSingle()).ToArray();
+            bool allTrianglesHaveArea = values.Length == 3 * 3 * 11;
+            for (int i = 0; i + 32 < values.Length; i += 33)
+            {
+                Vector3 a = new(values[i], values[i + 1], values[i + 2]);
+                Vector3 b = new(values[i + 11], values[i + 12], values[i + 13]);
+                Vector3 c = new(values[i + 22], values[i + 23], values[i + 24]);
+                if (Vector3.Cross(b - a, c - a).LengthSquared() < 1e-8f) allTrianglesHaveArea = false;
+            }
+            Check(allTrianglesHaveArea,
+                "OBJ concave polygons use ear clipping instead of producing degenerate fan triangles");
+        }
 
         string materialModel = Path.Combine(directory, "material-model.obj");
         string materialFile = Path.Combine(directory, "material-model.mtl");
