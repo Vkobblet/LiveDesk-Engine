@@ -92,6 +92,7 @@ try
         Check(store.List().Count == 10 && Directory.GetDirectories(store.Media).Length == 2, "Failed imports remove staged files");
         await SceneSmoke.Run(importer, store, sandbox);
         await ObjSmoke.Run(importer, store, sandbox);
+        await ImageFormatSmoke.Run(importer, sandbox);
         await VsThemesSmoke.Run();
         await UpdateSmoke.Run(sandbox);
     }
