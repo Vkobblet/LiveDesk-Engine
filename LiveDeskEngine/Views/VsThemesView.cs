@@ -31,6 +31,7 @@ internal sealed class VsThemesView : StackPanel
     private readonly Button inspect;
     private readonly Button external;
     private readonly Button cancel;
+    private readonly Button applyHistory;
     private CancellationTokenSource? active;
 
     public VsThemesView(MainWindow owner, Store store, Importer importer, ComboBox displays, Action<Wallpaper> apply)
@@ -72,12 +73,14 @@ internal sealed class VsThemesView : StackPanel
         body.Children.Add(detail);
         body.Children.Add(Label("История скачанных обоев", 18, true));
         body.Children.Add(history);
-        body.Children.Add(owner.Button("Установить выбранные обои", () =>
+        applyHistory = owner.Button("Установить выбранные обои", () =>
         {
-            if (history.SelectedItem is HistoryRow row) apply(row.Item);
-        }));
+            if (ApplicableHistoryItem is { } item) apply(item);
+        });
+        body.Children.Add(applyHistory);
         history.SelectionChanged += (_, _) =>
         {
+            UpdateActions();
             if (history.SelectedItem is HistoryRow row) _ = owner.SafeAsync(() => ShowItem(row.Item));
         };
         RefreshHistory();
@@ -103,12 +106,16 @@ internal sealed class VsThemesView : StackPanel
 
     private Uri? Address => Uri.TryCreate(url.Text.Trim(), UriKind.Absolute, out var value) && VsThemes.IsSafePage(value) ? value : null;
 
+    private Wallpaper? ApplicableHistoryItem =>
+        active is null && history.SelectedItem is HistoryRow { Item.CanApply: true } row ? row.Item : null;
+
     private void UpdateActions()
     {
         bool ready = active is null && Address is not null;
         fetch.IsEnabled = inspect.IsEnabled = browse.IsEnabled = external.IsEnabled = ready;
         url.IsEnabled = displays.IsEnabled = active is null;
         cancel.IsEnabled = active is not null;
+        applyHistory.IsEnabled = ApplicableHistoryItem is not null;
     }
 
     private async Task Work(Func<Uri, CancellationToken, Task> action)
