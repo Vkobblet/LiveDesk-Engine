@@ -170,6 +170,84 @@ try {
     await htmlPage.close();
   }
 
+  // Render real scene.pkg, loose scene.json and nested ZIP outputs, including particle systems.
+  for (const name of ['scene-pkg', 'scene-zip', 'scene-json', 'scene-workshop']) {
+    const file = path.join(fixtures, name, 'index.html');
+    assert.ok(await readFile(file).then(() => true).catch(() => false), 'Missing generated scene fixture: ' + file);
+    for (const viewport of [viewports[0], viewports[3]]) {
+      const page = await browser.newPage({ viewport });
+      const errors = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      page.on('console', message => {
+        if (message.type() === 'error' && !/audio|decode/i.test(message.text())) errors.push(message.text());
+      });
+      await page.addInitScript(() => {
+        HTMLMediaElement.prototype.play = () => Promise.resolve();
+      });
+      await page.goto(pathToFileURL(file).href, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => document.querySelector('svg') && document.querySelector('#scene-fx'));
+      await page.waitForTimeout(name === 'scene-workshop' ? 2500 : 500);
+      const state = await page.evaluate(async () => {
+        const svg = document.querySelector('svg');
+        const imageElements = [...svg.querySelectorAll('image')];
+        const imageResults = await Promise.all(imageElements.map(async element => {
+          const href = element.getAttribute('href') || element.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+          if (!href) return { loaded: false, href: '' };
+          const image = new Image();
+          image.src = href;
+          try {
+            await image.decode();
+            return { loaded: image.naturalWidth > 0 && image.naturalHeight > 0, width: image.naturalWidth, height: image.naturalHeight };
+          } catch {
+            return { loaded: false, href };
+          }
+        }));
+        const canvas = document.querySelector('#scene-fx');
+        const context = canvas.getContext('2d');
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        let alphaPixels = 0;
+        for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) alphaPixels++;
+        return {
+          viewBox: svg.getAttribute('viewBox'),
+          svgWidth: svg.getBoundingClientRect().width,
+          svgHeight: svg.getBoundingClientRect().height,
+          imageCount: imageElements.length,
+          loadedImages: imageResults.filter(item => item.loaded).length,
+          imageResults,
+          canvasWidth: canvas.width,
+          canvasHeight: canvas.height,
+          alphaPixels
+        };
+      });
+      assert.ok(state.viewBox && state.svgWidth > 0 && state.svgHeight > 0, name + ' SVG scene has no visible viewport: ' + JSON.stringify(state));
+      assert.ok(state.imageCount > 0 && state.loadedImages === state.imageCount,
+        name + ' scene textures did not decode: ' + JSON.stringify(state));
+      assert.ok(state.canvasWidth > 0 && state.canvasHeight > 0, name + ' effect canvas has zero size');
+      if (name === 'scene-workshop') {
+        assert.ok(state.alphaPixels > 0, 'Workshop particle runtime rendered no visible particles: ' + JSON.stringify(state));
+        await page.waitForTimeout(10000);
+        const afterSoak = await page.evaluate(() => {
+          const canvas = document.querySelector('#scene-fx');
+          const context = canvas.getContext('2d');
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          let alpha = 0;
+          for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) alpha++;
+          return { width: canvas.width, height: canvas.height, alpha };
+        });
+        assert.ok(afterSoak.width > 0 && afterSoak.height > 0 && afterSoak.alpha > 0,
+          'Workshop scene particles stopped rendering during the 10-second soak: ' + JSON.stringify(afterSoak));
+      }
+      assert.deepEqual(errors, [], name + ' scene browser errors');
+      if (viewport === viewports[0]) {
+        const screenshot = await page.screenshot({ type: 'png', timeout: 15000 });
+        assert.ok(screenshot.length > 2000, name + ' scene screenshot is blank');
+        await save(page, name + '-' + viewport.width + 'x' + viewport.height);
+      }
+      pass(name + ' scene assets decoded and SVG/canvas rendered at ' + viewport.width + 'x' + viewport.height);
+      await page.close();
+    }
+  }
+
   // Render the exact self-contained documents emitted by OBJ/glTF/GLB importers.
   for (const name of ['obj-basic', 'obj-textured', 'gltf-static', 'glb-static']) {
     const file = path.join(fixtures, name + '.html');
