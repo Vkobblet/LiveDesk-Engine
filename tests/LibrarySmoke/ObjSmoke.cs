@@ -160,9 +160,17 @@ internal static class ObjSmoke
         await File.WriteAllTextAsync(gltfPath, gltfJson);
         Wallpaper gltfWallpaper = await importer.Import(gltfPath);
         string gltfHtml = await File.ReadAllTextAsync(gltfWallpaper.File);
+        int gltfMeshStart = gltfHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
+        int gltfMeshEnd = gltfHtml.IndexOf(",groups=", gltfMeshStart, StringComparison.Ordinal);
+        using JsonDocument gltfMeshJson = JsonDocument.Parse(gltfHtml[gltfMeshStart..gltfMeshEnd]);
+        float[] gltfMeshValues = gltfMeshJson.RootElement.EnumerateArray().Select(value => value.GetSingle()).ToArray();
+        bool gltfNodeScaleApplied = gltfMeshValues.Length >= 33 &&
+            Math.Abs(gltfMeshValues[0] + 1) < 0.001f &&
+            Math.Abs(gltfMeshValues[11] - 1) < 0.001f &&
+            Math.Abs(gltfMeshValues[1] + 0.5f) < 0.001f;
         Check(gltfHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
-            gltfHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal),
-            "glTF 2.0 static triangle imports into the existing WebGL 2 renderer");
+            gltfHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) && gltfNodeScaleApplied,
+            "glTF 2.0 static triangle imports with its node scale applied in the WebGL 2 renderer");
 
 
         string glbJson = JsonSerializer.Serialize(new
@@ -200,9 +208,17 @@ internal static class ObjSmoke
         await File.WriteAllBytesAsync(glbPath, glbBytes);
         Wallpaper glbWallpaper = await importer.Import(glbPath);
         string glbHtml = await File.ReadAllTextAsync(glbWallpaper.File);
+        int glbMeshStart = glbHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
+        int glbMeshEnd = glbHtml.IndexOf(",groups=", glbMeshStart, StringComparison.Ordinal);
+        using JsonDocument glbMeshJson = JsonDocument.Parse(glbHtml[glbMeshStart..glbMeshEnd]);
+        float[] glbMeshValues = glbMeshJson.RootElement.EnumerateArray().Select(value => value.GetSingle()).ToArray();
+        bool glbNodeScaleApplied = glbMeshValues.Length >= 33 &&
+            Math.Abs(glbMeshValues[0] + 1) < 0.001f &&
+            Math.Abs(glbMeshValues[11] - 1) < 0.001f &&
+            Math.Abs(glbMeshValues[1] + 0.5f) < 0.001f;
         Check(glbHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
-            glbHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal),
-            "GLB v2 binary chunk imports into the existing WebGL 2 renderer");
+            glbHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) && glbNodeScaleApplied,
+            "GLB v2 binary chunk imports with its node scale applied in the WebGL 2 renderer");
 
         string unsafeMaterial = Path.Combine(directory, "unsafe-texture.mtl");
         string unsafeModel = Path.Combine(directory, "unsafe-texture.obj");
