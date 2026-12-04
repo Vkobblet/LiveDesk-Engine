@@ -226,17 +226,24 @@ try {
         const finalState = await page.evaluate(() => {
           const canvas = document.querySelector('#view');
           const gl = canvas.getContext('webgl2');
+          const rendererErrors = [];
+          let pending;
+          while ((pending = gl.getError()) !== gl.NO_ERROR && rendererErrors.length < 16) rendererErrors.push(pending);
+          gl.finish();
           const data = new Uint8Array(canvas.width * canvas.height * 4);
           gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+          const readError = gl.getError();
           let visible = 0;
           for (let i = 0; i < data.length; i += 4) {
             if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) visible++;
           }
-          return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, visible, error: gl.getError(),
+          return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, visible, rendererErrors, readError,
             hint: document.querySelector('#hint')?.textContent || '' };
         });
         assert.equal(finalState.contextLost, false, name + ' lost its WebGL context during the 10-second playback soak');
-        assert.ok(finalState.width > 0 && finalState.height > 0 && finalState.visible > 20 && finalState.error === 0,
+        assert.deepEqual(finalState.rendererErrors, [], name + ' renderer produced WebGL errors during the 10-second playback soak: ' + JSON.stringify(finalState));
+        assert.equal(finalState.readError, 0, name + ' pixel readback failed during the 10-second playback soak: ' + JSON.stringify(finalState));
+        assert.ok(finalState.width > 0 && finalState.height > 0 && finalState.visible > 20,
           name + ' geometry disappeared or rendering stopped during the 10-second playback soak: ' + JSON.stringify(finalState));
         await save(page, name + '-soak-' + viewport.width + 'x' + viewport.height);
       }
