@@ -108,7 +108,7 @@ internal static class ObjSmoke
             vt 1 0
             vt 0 1
             vt 1 1
-            usemtl first
+            usemtl painted metal
             f 1/1 2/2 3/3
             usemtl second
             f 2/2 4/4 3/3
