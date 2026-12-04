@@ -53,12 +53,19 @@ internal sealed class EditorView : StackPanel, IDisposable
     private readonly Border previewBox;
     private readonly StackPanel properties;
     private readonly ObservableCollection<SceneLayer> model = [];
+    private readonly SceneHistory<SceneProject> history = new(CloneProject);
     private readonly DispatcherTimer timer;
+    private readonly DispatcherTimer historyTimer;
+    private readonly Button undoButton;
+    private readonly Button redoButton;
     private Surface? surface;
     private bool modified = true;
     private string? lastProject;
     private bool disposed;
     private bool editing;
+    private bool restoring;
+    private bool historyPending;
+    private SceneProject? lastHistoryState;
 
     public EditorView(MainWindow owner, Store store, Importer importer, WallpaperEngine engine)
     {
@@ -72,8 +79,8 @@ internal sealed class EditorView : StackPanel, IDisposable
 
         title = new TextBox { Text = T("Новая сцена", "New scene"), MinWidth = 190, MaxLength = 100 };
         background = new TextBox { Text = "#0e1024", Width = 90, MaxLength = 7 };
-        title.TextChanged += (_, _) => modified = true;
-        background.TextChanged += (_, _) => modified = true;
+        title.TextChanged += (_, _) => TrackChange();
+        background.TextChanged += (_, _) => TrackChange();
         var header = new WrapPanel();
         header.Children.Add(Field(T("Название проекта", "Project name"), title));
         header.Children.Add(Field(T("Цвет фона · #RRGGBB", "Background · #RRGGBB"), background));
@@ -90,6 +97,12 @@ internal sealed class EditorView : StackPanel, IDisposable
         var kind = Choice(Types.Select(TypeLabel));
         commands.Children.Add(kind);
         commands.Children.Add(owner.AsyncButton(T("Добавить слой", "Add layer"), () => Add(Types[kind.SelectedIndex])));
+        undoButton = owner.Button(T("Отменить", "Undo"), Undo);
+        redoButton = owner.Button(T("Повторить", "Redo"), Redo);
+        undoButton.IsEnabled = false;
+        redoButton.IsEnabled = false;
+        commands.Children.Add(undoButton);
+        commands.Children.Add(redoButton);
         commands.Children.Add(owner.Button("↑", () => Move(-1)));
         commands.Children.Add(owner.Button("↓", () => Move(1)));
         commands.Children.Add(owner.Button(T("Удалить слой", "Remove layer"), () =>
@@ -98,7 +111,7 @@ internal sealed class EditorView : StackPanel, IDisposable
             {
                 model.RemoveAt(index);
                 if (model.Count > 0) layers.SelectedIndex = Math.Min(index, model.Count - 1);
-                modified = true;
+                TrackChange();
             }
         }));
         Children.Add(commands);
@@ -112,6 +125,17 @@ internal sealed class EditorView : StackPanel, IDisposable
         layers.SelectedIndex = 1;
         timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(75) };
         timer.Tick += (_, _) => RefreshPreview();
+        historyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        historyTimer.Tick += (_, _) =>
+        {
+            historyTimer.Stop();
+            historyPending = false;
+            lastHistoryState = CloneProject(Snapshot());
+            UpdateHistoryButtons();
+        };
+        lastHistoryState = CloneProject(Snapshot());
+        Focusable = true;
+        PreviewKeyDown += HandleEditorShortcut;
     }
 
     private string T(string ru, string en) => owner.T(ru, en);
@@ -161,7 +185,7 @@ internal sealed class EditorView : StackPanel, IDisposable
             if (disposed) return;
             model.Add(layer);
             layers.SelectedItem = layer;
-            modified = true;
+            TrackChange();
         }
         finally { editing = false; }
     }
@@ -173,7 +197,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         if (from < 0 || to < 0 || to >= model.Count) return;
         model.Move(from, to);
         layers.SelectedIndex = to;
-        modified = true;
+        TrackChange();
     }
 
     private void ShowLayer()
@@ -185,7 +209,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         if (layer.Kind == "Text")
         {
             var text = new TextBox { Text = layer.Text, MinWidth = 240, MaxLength = 250 };
-            text.TextChanged += (_, _) => { layer.Text = text.Text; modified = true; };
+            text.TextChanged += (_, _) => { layer.Text = text.Text; TrackChange(); };
             fields.Children.Add(Field(T("Текст", "Text"), text));
         }
         var color = new TextBox { Text = layer.Color, Width = 90, MaxLength = 7 };
@@ -193,7 +217,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         {
             if (!ValidColor(color.Text)) return;
             layer.Color = color.Text;
-            modified = true;
+            TrackChange();
         };
         fields.Children.Add(Field(T("Цвет · #RRGGBB", "Color · #RRGGBB"), color));
         AddSlider(T("Позиция X", "Position X"), 0, 1, layer.X, value => layer.X = value);
@@ -214,7 +238,7 @@ internal sealed class EditorView : StackPanel, IDisposable
             {
                 update(slider.Value);
                 ((TextBlock)field.Children[0]).Text = $"{label} · {slider.Value:F2}";
-                modified = true;
+                TrackChange();
             };
             fields.Children.Add(field);
         }
@@ -228,6 +252,105 @@ internal sealed class EditorView : StackPanel, IDisposable
         "GLSL" => ext is ".glsl" or ".frag",
         _ => false
     };
+
+    private static SceneProject CloneProject(SceneProject project) =>
+        JsonSerializer.Deserialize<SceneProject>(JsonSerializer.Serialize(project, JsonSerializerOptions.Web), JsonSerializerOptions.Web)
+        ?? throw new InvalidDataException("Could not clone the scene project.");
+
+    private void TrackChange()
+    {
+        if (restoring) return;
+        var current = CloneProject(Snapshot());
+        if (lastHistoryState is null)
+        {
+            lastHistoryState = current;
+            modified = true;
+            return;
+        }
+        if (!historyPending) history.Record(lastHistoryState);
+        lastHistoryState = current;
+        historyPending = true;
+        historyTimer.Stop();
+        historyTimer.Start();
+        modified = true;
+        UpdateHistoryButtons();
+    }
+
+    private void FlushHistoryEdit()
+    {
+        historyTimer.Stop();
+        historyPending = false;
+        lastHistoryState = CloneProject(Snapshot());
+    }
+
+    private void Undo()
+    {
+        FlushHistoryEdit();
+        if (!history.CanUndo) return;
+        ApplyHistoryState(history.Undo(CloneProject(Snapshot())));
+    }
+
+    private void Redo()
+    {
+        FlushHistoryEdit();
+        if (!history.CanRedo) return;
+        ApplyHistoryState(history.Redo(CloneProject(Snapshot())));
+    }
+
+    private void ApplyHistoryState(SceneProject project)
+    {
+        var restored = CloneProject(project);
+        restoring = true;
+        try
+        {
+            title.Text = restored.Name;
+            background.Text = restored.Background;
+            model.Clear();
+            foreach (var layer in restored.Layers) model.Add(layer);
+            layers.SelectedIndex = model.Count > 0 ? 0 : -1;
+            ShowLayer();
+        }
+        finally { restoring = false; }
+        modified = true;
+        lastProject = null;
+        lastHistoryState = CloneProject(restored);
+        UpdateHistoryButtons();
+    }
+
+    private void ResetHistory(SceneProject project)
+    {
+        history.Clear();
+        historyTimer.Stop();
+        historyPending = false;
+        lastHistoryState = CloneProject(project);
+        UpdateHistoryButtons();
+    }
+
+    private void UpdateHistoryButtons()
+    {
+        undoButton.IsEnabled = history.CanUndo;
+        redoButton.IsEnabled = history.CanRedo;
+    }
+
+    private void HandleEditorShortcut(object sender, KeyEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+        if (e.Key == Key.Z && (Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+        {
+            Redo();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Z)
+        {
+            Undo();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Y)
+        {
+            Redo();
+            e.Handled = true;
+        }
+    }
 
     private SceneProject Snapshot() => new()
     {
@@ -344,10 +467,8 @@ internal sealed class EditorView : StackPanel, IDisposable
             projectFolder = safe;
             title.Text = project.Name;
             background.Text = project.Background;
-            model.Clear();
-            foreach (var layer in project.Layers) model.Add(layer);
-            if (model.Count > 0) layers.SelectedIndex = 0;
-            modified = true;
+            ApplyHistoryState(project);
+            ResetHistory(project);
             await StartPreview();
         }
         finally
@@ -377,6 +498,7 @@ internal sealed class EditorView : StackPanel, IDisposable
     public void StopPreview()
     {
         timer?.Stop();
+        historyTimer?.Stop();
         previewBox.Child = null;
         if (surface is null) return;
         surface.Dispose();
