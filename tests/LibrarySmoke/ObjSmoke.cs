@@ -245,14 +245,14 @@ internal static class ObjSmoke
             },
             meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4 } } } }
         });
-        using (ZipArchive archive = ZipFile.Open(gltfArchive, ZipArchiveMode.Create))
+        using (ZipArchive gltfZipArchive = ZipFile.Open(gltfArchive, ZipArchiveMode.Create))
         {
-            await using (Stream entry = archive.CreateEntry("triangle.gltf").Open())
+            await using (Stream entry = gltfZipArchive.CreateEntry("triangle.gltf").Open())
             {
                 byte[] json = Encoding.UTF8.GetBytes(externalGltf);
                 await entry.WriteAsync(json);
             }
-            await using (Stream entry = archive.CreateEntry("mesh.bin").Open())
+            await using (Stream entry = gltfZipArchive.CreateEntry("mesh.bin").Open())
                 await entry.WriteAsync(gltfBuffer);
         }
         Wallpaper archivedGltf = await importer.Import(gltfArchive);
