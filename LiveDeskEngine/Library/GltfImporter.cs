@@ -56,6 +56,11 @@ internal static class GltfImporter
         using JsonDocument document = JsonDocument.Parse(jsonBytes,
             new JsonDocumentOptions { MaxDepth = 64, CommentHandling = JsonCommentHandling.Skip });
         JsonElement root = document.RootElement;
+        if (GetString(Get(root, "asset"), "version") != "2.0")
+            throw new InvalidDataException("Поддерживается только glTF 2.0.");
+        JsonElement requiredExtensions = GetOptionalArray(root, "extensionsRequired");
+        if (requiredExtensions.GetArrayLength() > 0)
+            throw new InvalidDataException("GLTF содержит обязательные расширения, которые пока не поддерживаются.");
         string directory = Path.GetDirectoryName(Path.GetFullPath(input))!;
         byte[][] buffers = LoadBuffers(root, directory, binaryChunk);
         ImageData[] images = LoadImages(root, directory, buffers);
