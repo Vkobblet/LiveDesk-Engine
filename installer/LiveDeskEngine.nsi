@@ -132,7 +132,7 @@ Section "LiveDesk Engine"
   SetRegView 64
   SetOutPath "$INSTDIR\app"
   ClearErrors
-  File /r "${PUBLISH}/*"
+  File /r "${PUBLISH}\*"
   IfErrors file_error
 !ifdef ONLINE_PACKAGE
   ${If} $PortableMode == 1
