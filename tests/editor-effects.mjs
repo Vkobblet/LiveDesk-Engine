@@ -13,5 +13,5 @@ const extended = renderer.match(/const EXTENDED_EFFECTS = new Set\(\[(.*?)\]\);/
 assert.ok(extended, 'Extended effect renderer registry is missing');
 const rendered = [...extended[1].matchAll(/"([A-Za-z]+)"/g)].map(match => match[1]);
 for (const name of rendered) assert.ok(types.includes(name), `Renderer effect ${name} is not available in editor`);
-for (const name of types.slice(14, -1)) assert.ok(rendered.includes(name), `Editor effect ${name} has no renderer`);
+for (const name of types.slice(13, -1)) assert.ok(rendered.includes(name), `Editor effect ${name} has no renderer`);
 console.log(`PASS: ${types.length} editor types; ${rendered.length} additional animated effects are registered.`);
