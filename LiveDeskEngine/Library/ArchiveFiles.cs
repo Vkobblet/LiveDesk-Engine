@@ -10,7 +10,7 @@ internal static class ArchiveFiles
     {
         ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".html", ".htm",
         ".js", ".mjs", ".css", ".json", ".glsl", ".frag", ".vert", ".woff", ".woff2",
-        ".wav", ".mp3", ".ogg", ".webp", ".avif", ".svg", ".wasm", ".obj"
+        ".wav", ".mp3", ".ogg", ".webp", ".avif", ".svg", ".wasm", ".obj", ".mtl"
     };
 
     private static readonly HashSet<string> SceneAssets = new(StringComparer.OrdinalIgnoreCase)
