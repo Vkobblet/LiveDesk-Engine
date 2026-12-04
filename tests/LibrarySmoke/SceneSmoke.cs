@@ -133,7 +133,7 @@ internal static class SceneSmoke
         animatedFiles.Add(("particles/workshop/2478413376/Bird.json", Bytes("""{"material":"materials/workshop/2478413376/particle/halo_1.json","renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
         animatedFiles.Add(("materials/workshop/2478413376/particle/halo_1.json", Bytes("""{"passes":[{"textures":["workshop/2478413376/particle/bird sprite sheet"]}]}""")));
         animatedFiles.Add(("materials/workshop/2478413376/particle/bird sprite sheet.tex", MakeEmbeddedPngTexture()));
-        WritePackage(animatedPackage, animatedFiles.ToArray());
+        WritePackage(animatedPackage, animatedFiles.ToArray(), version: "PKGV0024");
         Wallpaper animated = await importer.Import(animatedPackage);
         string animatedHtml = File.ReadAllText(animated.File);
         Check(animated.CanApply && !animated.PartialScene, "Recognized workshop scene features are installable");
@@ -170,10 +170,10 @@ internal static class SceneSmoke
 
     private static byte[] Bytes(string value) => Encoding.UTF8.GetBytes(value);
 
-    private static void WritePackage(string output, (string Name, byte[] Data)[] entries, bool truncate = false)
+    private static void WritePackage(string output, (string Name, byte[] Data)[] entries, bool truncate = false, string version = "PKGV0001")
     {
         using var writer = new BinaryWriter(File.Create(output));
-        WriteField("PKGV0001");
+        WriteField(version);
         writer.Write(entries.Length);
         int offset = 0;
         foreach (var entry in entries)
