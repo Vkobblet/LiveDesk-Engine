@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Buffers.Binary;
 using System.Text.Json;
 using LiveDeskEngine.Library;
 using System.IO.Compression;
@@ -126,6 +127,38 @@ internal static class ObjSmoke
                 multiMaterialHtml.Contains("gl.drawArrays(gl.TRIANGLES,group.start,group.count)", StringComparison.Ordinal),
                 "OBJ renders separate material groups with independent MTL diffuse textures");
         }
+
+
+        byte[] gltfBuffer = new byte[42];
+        float[] gltfPositions = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+        for (int i = 0; i < gltfPositions.Length; i++)
+            BinaryPrimitives.WriteSingleLittleEndian(gltfBuffer.AsSpan(i * 4, 4), gltfPositions[i]);
+        BinaryPrimitives.WriteUInt16LittleEndian(gltfBuffer.AsSpan(36, 2), 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(gltfBuffer.AsSpan(38, 2), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(gltfBuffer.AsSpan(40, 2), 2);
+        string gltfPath = Path.Combine(directory, "triangle.gltf");
+        string gltfJson = JsonSerializer.Serialize(new
+        {
+            asset = new { version = "2.0" },
+            buffers = new[] { new { byteLength = 42, uri = "data:application/octet-stream;base64," + Convert.ToBase64String(gltfBuffer) } },
+            bufferViews = new[]
+            {
+                new { buffer = 0, byteOffset = 0, byteLength = 36 },
+                new { buffer = 0, byteOffset = 36, byteLength = 6 }
+            },
+            accessors = new[]
+            {
+                new { bufferView = 0, componentType = 5126, count = 3, type = "VEC3" },
+                new { bufferView = 1, componentType = 5123, count = 3, type = "SCALAR" }
+            },
+            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4 } } } }
+        });
+        await File.WriteAllTextAsync(gltfPath, gltfJson);
+        Wallpaper gltfWallpaper = await importer.Import(gltfPath);
+        string gltfHtml = await File.ReadAllTextAsync(gltfWallpaper.File);
+        Check(gltfHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
+            gltfHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal),
+            "glTF 2.0 static triangle imports into the existing WebGL 2 renderer");
 
         string unsafeMaterial = Path.Combine(directory, "unsafe-texture.mtl");
         string unsafeModel = Path.Combine(directory, "unsafe-texture.obj");
