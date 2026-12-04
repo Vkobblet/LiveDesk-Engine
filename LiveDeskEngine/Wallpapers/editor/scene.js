@@ -65,7 +65,7 @@ async function initShader(layer) {
 function create(config) {
   const node = document.createElement('div');
   node.className = 'layer';
-  const tag = {Image: 'img', Video: 'video', Text: 'div', Clock: 'div', Date: 'div', Calendar: 'div'}[config.kind] || 'canvas';
+  const tag = {Image: 'img', Video: 'video', Text: 'div', Clock: 'div', Date: 'div', Calendar: 'div', Countdown: 'div'}[config.kind] || 'canvas';
   const content = document.createElement(tag);
   node.append(content);
   scene.append(node);
@@ -80,7 +80,7 @@ function create(config) {
     content.addEventListener('error', () => error(node, 'Unsupported or damaged asset'));
     content.src = config.asset;
   }
-  if (tag === 'div') content.className = config.kind === 'Calendar' ? 'calendar-widget' : config.kind === 'Date' ? 'date-widget' : 'text';
+  if (tag === 'div') content.className = config.kind === 'Calendar' ? 'calendar-widget' : config.kind === 'Date' ? 'date-widget' : config.kind === 'Countdown' ? 'countdown-widget' : 'text';
   if (tag === 'canvas' && config.kind !== 'GLSL') layer.ctx = content.getContext('2d');
   if (config.kind === 'GLSL') initShader(layer).catch(reason => error(node, reason));
   return layer;
@@ -374,7 +374,7 @@ function frame(stamp) {
     layer.node.style.opacity = c.opacity;
     layer.node.style.filter = c.glow ? `drop-shadow(0 0 ${c.glow * 18}px ${c.color})` : '';
     layer.node.style.transform = `translate(${shiftX}px,${shiftY}px) scale(${scale})`;
-    if (c.kind === 'Text' || c.kind === 'Clock' || c.kind === 'Date' || c.kind === 'Calendar') {
+    if (c.kind === 'Text' || c.kind === 'Clock' || c.kind === 'Date' || c.kind === 'Calendar' || c.kind === 'Countdown') {
       const text = layer.content;
       text.style.color = c.color;
       text.style.transform = 'translate(-50%,-50%)';
@@ -384,6 +384,16 @@ function frame(stamp) {
         '\n' + date.toLocaleDateString(locale, {dateStyle:'medium'});
       else if (c.kind === 'Date') value = date.toLocaleDateString(locale, {weekday:'long', year:'numeric', month:'long', day:'numeric'});
       else if (c.kind === 'Calendar') value = calendarText(date);
+      else if (c.kind === 'Countdown') {
+        const target = new Date(c.targetDate + 'T00:00:00');
+        const remaining = Math.max(0, target.getTime() - date.getTime());
+        const days = Math.floor(remaining / 86400000);
+        const hours = Math.floor(remaining % 86400000 / 3600000);
+        const minutes = Math.floor(remaining % 3600000 / 60000);
+        const seconds = Math.floor(remaining % 60000 / 1000);
+        value = locale === 'ru' ? days + ' д  ' + hours + ' ч  ' + minutes + ' мин  ' + seconds + ' с'
+          : days + ' d  ' + hours + ' h  ' + minutes + ' m  ' + seconds + ' s';
+      }
       if (text.textContent !== value) text.textContent = value;
     } else if (layer.gl && layer.uniforms) {
       const [w, h] = sizeCanvas(layer.content, state.quality);
