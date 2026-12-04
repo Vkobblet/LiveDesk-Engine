@@ -182,6 +182,12 @@ try {
         if (message.type() === 'error' && !/audio|decode/i.test(message.text())) errors.push(message.text());
       });
       await page.addInitScript(() => {
+        window.__sceneFrameCount = 0;
+        const requestFrame = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = callback => requestFrame(timestamp => {
+          window.__sceneFrameCount++;
+          callback(timestamp);
+        });
         HTMLMediaElement.prototype.play = () => Promise.resolve();
       });
       await page.goto(pathToFileURL(file).href, { waitUntil: 'domcontentloaded' });
@@ -207,6 +213,10 @@ try {
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
         let alphaPixels = 0;
         for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) alphaPixels++;
+        const configScript = [...document.scripts].find(script => script.textContent.includes('const sceneConfig='));
+        const configMatch = configScript?.textContent.match(/const sceneConfig=(.*);/s);
+        let particleConfig = [];
+        try { particleConfig = configMatch ? JSON.parse(configMatch[1]).particles : []; } catch {}
         return {
           viewBox: svg.getAttribute('viewBox'),
           svgWidth: svg.getBoundingClientRect().width,
@@ -216,7 +226,9 @@ try {
           imageResults,
           canvasWidth: canvas.width,
           canvasHeight: canvas.height,
-          alphaPixels
+          alphaPixels,
+          particleConfig,
+          frameCount: window.__sceneFrameCount
         };
       });
       assert.ok(state.viewBox && state.svgWidth > 0 && state.svgHeight > 0, name + ' SVG scene has no visible viewport: ' + JSON.stringify(state));
@@ -224,6 +236,9 @@ try {
         name + ' scene textures did not decode: ' + JSON.stringify(state));
       assert.ok(state.canvasWidth > 0 && state.canvasHeight > 0, name + ' effect canvas has zero size');
       if (name === 'scene-workshop') {
+        if (viewport === viewports[0]) await save(page, 'scene-workshop-before-particle-assert-' + viewport.width + 'x' + viewport.height);
+        assert.ok(state.frameCount > 0, 'Workshop scene animation loop did not run: ' + JSON.stringify(state));
+        assert.ok(state.particleConfig.length > 0, 'Workshop scene particle configuration is empty: ' + JSON.stringify(state));
         assert.ok(state.alphaPixels > 0, 'Workshop particle runtime rendered no visible particles: ' + JSON.stringify(state));
         await page.waitForTimeout(10000);
         const afterSoak = await page.evaluate(() => {
