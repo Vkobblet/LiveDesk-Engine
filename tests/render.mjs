@@ -228,7 +228,8 @@ try {
           canvasHeight: canvas.height,
           alphaPixels,
           particleConfig,
-          frameCount: window.__sceneFrameCount
+          frameCount: window.__sceneFrameCount,
+          browserErrors: errors
         };
       });
       assert.ok(state.viewBox && state.svgWidth > 0 && state.svgHeight > 0, name + ' SVG scene has no visible viewport: ' + JSON.stringify(state));
