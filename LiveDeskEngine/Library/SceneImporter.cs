@@ -244,7 +244,11 @@ internal static class SceneImporter
         else html.Append("<style>#scene-clock{font-family:'Segoe UI',sans-serif}</style>");
         html.Append("</head><body>");
         if (unsupported.Count > 0)
-            html.Append("<aside>Частичная совместимость: некоторые оригинальные функции этой сцены ещё не реализованы.</aside>");
+        {
+            html.Append("<aside>Частичная совместимость — не реализовано: ");
+            html.Append(string.Join(" · ", unsupported.Select(System.Net.WebUtility.HtmlEncode)));
+            html.Append("</aside>");
+        }
         html.Append(CultureInfo.InvariantCulture,
             $"<svg id='scene-root' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {viewWidth} {viewHeight}' preserveAspectRatio='xMidYMid slice' style='background:rgb({Channel(color.X)},{Channel(color.Y)},{Channel(color.Z)})'>");
         foreach (var pair in layers.Where(pair => pair.Value.OpacityMask is not null))
