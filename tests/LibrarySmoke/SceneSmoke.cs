@@ -10,7 +10,7 @@ internal static class SceneSmoke
     {
         string package = Path.Combine(directory, "scene.pkg");
         byte[] baseTexture = MakeTexture([16, 96, 224, 255, 40, 0, 0, 255], format: 0, width: 2, height: 1);
-        byte[] bc1 = MakeTexture([0, 248, 0, 0, 0, 0, 0, 0], format: 7, width: 4, height: 4, compress: true);
+        byte[] bc1 = MakeTextureV4([0, 248, 0, 0, 0, 0, 0, 0], format: 7, width: 4, height: 4);
         (string Name, byte[] Data)[] files =
         [
             ("scene.json", Bytes("""
@@ -129,6 +129,34 @@ internal static class SceneSmoke
             writer.Write(field.Length);
             writer.Write(field);
         }
+    }
+
+    private static byte[] MakeTextureV4(byte[] data, int format, int width, int height)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Bytes("TEXV0005\\0TEXI0001\\0"));
+        writer.Write(format);
+        writer.Write(0);
+        writer.Write(width);
+        writer.Write(height);
+        writer.Write(width);
+        writer.Write(height);
+        writer.Write(0);
+        writer.Write(Bytes("TEXB0004\\0"));
+        writer.Write(1);
+        writer.Write(-1);
+        writer.Write(0);
+        writer.Write(1);
+        writer.Write(width);
+        writer.Write(height);
+        writer.Write(1);
+        writer.Write(data.Length);
+        var packed = new byte[LZ4Codec.MaximumOutputSize(data.Length)];
+        int encodedLength = LZ4Codec.Encode(data.AsSpan(), packed.AsSpan());
+        writer.Write(encodedLength);
+        writer.Write(packed.AsSpan(0, encodedLength));
+        return stream.ToArray();
     }
 
     private static byte[] MakeTexture(byte[] data, int format, int width, int height, bool compress = false)
