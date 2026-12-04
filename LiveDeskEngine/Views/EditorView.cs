@@ -40,7 +40,7 @@ public sealed class SceneProject
 internal sealed class EditorView : StackPanel, IDisposable
 {
     private const long AssetLimit = 512L * 1024 * 1024;
-    private static readonly string[] Types = ["Text", "Clock", "Image", "Video", "Particles", "Snow", "Rain", "Fog", "Water", "GLSL"];
+    private static readonly string[] Types = ["Text", "Clock", "Image", "Video", "Particles", "Snow", "Rain", "Fog", "Water", "Aurora", "Stars", "Fireflies", "Galaxy", "Bubbles", "Embers", "Smoke", "Clouds", "Lightning", "Comets", "MeteorShower", "Plasma", "Lava", "Matrix", "DigitalRain", "Circuit", "HexGrid", "Waveform", "Equalizer", "Rings", "Ripples", "Vortex", "Tunnel", "Fractal", "Mandala", "NeonGrid", "CityLights", "Ocean", "Underwater", "Leaves", "Petals", "Sakura", "Dandelions", "Dust", "Confetti", "Bokeh", "Geometric", "Orbs", "Energy", "Spectrum", "GLSL"];
     private readonly MainWindow owner;
     private readonly Importer importer;
     private readonly WallpaperEngine engine;
@@ -92,6 +92,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         commands.Children.Add(owner.AsyncButton(T("Добавить слой", "Add layer"), () => Add(Types[kind.SelectedIndex])));
         commands.Children.Add(owner.Button("↑", () => Move(-1)));
         commands.Children.Add(owner.Button("↓", () => Move(1)));
+        commands.Children.Add(owner.Button(T("Дублировать слой", "Duplicate layer"), Duplicate));
         commands.Children.Add(owner.Button(T("Удалить слой", "Remove layer"), () =>
         {
             if (layers?.SelectedIndex is >= 0 and int index)
@@ -122,7 +123,46 @@ internal sealed class EditorView : StackPanel, IDisposable
         "Image" => T("Изображение", "Image"), "Video" => T("Видео", "Video"),
         "Particles" => T("Частицы", "Particles"), "Snow" => T("Снег", "Snow"),
         "Rain" => T("Дождь", "Rain"), "Fog" => T("Туман", "Fog"),
-        "Water" => T("Вода", "Water"), _ => "GLSL"
+        "Water" => T("Вода", "Water"), "Aurora" => T("Северное сияние", "Aurora"),
+        "Stars" => T("Звёздное небо", "Starfield"), "Fireflies" => T("Светлячки", "Fireflies"),
+        "Galaxy" => T("Галактика", "Galaxy"),
+        "Bubbles" => T("Пузыри", "Bubbles"),
+        "Embers" => T("Искры", "Embers"),
+        "Smoke" => T("Дым", "Smoke"),
+        "Clouds" => T("Облака", "Clouds"),
+        "Lightning" => T("Молнии", "Lightning"),
+        "Comets" => T("Кометы", "Comets"),
+        "MeteorShower" => T("Метеорный поток", "Meteor shower"),
+        "Plasma" => T("Плазма", "Plasma"),
+        "Lava" => T("Лава", "Lava"),
+        "Matrix" => T("Матрица", "Matrix rain"),
+        "DigitalRain" => T("Цифровой дождь", "Digital rain"),
+        "Circuit" => T("Электросхема", "Circuit board"),
+        "HexGrid" => T("Шестиугольная сетка", "Hex grid"),
+        "Waveform" => T("Звуковая волна", "Waveform"),
+        "Equalizer" => T("Эквалайзер", "Equalizer"),
+        "Rings" => T("Кольца", "Rings"),
+        "Ripples" => T("Круги на воде", "Ripples"),
+        "Vortex" => T("Вихрь", "Vortex"),
+        "Tunnel" => T("Тоннель", "Tunnel"),
+        "Fractal" => T("Фрактал", "Fractal"),
+        "Mandala" => T("Мандала", "Mandala"),
+        "NeonGrid" => T("Неоновая сетка", "Neon grid"),
+        "CityLights" => T("Огни города", "City lights"),
+        "Ocean" => T("Океан", "Ocean"),
+        "Underwater" => T("Подводный мир", "Underwater"),
+        "Leaves" => T("Листья", "Leaves"),
+        "Petals" => T("Лепестки", "Petals"),
+        "Sakura" => T("Сакура", "Sakura"),
+        "Dandelions" => T("Одуванчики", "Dandelions"),
+        "Dust" => T("Пыль", "Dust"),
+        "Confetti" => T("Конфетти", "Confetti"),
+        "Bokeh" => T("Боке", "Bokeh"),
+        "Geometric" => T("Геометрия", "Geometry"),
+        "Orbs" => T("Светящиеся сферы", "Glowing orbs"),
+        "Energy" => T("Энергия", "Energy"),
+        "Spectrum" => T("Спектр", "Spectrum"),
+        _ => "GLSL"
     };
 
     private string NewFolder()
@@ -173,6 +213,33 @@ internal sealed class EditorView : StackPanel, IDisposable
         if (from < 0 || to < 0 || to >= model.Count) return;
         model.Move(from, to);
         layers.SelectedIndex = to;
+        modified = true;
+    }
+
+    private void Duplicate()
+    {
+        int index = layers.SelectedIndex;
+        if (index < 0 || index >= model.Count || model.Count >= 40) return;
+
+        var source = model[index];
+        var copy = new SceneLayer
+        {
+            Kind = source.Kind,
+            Text = source.Text,
+            Asset = source.Asset,
+            Color = source.Color,
+            X = source.X,
+            Y = source.Y,
+            Scale = source.Scale,
+            Opacity = source.Opacity,
+            Motion = source.Motion,
+            Parallax = source.Parallax,
+            Audio = source.Audio,
+            Glow = source.Glow
+        };
+
+        model.Insert(index + 1, copy);
+        layers.SelectedIndex = index + 1;
         modified = true;
     }
 

@@ -18,5 +18,6 @@ On Windows 10 version 2004 or later or Windows 11 x64, extract the release ZIP a
 | PNG, JPEG, GIF | Image playback |
 | HTML/CSS/JavaScript | Isolated local web wallpaper |
 | ZIP/RAR/7Z, project.json, scene.pkg, scene.json | Import and inspection. Original scene playback is experimental and incomplete |
+| Built-in scene editor | 50 selectable layer types, including 45 animated visual effects; image/video/text/clock/GLSL layers, adjustable motion, parallax, audio response, glow and layer duplication |
 
 Build with .NET 10 SDK and NSIS 3 on Windows using `./build.ps1 -GoogleDrivePackage`. Source is GPL-3.0-only. See [Third-party notices](THIRD_PARTY_NOTICES.md).
