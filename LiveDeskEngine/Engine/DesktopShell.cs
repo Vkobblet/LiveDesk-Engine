@@ -62,10 +62,14 @@ internal static class DesktopShell
         bool nestedBehindIcons = nested != 0 && icons != 0 && Above(icons, nested) && Usable(nested);
         if (icons != 0 && raised && BelongsToExplorer(icons))
         {
+            // Do not mark the Progman-hosted surface as WS_EX_LAYERED. Explorer's raised
+            // Progman desktop layer rejects SetLayeredWindowAttributes (ERROR_INVALID_PARAMETER)
+            // on this path. The WebView2 surface paints an opaque desktop frame and does not
+            // require per-window alpha; normal WorkerW hosts also use non-layered windows.
             hosts.Add(new("Raised Progman / SetParent", progman, progman, progman, icons,
-                nestedBehindIcons ? nested : 0, true, true));
+                nestedBehindIcons ? nested : 0, false, true));
             hosts.Add(new("Raised Progman / child at creation", progman, progman, progman, icons,
-                nestedBehindIcons ? nested : 0, true, false));
+                nestedBehindIcons ? nested : 0, false, false));
         }
         if (nestedBehindIcons && BelongsToExplorer(nested) && BelongsToExplorer(icons))
             hosts.Add(new("Nested WorkerW", progman, nested, progman, icons, nested, false, false));
