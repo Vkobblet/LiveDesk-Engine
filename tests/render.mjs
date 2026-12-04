@@ -195,17 +195,24 @@ try {
         const canvas = document.querySelector('#view');
         const gl = canvas.getContext('webgl2');
         if (!gl) return { webgl: false, count: 0, error: 'WebGL 2 unavailable' };
+        const rendererErrors = [];
+        let pending;
+        while ((pending = gl.getError()) !== gl.NO_ERROR && rendererErrors.length < 16) rendererErrors.push(pending);
         const data = new Uint8Array(canvas.width * canvas.height * 4);
         gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        const readError = gl.getError();
         let count = 0;
         for (let i = 0; i < data.length; i += 4) {
           if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) count++;
         }
-        return { webgl: true, count, width: canvas.width, height: canvas.height, error: gl.getError() };
+        return { webgl: true, count, width: canvas.width, height: canvas.height, rendererErrors, readError,
+          hint: document.querySelector('#hint')?.textContent || '' };
       });
       assert.equal(pixels.webgl, true, name + ' failed to create WebGL 2');
       assert.ok(pixels.count > 20, name + ' rendered no visible geometry: ' + JSON.stringify(pixels));
-      assert.equal(pixels.error, 0, name + ' WebGL error');
+      assert.deepEqual(pixels.rendererErrors, [], name + ' renderer WebGL errors: ' + JSON.stringify(pixels));
+      assert.equal(pixels.readError, 0, name + ' readPixels WebGL error');
+      assert.ok(!pixels.hint.includes('Не удалось декодировать'), name + ' texture decode failed');
       assert.equal(await page.locator('#error').count(), 0, name + ' displayed a renderer error');
       await page.waitForTimeout(900);
       if (viewport === viewports[0]) {
