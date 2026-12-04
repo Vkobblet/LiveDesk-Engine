@@ -139,7 +139,7 @@ internal static class SceneSmoke
             animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
             animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
             animatedHtml.Contains("\"kind\":\"shafts\"") && animatedHtml.Contains("\"kind\":\"splash\"") &&
-            animatedHtml.Contains("\"birdTexture\":\"layer-1.png\""),
+            animatedHtml.Contains("\"birdTexture\":\"scene-birds.png\""),
             "Rain, fog, leaves, lightning, birds, light shafts and splashes are rendered by the particle runtime");
         Check(animatedHtml.Contains("id='scene-clock'") && animatedHtml.Contains("data-format24='false'") &&
             animatedHtml.Contains("data-seconds='true'"), "Scene clock preserves its format and seconds settings");
