@@ -40,6 +40,20 @@ async function captureFrame(page) {
   if (data) return Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
   return page.screenshot({ type: 'png', timeout: 30000, animations: 'disabled' });
 }
+async function captureRenderedPixels(page) {
+  const pixels = await page.evaluate(() => {
+    const canvas = [...document.querySelectorAll('canvas')].find(item => item.width > 0 && item.height > 0);
+    if (!canvas) return null;
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl') ||
+      canvas.getContext('experimental-webgl');
+    if (!gl) return null;
+    gl.finish();
+    const data = new Uint8Array(canvas.width * canvas.height * 4);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    return Array.from(data);
+  });
+  return pixels ? Buffer.from(pixels) : captureFrame(page);
+}
 async function save(page, name) {
   await writeFile(path.join(output, name + '.png'), await captureFrame(page));
 }
@@ -97,14 +111,14 @@ try {
       const capture = viewport === viewports[0];
       let before = null;
       if (capture) {
-        before = await captureFrame(page);
+        before = await captureRenderedPixels(page);
         assert.ok(before.length > 1500, name + ' rendered a blank or tiny frame');
       }
       if (name !== 'editor') {
         await page.evaluate(() => Object.assign(window.liveDesk, { x: .92, y: .15, audio: .8, speed: 1.75 }));
         await page.waitForTimeout(650);
         if (capture) {
-          const after = await captureFrame(page);
+          const after = await captureRenderedPixels(page);
           assert.ok(!before.equals(after), name + ' did not produce changing frames');
         }
       }
