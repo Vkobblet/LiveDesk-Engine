@@ -71,8 +71,12 @@ internal static class SceneImporter
                         {
                             try
                             {
-                                string sprite = FindTexture(package, "workshop/2478413376/particle/bird sprite sheet");
-                                birdTexture = ExportBirdTexture(package, sprite, destination, ref remaining);
+                                string? particleTexture = GetParticleTexture(package, particleName);
+                                if (particleTexture is not null)
+                                {
+                                    string sprite = FindTexture(package, particleTexture);
+                                    birdTexture = ExportBirdTexture(package, sprite, destination, ref remaining);
+                                }
                             }
                             catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException) { }
                         }
@@ -292,6 +296,19 @@ internal static class SceneImporter
         })();
         </script>
         """;
+
+    private static string? GetParticleTexture(ISceneResources package, string path)
+    {
+        using var definition = package.ReadJson(path);
+        string? materialName = GetString(definition.RootElement, "material");
+        if (materialName is null) return null;
+        using var material = package.ReadJson(materialName);
+        JsonElement passes = Get(material.RootElement, "passes");
+        if (passes.ValueKind != JsonValueKind.Array || passes.GetArrayLength() == 0) return null;
+        JsonElement textures = Get(passes[0], "textures");
+        return textures.ValueKind == JsonValueKind.Array && textures.GetArrayLength() > 0
+            ? StringValue(textures[0]) : null;
+    }
 
     private static bool TryReadParticle(ISceneResources package, string path, JsonElement item, out ParticleLayer particle)
     {
