@@ -19,7 +19,7 @@ if (-not $Version) {
     [xml]$projectMetadata = Get-Content -LiteralPath (Join-Path $root 'LiveDeskEngine/LiveDeskEngine.csproj')
     $Version = [string]$projectMetadata.Project.PropertyGroup.Version
 }
-if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?
+if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?\z') {
 $setup = Join-Path $dist "LiveDeskEngine_${Version}_Setup.exe"
 $archive = Join-Path $dist "LiveDeskEngine_v${Version}.zip"
 if ($GoogleDrivePackage) {
