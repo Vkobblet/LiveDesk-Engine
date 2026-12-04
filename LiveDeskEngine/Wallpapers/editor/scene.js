@@ -126,6 +126,8 @@ function sizeCanvas(canvas, quality) {
   return [w, h];
 }
 
+const EXTENDED_EFFECTS = new Set(["Bubbles","Embers","Smoke","Clouds","Lightning","Comets","MeteorShower","Plasma","Lava","Matrix","DigitalRain","Circuit","HexGrid","Waveform","Equalizer","Rings","Ripples","Vortex","Tunnel","Fractal","Mandala","NeonGrid","CityLights","Ocean","Underwater","Leaves","Petals","Sakura","Dandelions","Dust","Confetti","Bokeh","Geometric","Orbs","Energy","Spectrum"]);
+
 function drawEffects(layer, w, h, t, state) {
   const {ctx, config: c} = layer;
   ctx.clearRect(0, 0, w, h);
@@ -206,8 +208,7 @@ function drawEffects(layer, w, h, t, state) {
     return;
   }
   const kind = c.kind;
-  const extended = ["Bubbles","Embers","Smoke","Clouds","Lightning","Comets","MeteorShower","Plasma","Lava","Matrix","DigitalRain","Circuit","HexGrid","Waveform","Equalizer","Rings","Ripples","Vortex","Tunnel","Fractal","Mandala","NeonGrid","CityLights","Ocean","Underwater","Leaves","Petals","Sakura","Dandelions","Dust","Confetti","Bokeh","Geometric","Orbs","Energy","Spectrum"];
-  if (extended.includes(kind)) {
+  if (EXTENDED_EFFECTS.has(kind)) {
     const n = Math.floor((kind === "Matrix" || kind === "DigitalRain" ? 42 : 72) * state.quality);
     const pulse = .5 + .5 * Math.sin(t * 1.8);
     const glow = (color, blur = 12) => { ctx.shadowColor = color; ctx.shadowBlur = blur; };
