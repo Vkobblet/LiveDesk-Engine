@@ -40,7 +40,7 @@ public sealed class SceneProject
 internal sealed class EditorView : StackPanel, IDisposable
 {
     private const long AssetLimit = 512L * 1024 * 1024;
-    private static readonly string[] Types = ["Text", "Clock", "Image", "Video", "Particles", "Snow", "Rain", "Fog", "Water", "GLSL"];
+    private static readonly string[] Types = ["Text", "Clock", "Image", "Video", "Particles", "Snow", "Rain", "Fog", "Water", "Aurora", "Stars", "Fireflies", "Galaxy", "GLSL"];
     private readonly MainWindow owner;
     private readonly Importer importer;
     private readonly WallpaperEngine engine;
@@ -123,7 +123,9 @@ internal sealed class EditorView : StackPanel, IDisposable
         "Image" => T("Изображение", "Image"), "Video" => T("Видео", "Video"),
         "Particles" => T("Частицы", "Particles"), "Snow" => T("Снег", "Snow"),
         "Rain" => T("Дождь", "Rain"), "Fog" => T("Туман", "Fog"),
-        "Water" => T("Вода", "Water"), _ => "GLSL"
+        "Water" => T("Вода", "Water"), "Aurora" => T("Северное сияние", "Aurora"),
+        "Stars" => T("Звёздное небо", "Starfield"), "Fireflies" => T("Светлячки", "Fireflies"),
+        "Galaxy" => T("Галактика", "Galaxy"), _ => "GLSL"
     };
 
     private string NewFolder()
