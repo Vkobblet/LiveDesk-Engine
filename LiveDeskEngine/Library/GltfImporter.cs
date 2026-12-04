@@ -54,8 +54,8 @@ internal static class GltfImporter
         string directory = Path.GetDirectoryName(Path.GetFullPath(input))!;
         byte[][] buffers = LoadBuffers(root, directory, binaryChunk);
         ImageData[] images = LoadImages(root, directory, buffers);
-        JsonElement materials = GetArray(root, "materials");
-        JsonElement textures = GetArray(root, "textures");
+        JsonElement materials = GetOptionalArray(root, "materials");
+        JsonElement textures = GetOptionalArray(root, "textures");
         JsonElement meshes = GetArray(root, "meshes");
         if (meshes.GetArrayLength() is < 1 or > 10_000)
             throw new InvalidDataException("GLTF должен содержать от 1 до 10 000 meshes.");
@@ -177,7 +177,7 @@ internal static class GltfImporter
 
     private static ImageData[] LoadImages(JsonElement root, string directory, byte[][] buffers)
     {
-        JsonElement list = GetArray(root, "images");
+        JsonElement list = GetOptionalArray(root, "images");
         var result = new ImageData[list.GetArrayLength()];
         for (int i = 0; i < result.Length; i++)
         {
@@ -354,6 +354,19 @@ internal static class GltfImporter
         JsonElement value = Get(element, key);
         if (value.ValueKind != JsonValueKind.Array) throw new InvalidDataException("GLTF: " + key + " должен быть массивом.");
         return value;
+    }
+
+
+    private static JsonElement GetOptionalArray(JsonElement element, string key)
+    {
+        if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty(key, out JsonElement value))
+        {
+            if (value.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("GLTF: " + key + " должен быть массивом.");
+            return value;
+        }
+        using JsonDocument empty = JsonDocument.Parse("[]");
+        return empty.RootElement.Clone();
     }
 
     private static int GetInt(JsonElement element, string key, int fallback) =>
