@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO.Compression;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -229,6 +230,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         {
             Kind = source.Kind,
             Text = source.Text,
+            TargetDate = source.TargetDate,
             Asset = source.Asset,
             Color = source.Color,
             X = source.X,
