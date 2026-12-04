@@ -309,7 +309,7 @@ internal sealed class Surface : IDisposable
 
     private async Task ConfirmDocument(string kind)
     {
-        long end = Environment.TickCount64 + 6000;
+        long end = Environment.TickCount64 + (kind == "HTML" ? 15000 : 6000);
         string script = kind switch
         {
             "Video" => "(() => {const e=document.querySelector('video');return e?.readyState >= 2 && e.videoWidth > 0;})()",
