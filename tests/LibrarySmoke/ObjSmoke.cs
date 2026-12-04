@@ -152,7 +152,10 @@ internal static class ObjSmoke
                 new { bufferView = 0, componentType = 5126, count = 3, type = "VEC3" },
                 new { bufferView = 1, componentType = 5123, count = 3, type = "SCALAR" }
             },
-            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4 } } } }
+            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4 } } } },
+            nodes = new[] { new { mesh = 0, scale = new[] { 2, 1, 1 } } },
+            scenes = new[] { new { nodes = new[] { 0 } } },
+            scene = 0
         });
         await File.WriteAllTextAsync(gltfPath, gltfJson);
         Wallpaper gltfWallpaper = await importer.Import(gltfPath);
