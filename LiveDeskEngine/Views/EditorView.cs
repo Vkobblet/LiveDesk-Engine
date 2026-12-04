@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO.Compression;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -19,6 +20,7 @@ public sealed class SceneLayer
     public string Text { get; set; } = "";
     public string Asset { get; set; } = "";
     public string Color { get; set; } = "#ab8cff";
+    public string TargetDate { get; set; } = DateTime.Today.AddDays(7).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public double X { get; set; } = 0.5;
     public double Y { get; set; } = 0.5;
     public double Scale { get; set; } = 1;
@@ -40,7 +42,7 @@ public sealed class SceneProject
 internal sealed class EditorView : StackPanel, IDisposable
 {
     private const long AssetLimit = 512L * 1024 * 1024;
-    private static readonly string[] Types = ["Text", "Clock", "Image", "Video", "Particles", "Snow", "Rain", "Fog", "Water", "Aurora", "Stars", "Fireflies", "Galaxy", "Bubbles", "Embers", "Smoke", "Clouds", "Lightning", "Comets", "MeteorShower", "Plasma", "Lava", "Matrix", "DigitalRain", "Circuit", "HexGrid", "Waveform", "Equalizer", "Rings", "Ripples", "Vortex", "Tunnel", "Fractal", "Mandala", "NeonGrid", "CityLights", "Ocean", "Underwater", "Leaves", "Petals", "Sakura", "Dandelions", "Dust", "Confetti", "Bokeh", "Geometric", "Orbs", "Energy", "Spectrum", "GLSL"];
+    private static readonly string[] Types = ["Text", "Clock", "Date", "Calendar", "Countdown", "Image", "Video", "Particles", "Snow", "Rain", "Fog", "Water", "Aurora", "Stars", "Fireflies", "Galaxy", "Bubbles", "Embers", "Smoke", "Clouds", "Lightning", "Comets", "MeteorShower", "Plasma", "Lava", "Matrix", "DigitalRain", "Circuit", "HexGrid", "Waveform", "Equalizer", "Rings", "Ripples", "Vortex", "Tunnel", "Fractal", "Mandala", "NeonGrid", "CityLights", "Ocean", "Underwater", "Leaves", "Petals", "Sakura", "Dandelions", "Dust", "Confetti", "Bokeh", "Geometric", "Orbs", "Energy", "Spectrum", "GLSL"];
     private readonly MainWindow owner;
     private readonly Importer importer;
     private readonly WallpaperEngine engine;
@@ -120,6 +122,8 @@ internal sealed class EditorView : StackPanel, IDisposable
     private string TypeLabel(string type) => type switch
     {
         "Text" => T("Текст", "Text"), "Clock" => T("Часы и дата", "Clock and date"),
+        "Date" => T("Дата", "Date"), "Calendar" => T("Календарь", "Calendar"),
+        "Countdown" => T("Обратный отсчёт", "Countdown"),
         "Image" => T("Изображение", "Image"), "Video" => T("Видео", "Video"),
         "Particles" => T("Частицы", "Particles"), "Snow" => T("Снег", "Snow"),
         "Rain" => T("Дождь", "Rain"), "Fog" => T("Туман", "Fog"),
@@ -226,6 +230,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         {
             Kind = source.Kind,
             Text = source.Text,
+            TargetDate = source.TargetDate,
             Asset = source.Asset,
             Color = source.Color,
             X = source.X,
@@ -254,6 +259,22 @@ internal sealed class EditorView : StackPanel, IDisposable
             var text = new TextBox { Text = layer.Text, MinWidth = 240, MaxLength = 250 };
             text.TextChanged += (_, _) => { layer.Text = text.Text; modified = true; };
             fields.Children.Add(Field(T("Текст", "Text"), text));
+        }
+        if (layer.Kind == "Countdown")
+        {
+            DateTime selectedDate = DateTime.TryParseExact(layer.TargetDate, "yyyy-MM-dd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime savedDate)
+                ? savedDate : DateTime.Today.AddDays(7);
+            var targetDate = new DatePicker { SelectedDate = selectedDate, Width = 150 };
+            targetDate.SelectedDateChanged += (_, _) =>
+            {
+                if (targetDate.SelectedDate is { } value)
+                {
+                    layer.TargetDate = value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    modified = true;
+                }
+            };
+            fields.Children.Add(Field(T("Дата события", "Target date"), targetDate));
         }
         var color = new TextBox { Text = layer.Color, Width = 90, MaxLength = 7 };
         color.TextChanged += (_, _) =>
@@ -426,7 +447,7 @@ internal sealed class EditorView : StackPanel, IDisposable
 
     private static bool ValidLayer(SceneLayer? layer, string folder)
     {
-        if (layer is null || !Types.Contains(layer.Kind) || layer.Text is null || layer.Text.Length > 250 ||
+        if (layer is null || !Types.Contains(layer.Kind) || layer.Text is null || layer.Text.Length > 250 || layer.TargetDate is null || layer.TargetDate.Length > 10 ||
             layer.Asset is null || !ValidColor(layer.Color)) return false;
         if (layer.Kind is "Image" or "Video" or "GLSL")
         {
@@ -435,6 +456,7 @@ internal sealed class EditorView : StackPanel, IDisposable
                 return false;
         }
         else if (layer.Asset.Length > 0) return false;
+        if (layer.Kind == "Countdown" && !DateTime.TryParseExact(layer.TargetDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return false;
         return layer.X is >= 0 and <= 1 && layer.Y is >= 0 and <= 1 &&
             layer.Scale is >= .1 and <= 3 && layer.Opacity is >= 0 and <= 1 &&
             layer.Motion is >= 0 and <= 2 && layer.Parallax is >= 0 and <= 2 &&
