@@ -150,11 +150,10 @@ internal sealed class EditorView : StackPanel, IDisposable
             int from = model.IndexOf(source);
             if (from < 0) return;
             var target = ItemsControl.ContainerFromElement(layers, e.OriginalSource as DependencyObject) as ListBoxItem;
-            int to = target?.DataContext is SceneLayer targetLayer ? model.IndexOf(targetLayer) : model.Count;
-            if (to < 0) return;
-            if (target is not null && e.GetPosition(target).Y >= target.ActualHeight / 2) to++;
-            if (to > from) to--;
-            to = Math.Clamp(to, 0, model.Count - 1);
+            int targetIndex = target?.DataContext is SceneLayer targetLayer ? model.IndexOf(targetLayer) : -1;
+            if (targetIndex < -1) return;
+            bool afterTarget = target is not null && e.GetPosition(target).Y >= target.ActualHeight / 2;
+            int to = SceneLayerOrder.DestinationIndex(from, targetIndex, afterTarget, model.Count);
             if (from == to) return;
             model.Move(from, to);
             layers.SelectedItem = source;
