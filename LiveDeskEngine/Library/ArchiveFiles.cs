@@ -10,7 +10,7 @@ internal static class ArchiveFiles
     {
         ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".html", ".htm",
         ".js", ".mjs", ".css", ".json", ".glsl", ".frag", ".vert", ".woff", ".woff2",
-        ".wav", ".mp3", ".ogg", ".webp", ".avif", ".svg", ".wasm" , ".obj"
+        ".wav", ".mp3", ".ogg", ".webp", ".avif", ".svg", ".wasm", ".obj", ".gltf", ".glb"
     };
 
     private static readonly HashSet<string> SceneAssets = new(StringComparer.OrdinalIgnoreCase)
@@ -50,7 +50,7 @@ internal static class ArchiveFiles
         bool packaged = allowWallpaperProjects && names.Contains("scene.pkg", StringComparer.OrdinalIgnoreCase);
         bool hasProject = allowWallpaperProjects &&
             (packaged || names.Contains("scene.json", StringComparer.OrdinalIgnoreCase) || names.Contains("project.json", StringComparer.OrdinalIgnoreCase));
-        bool hasModel = names.Any(name => Path.GetExtension(name).Equals(".obj", StringComparison.OrdinalIgnoreCase));
+        bool has3DModel = names.Any(name => new[] { ".obj", ".gltf", ".glb" }.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase));
         foreach (var entry in entries)
         {
             token.ThrowIfCancellationRequested();
@@ -69,7 +69,8 @@ internal static class ArchiveFiles
             bool isPackage = file.Equals("scene.pkg", StringComparison.OrdinalIgnoreCase);
             bool ignorable = hasProject && SceneAssets.Contains(kind) && !kind.Equals(".tex", StringComparison.OrdinalIgnoreCase);
             if (!ignorable && !Media.Contains(kind) && !(hasProject && (isPackage || SceneAssets.Contains(kind))) &&
-                !(hasModel && kind.Equals(".mtl", StringComparison.OrdinalIgnoreCase)))
+                !(has3DModel && kind.Equals(".bin", StringComparison.OrdinalIgnoreCase)) &&
+                !(has3DModel && kind.Equals(".mtl", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException($"Файл в архиве не поддерживается: {file}");
             if (ignorable || packaged && !isPackage && !file.Equals("project.json", StringComparison.OrdinalIgnoreCase) &&
                 !IsPreview(kind))

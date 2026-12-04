@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Buffers.Binary;
+using System.Text;
 using System.Text.Json;
 using LiveDeskEngine.Library;
 using System.IO.Compression;
@@ -126,6 +128,138 @@ internal static class ObjSmoke
                 multiMaterialHtml.Contains("gl.drawArrays(gl.TRIANGLES,group.start,group.count)", StringComparison.Ordinal),
                 "OBJ renders separate material groups with independent MTL diffuse textures");
         }
+
+
+        byte[] gltfBuffer = new byte[42];
+        float[] gltfPositions = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+        for (int i = 0; i < gltfPositions.Length; i++)
+            BinaryPrimitives.WriteSingleLittleEndian(gltfBuffer.AsSpan(i * 4, 4), gltfPositions[i]);
+        BinaryPrimitives.WriteUInt16LittleEndian(gltfBuffer.AsSpan(36, 2), 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(gltfBuffer.AsSpan(38, 2), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(gltfBuffer.AsSpan(40, 2), 2);
+        string gltfPath = Path.Combine(directory, "triangle.gltf");
+        string gltfJson = JsonSerializer.Serialize(new
+        {
+            asset = new { version = "2.0" },
+            buffers = new[] { new { byteLength = 42, uri = "data:application/octet-stream;base64," + Convert.ToBase64String(gltfBuffer) } },
+            bufferViews = new[]
+            {
+                new { buffer = 0, byteOffset = 0, byteLength = 36 },
+                new { buffer = 0, byteOffset = 36, byteLength = 6 }
+            },
+            accessors = new[]
+            {
+                new { bufferView = 0, componentType = 5126, count = 3, type = "VEC3" },
+                new { bufferView = 1, componentType = 5123, count = 3, type = "SCALAR" }
+            },
+            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4, material = 0 } } } },
+            images = new[] { new { uri = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(Path.Combine(directory, "first.png"))) } },
+            textures = new[] { new { source = 0 } },
+            materials = new[] { new { pbrMetallicRoughness = new { baseColorFactor = new[] { 0.5f, 0.75f, 1f, 1f }, baseColorTexture = new { index = 0 } } } },
+            nodes = new[] { new { mesh = 0, scale = new[] { 2, 1, 1 } } },
+            scenes = new[] { new { nodes = new[] { 0 } } },
+            scene = 0
+        });
+        await File.WriteAllTextAsync(gltfPath, gltfJson);
+        Wallpaper gltfWallpaper = await importer.Import(gltfPath);
+        string gltfHtml = await File.ReadAllTextAsync(gltfWallpaper.File);
+        int gltfMeshStart = gltfHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
+        int gltfMeshEnd = gltfHtml.IndexOf(",groups=", gltfMeshStart, StringComparison.Ordinal);
+        using JsonDocument gltfMeshJson = JsonDocument.Parse(gltfHtml[gltfMeshStart..gltfMeshEnd]);
+        float[] gltfMeshValues = gltfMeshJson.RootElement.EnumerateArray().Select(value => value.GetSingle()).ToArray();
+        bool gltfNodeScaleApplied = gltfMeshValues.Length >= 33 &&
+            Math.Abs(gltfMeshValues[0] + 1) < 0.001f &&
+            Math.Abs(gltfMeshValues[11] - 1) < 0.001f &&
+            Math.Abs(gltfMeshValues[1] + 0.5f) < 0.001f;
+        Check(gltfHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
+            gltfHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) &&
+            gltfHtml.Contains("data:image/png;base64,", StringComparison.Ordinal) && gltfNodeScaleApplied,
+            "glTF 2.0 static triangle imports with its node scale applied in the WebGL 2 renderer");
+
+
+        string glbJson = JsonSerializer.Serialize(new
+        {
+            asset = new { version = "2.0" },
+            buffers = new[] { new { byteLength = 42 } },
+            bufferViews = new[]
+            {
+                new { buffer = 0, byteOffset = 0, byteLength = 36 },
+                new { buffer = 0, byteOffset = 36, byteLength = 6 }
+            },
+            accessors = new[]
+            {
+                new { bufferView = 0, componentType = 5126, count = 3, type = "VEC3" },
+                new { bufferView = 1, componentType = 5123, count = 3, type = "SCALAR" }
+            },
+            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4 } } } },
+            nodes = new[] { new { mesh = 0, scale = new[] { 2, 1, 1 } } },
+            scenes = new[] { new { nodes = new[] { 0 } } },
+            scene = 0
+        });
+        byte[] glbJsonBytes = Encoding.UTF8.GetBytes(glbJson);
+        int jsonChunkLength = (glbJsonBytes.Length + 3) & ~3;
+        int binChunkLength = (gltfBuffer.Length + 3) & ~3;
+        byte[] glbBytes = new byte[12 + 8 + jsonChunkLength + 8 + binChunkLength];
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(0, 4), 0x46546C67);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(4, 4), 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(8, 4), (uint)glbBytes.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(12, 4), (uint)jsonChunkLength);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(16, 4), 0x4E4F534A);
+        glbJsonBytes.CopyTo(glbBytes, 20);
+        Array.Fill(glbBytes, (byte)0x20, 20 + glbJsonBytes.Length, jsonChunkLength - glbJsonBytes.Length);
+        int binHeader = 20 + jsonChunkLength;
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(binHeader, 4), (uint)binChunkLength);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(binHeader + 4, 4), 0x004E4942);
+        gltfBuffer.CopyTo(glbBytes, binHeader + 8);
+        string glbPath = Path.Combine(directory, "triangle.glb");
+        await File.WriteAllBytesAsync(glbPath, glbBytes);
+        Wallpaper glbWallpaper = await importer.Import(glbPath);
+        string glbHtml = await File.ReadAllTextAsync(glbWallpaper.File);
+        int glbMeshStart = glbHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
+        int glbMeshEnd = glbHtml.IndexOf(",groups=", glbMeshStart, StringComparison.Ordinal);
+        using JsonDocument glbMeshJson = JsonDocument.Parse(glbHtml[glbMeshStart..glbMeshEnd]);
+        float[] glbMeshValues = glbMeshJson.RootElement.EnumerateArray().Select(value => value.GetSingle()).ToArray();
+        bool glbNodeScaleApplied = glbMeshValues.Length >= 33 &&
+            Math.Abs(glbMeshValues[0] + 1) < 0.001f &&
+            Math.Abs(glbMeshValues[11] - 1) < 0.001f &&
+            Math.Abs(glbMeshValues[1] + 0.5f) < 0.001f;
+        Check(glbHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
+            glbHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) && glbNodeScaleApplied,
+            "GLB v2 binary chunk imports with its node scale applied in the WebGL 2 renderer");
+
+
+        string gltfArchive = Path.Combine(directory, "gltf-external.zip");
+        string externalGltf = JsonSerializer.Serialize(new
+        {
+            asset = new { version = "2.0" },
+            buffers = new[] { new { byteLength = 42, uri = "mesh.bin" } },
+            bufferViews = new[]
+            {
+                new { buffer = 0, byteOffset = 0, byteLength = 36 },
+                new { buffer = 0, byteOffset = 36, byteLength = 6 }
+            },
+            accessors = new[]
+            {
+                new { bufferView = 0, componentType = 5126, count = 3, type = "VEC3" },
+                new { bufferView = 1, componentType = 5123, count = 3, type = "SCALAR" }
+            },
+            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4 } } } }
+        });
+        using (ZipArchive gltfZipArchive = ZipFile.Open(gltfArchive, ZipArchiveMode.Create))
+        {
+            await using (Stream entry = gltfZipArchive.CreateEntry("triangle.gltf").Open())
+            {
+                byte[] json = Encoding.UTF8.GetBytes(externalGltf);
+                await entry.WriteAsync(json);
+            }
+            await using (Stream entry = gltfZipArchive.CreateEntry("mesh.bin").Open())
+                await entry.WriteAsync(gltfBuffer);
+        }
+        Wallpaper archivedGltf = await importer.Import(gltfArchive);
+        string archivedGltfHtml = await File.ReadAllTextAsync(archivedGltf.File);
+        Check(archivedGltfHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
+            archivedGltfHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal),
+            "ZIP project resolves safe relative glTF buffer resources");
 
         string unsafeMaterial = Path.Combine(directory, "unsafe-texture.mtl");
         string unsafeModel = Path.Combine(directory, "unsafe-texture.obj");
