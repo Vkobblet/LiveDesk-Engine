@@ -30,11 +30,13 @@ internal static class SceneSmoke
         WritePackage(package, files);
         Wallpaper imported = await importer.Import(package);
         string html = File.ReadAllText(imported.File);
-        Check(imported.PartialScene && !imported.CanApply && html.Contains("Content-Security-Policy") &&
-            html.Contains("viewBox='0 0 16 12'") && html.Contains("translate(4 9)") && html.Contains("opacity='0.5'") &&
-            !html.Contains("class='scene-snow'") &&
-            html.IndexOf("layer-0.png", StringComparison.Ordinal) < html.IndexOf("layer-1.png", StringComparison.Ordinal),
-            "PKG preserves layer order and blocks installation instead of simulating native effects");
+        Check(imported.PartialScene && !imported.CanApply, "Unknown particle scenes are blocked from installation");
+        Check(html.Contains("Content-Security-Policy"), "Generated scene preview receives a restrictive CSP");
+        Check(html.Contains("viewBox='0 0 16 12'"), "PKG preserves the scene projection");
+        Check(html.Contains("translate(4 9)") && html.Contains("opacity='0.5'"), "PKG preserves layer position and opacity");
+        Check(!html.Contains("class='scene-snow'"), "Unknown particle systems are not falsely simulated");
+        Check(html.IndexOf("layer-0.png", StringComparison.Ordinal) < html.IndexOf("layer-1.png", StringComparison.Ordinal),
+            "PKG preserves image layer order");
         Check(imported.Details.PackageVersion == "PKGV0001" && imported.Details.ResourceCount == files.Length &&
             File.ReadAllBytes(imported.OriginalFile!).SequenceEqual(File.ReadAllBytes(package)),
             "Original package bytes and resource catalog metadata are preserved");
