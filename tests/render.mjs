@@ -31,8 +31,17 @@ function fail(message) {
   report.push('FAIL ' + message);
   throw new Error(message);
 }
+async function capture(page) {
+  const data = await page.evaluate(() => {
+    const canvas = [...document.querySelectorAll('canvas')].find(item => item.width > 0 && item.height > 0);
+    if (!canvas) return null;
+    try { return canvas.toDataURL('image/png'); } catch { return null; }
+  });
+  if (data) return Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
+  return page.screenshot({ type: 'png', timeout: 30000, animations: 'disabled' });
+}
 async function save(page, name) {
-  await writeFile(path.join(output, name + '.png'), await page.screenshot({ type: 'png' }));
+  await writeFile(path.join(output, name + '.png'), await capture(page));
 }
 async function collectErrors(page, errors) {
   page.on('pageerror', error => errors.push(String(error)));
@@ -82,14 +91,14 @@ try {
       const capture = viewport === viewports[0];
       let before = null;
       if (capture) {
-        before = await page.screenshot({ type: 'png', timeout: 15000 });
+        before = await capture(page);
         assert.ok(before.length > 1500, name + ' rendered a blank or tiny frame');
       }
       if (name !== 'editor') {
         await page.evaluate(() => Object.assign(window.liveDesk, { x: .92, y: .15, audio: .8, speed: 1.75 }));
         await page.waitForTimeout(650);
         if (capture) {
-          const after = await page.screenshot({ type: 'png', timeout: 15000 });
+          const after = await capture(page);
           assert.ok(!before.equals(after), name + ' did not produce changing frames');
         }
       }
