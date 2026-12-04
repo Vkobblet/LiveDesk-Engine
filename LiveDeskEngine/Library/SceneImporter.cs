@@ -303,7 +303,12 @@ internal static class SceneImporter
                 if (probe.complete) resolve(probe.naturalWidth > 0);
               }));
               Promise.all(checks).then(results => {
-                document.documentElement.dataset.livedeskSceneReady = results.every(Boolean) ? 'true' : 'false';
+                const failed = nodes.filter((node, index) => !results[index])
+                  .map(node => node.getAttribute('href') || '(пустой путь)');
+                document.documentElement.dataset.livedeskSceneImageCount = String(nodes.length);
+                document.documentElement.dataset.livedeskSceneMissing = JSON.stringify(failed);
+                document.documentElement.dataset.livedeskSceneReady =
+                  nodes.length > 0 && failed.length === 0 ? 'true' : 'false';
               });
             })();
             </script>

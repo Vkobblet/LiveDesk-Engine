@@ -322,9 +322,23 @@ internal sealed class Surface : IDisposable
             if (await core.ExecuteScriptAsync(script).WaitAsync(TimeSpan.FromSeconds(3)) == "true") return;
             await Task.Delay(150);
         }
-        if (!disposed) throw new InvalidOperationException(kind == "HTML"
-            ? "Предпросмотр сцены не подтвердил загрузку текстур. Проверьте ресурсы и журнал сцены."
-            : $"WebView2 не подтвердил готовность {kind}. Для видео проверьте видеокодек.");
+        if (!disposed)
+        {
+            if (kind == "HTML" && core is not null)
+            {
+                string diagnostic = "";
+                try
+                {
+                    diagnostic = await core.ExecuteScriptAsync(
+                        "(() => { const d=document.documentElement.dataset; return JSON.stringify({ready:d.livedeskSceneReady||'pending',images:d.livedeskSceneImageCount||'0',missing:JSON.parse(d.livedeskSceneMissing||'[]')}); })()")
+                        .WaitAsync(TimeSpan.FromSeconds(2));
+                }
+                catch (Exception error) when (error is InvalidOperationException or TimeoutException or System.Runtime.InteropServices.COMException) { }
+                throw new InvalidOperationException(
+                    "Предпросмотр сцены не подтвердил загрузку ресурсов. Диагностика WebView2: " + diagnostic);
+            }
+            throw new InvalidOperationException($"WebView2 не подтвердил готовность {kind}. Для видео проверьте видеокодек.");
+        }
     }
 
 
