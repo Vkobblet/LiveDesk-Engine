@@ -92,6 +92,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         commands.Children.Add(owner.AsyncButton(T("Добавить слой", "Add layer"), () => Add(Types[kind.SelectedIndex])));
         commands.Children.Add(owner.Button("↑", () => Move(-1)));
         commands.Children.Add(owner.Button("↓", () => Move(1)));
+        commands.Children.Add(owner.Button(T("Дублировать слой", "Duplicate layer"), Duplicate));
         commands.Children.Add(owner.Button(T("Удалить слой", "Remove layer"), () =>
         {
             if (layers?.SelectedIndex is >= 0 and int index)
@@ -173,6 +174,33 @@ internal sealed class EditorView : StackPanel, IDisposable
         if (from < 0 || to < 0 || to >= model.Count) return;
         model.Move(from, to);
         layers.SelectedIndex = to;
+        modified = true;
+    }
+
+    private void Duplicate()
+    {
+        int index = layers.SelectedIndex;
+        if (index < 0 || index >= model.Count || model.Count >= 40) return;
+
+        var source = model[index];
+        var copy = new SceneLayer
+        {
+            Kind = source.Kind,
+            Text = source.Text,
+            Asset = source.Asset,
+            Color = source.Color,
+            X = source.X,
+            Y = source.Y,
+            Scale = source.Scale,
+            Opacity = source.Opacity,
+            Motion = source.Motion,
+            Parallax = source.Parallax,
+            Audio = source.Audio,
+            Glow = source.Glow
+        };
+
+        model.Insert(index + 1, copy);
+        layers.SelectedIndex = index + 1;
         modified = true;
     }
 
