@@ -65,7 +65,8 @@ internal static class ObjImporter
                         if (vertices.Count > groupStart)
                             groups.Add(new(groupStart / 11, vertices.Count / 11 - groupStart / 11, currentTexture));
                         groupStart = vertices.Count;
-                        if (materials.TryGetValue(fields[1], out Material? material))
+                        string materialName = string.Join(" ", fields.Skip(1));
+                        if (materials.TryGetValue(materialName, out Material? material))
                         {
                             currentColor = material.Color;
                             currentTexture = material.TextureData;
