@@ -34,6 +34,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/editor-effects.mjs | Tee-Object -FilePath tests-report.txt -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/scene-runtime.mjs | Tee-Object -FilePath tests-report.txt -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install NSIS
         run: choco install nsis --yes --no-progress
       - name: Build Windows x64 preview
