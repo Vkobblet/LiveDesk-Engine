@@ -569,6 +569,6 @@ internal static class SceneImporter
     private static double Parse(string? text, double fallback) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? Bounded(value, fallback) : fallback;
     private static double Bounded(double value, double fallback) => double.IsFinite(value) && Math.Abs(value) <= 100000 ? value : fallback;
-    private static double Dimension(double value, double fallback) => value > 0 ? Math.Min(value, 16384) : Math.Clamp(fallback, 1, 16384);
+    private static double Dimension(double value, double fallback) => double.IsFinite(value) && value > 0 ? Math.Min(value, 16384) : double.IsFinite(fallback) && fallback > 0 ? Math.Clamp(fallback, 1, 16384) : 1920;
     private static int Channel(double value) => (int)Math.Round(Math.Clamp(value, 0, 1) * 255);
 }
