@@ -61,6 +61,12 @@ try {
         const incoming = new EventTarget();
         window.chrome = { ...window.chrome, webview: incoming };
         window.liveDesk = { paused: false, fps: 30, quality: 1, speed: 1, x: .5, y: .5, audio: 0 };
+        const original = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, options) {
+          if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl')
+            options = { ...options, preserveDrawingBuffer: true };
+          return original.call(this, type, options);
+        };
       });
       await page.route('https://wall.local/**', async route => {
         const file = new URL(route.request().url()).pathname.slice(1);
