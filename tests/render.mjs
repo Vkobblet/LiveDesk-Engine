@@ -32,13 +32,20 @@ function fail(message) {
   throw new Error(message);
 }
 async function captureFrame(page) {
-  const data = await page.evaluate(() => {
-    const canvas = [...document.querySelectorAll('canvas')].find(item => item.width > 0 && item.height > 0);
-    if (!canvas) return null;
-    try { return canvas.toDataURL('image/png'); } catch { return null; }
-  });
-  if (data) return Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
-  return page.screenshot({ type: 'png', timeout: 30000, animations: 'disabled' });
+  // Playwright's screenshot waits for document.fonts.ready. A wallpaper may
+  // intentionally keep a remote font pending forever, so capture the rendered
+  // compositor surface directly through CDP instead of blocking on font loading.
+  const session = await page.context().newCDPSession(page);
+  try {
+    const result = await session.send('Page.captureScreenshot', {
+      format: 'png',
+      fromSurface: true,
+      captureBeyondViewport: false
+    });
+    return Buffer.from(result.data, 'base64');
+  } finally {
+    await session.detach();
+  }
 }
 async function save(page, name) {
   await writeFile(path.join(output, name + '.png'), await captureFrame(page));
@@ -210,9 +217,9 @@ try {
       } else {
         await page.waitForFunction(() => document.images[0]?.complete && document.images[0].naturalWidth > 0);
         if (kind === 'gif' && viewport === viewports[0]) {
-          const before = await page.screenshot({ type: 'png', timeout: 15000 });
+          const before = await captureFrame(page);
           await page.waitForTimeout(1200);
-          const after = await page.screenshot({ type: 'png', timeout: 15000 });
+          const after = await captureFrame(page);
           assert.ok(!before.equals(after), 'GIF frame did not animate');
         } else if (kind === 'png') {
           const pixel = await page.evaluate(() => {
@@ -227,7 +234,7 @@ try {
         }
       }
       if (viewport === viewports[0]) {
-        const shot = await page.screenshot({ type: 'png', timeout: 15000 });
+        const shot = await captureFrame(page);
         assert.ok(shot.length > 500, kind + ' screenshot is empty');
         await save(page, 'diagnostic-' + kind + '-' + viewport.width + 'x' + viewport.height);
       }
@@ -342,7 +349,7 @@ try {
       }
       assert.deepEqual(errors, [], name + ' scene browser errors');
       if (viewport === viewports[0] && name !== 'scene-workshop') {
-        const screenshot = await page.screenshot({ type: 'png', timeout: 15000 });
+        const screenshot = await captureFrame(page);
         assert.ok(screenshot.length > 2000, name + ' scene screenshot is blank');
         await save(page, name + '-' + viewport.width + 'x' + viewport.height);
       }
@@ -411,9 +418,9 @@ try {
       assert.equal(await page.locator('#error').count(), 0, name + ' displayed a renderer error');
       await page.waitForTimeout(900);
       if (viewport === viewports[0]) {
-        const first = await page.screenshot({ type: 'png', timeout: 15000 });
+        const first = await captureFrame(page);
         await page.waitForTimeout(900);
-        const second = await page.screenshot({ type: 'png', timeout: 15000 });
+        const second = await captureFrame(page);
         assert.ok(!first.equals(second), name + ' animation/camera frame remained frozen');
         await save(page, name + '-' + viewport.width + 'x' + viewport.height);
         // Keep the 3D renderer alive for a longer interval and confirm the scene still has visible pixels.
