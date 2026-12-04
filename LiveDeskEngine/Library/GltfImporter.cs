@@ -195,7 +195,7 @@ internal static class GltfImporter
             int sceneIndex = GetInt(root, "scene", 0);
             if (sceneIndex < 0 || sceneIndex >= scenes.GetArrayLength())
                 throw new InvalidDataException("GLTF default scene не существует.");
-            JsonElement sceneNodes = GetArray(scenes[sceneIndex], "nodes");
+            JsonElement sceneNodes = GetOptionalArray(scenes[sceneIndex], "nodes");
             foreach (JsonElement node in sceneNodes.EnumerateArray())
             {
                 int index = node.GetInt32();
