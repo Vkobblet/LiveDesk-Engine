@@ -192,7 +192,7 @@ internal static class SceneSmoke
         byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZsAAAAASUVORK5CYII=");
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        writer.Write(Bytes("TEXV0005\\0TEXI0001\\0"));
+        writer.Write(Bytes("TEXV0005\0TEXI0001\0"));
         writer.Write(0);
         writer.Write(6);
         writer.Write(1);
@@ -200,7 +200,7 @@ internal static class SceneSmoke
         writer.Write(1);
         writer.Write(1);
         writer.Write(0);
-        writer.Write(Bytes("TEXB0003\\0"));
+        writer.Write(Bytes("TEXB0003\0"));
         writer.Write(1);
         writer.Write(1);
         writer.Write(1);
