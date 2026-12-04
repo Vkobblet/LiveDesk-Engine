@@ -199,31 +199,6 @@ try {
     await page.close();
   }
 
-
-  // Generated scene preview: wait for all exported SVG image resources, not just DOM navigation.
-  {
-    const fixture = path.join(fixtures, 'scene-workshop', 'index.html');
-    const page = await browser.newPage({ viewport: viewports[0] });
-    const errors = [];
-    await collectErrors(page, errors);
-    await page.goto(pathToFileURL(fixture).href, { waitUntil: 'load' });
-    await page.waitForFunction(() => document.documentElement.dataset.livedeskSceneReady === 'true', null, { timeout: 6000 });
-    const result = await page.evaluate(() => {
-      const root = document.querySelector('#scene-root');
-      const rect = root?.getBoundingClientRect();
-      return { marked: document.documentElement.dataset.livedeskScene === 'true',
-        ready: document.documentElement.dataset.livedeskSceneReady === 'true',
-        images: root?.querySelectorAll('image').length || 0,
-        width: rect?.width || 0, height: rect?.height || 0 };
-    });
-    assert.ok(result.marked && result.ready && result.images > 0 && result.width > 0 && result.height > 0,
-      'Generated scene did not load a visible image layer: ' + JSON.stringify(result));
-    assert.deepEqual(errors, [], 'Generated scene browser errors');
-    await save(page, 'generated-scene-preview');
-    pass('Generated scene preview loaded its image resources and exposed a visible SVG scene');
-    await page.close();
-  }
-
   // Imported BMP and SVG fixtures: verify Chromium can decode the exact files accepted by the importer.
   {
     const fixture = path.join(fixtures, 'image-formats', 'index.html');
@@ -346,7 +321,9 @@ try {
         HTMLMediaElement.prototype.play = () => Promise.resolve();
       });
       await page.goto(pathToFileURL(file).href, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => document.querySelector('svg') && document.querySelector('#scene-fx'));
+      await page.waitForFunction(() => document.querySelector('svg') && document.querySelector('#scene-fx') &&
+        document.documentElement.dataset.livedeskScene === 'true' &&
+        document.documentElement.dataset.livedeskSceneReady === 'true', null, { timeout: 10000 });
       await page.waitForTimeout(name === 'scene-workshop' ? 2500 : 500);
       const state = await page.evaluate(async () => {
         const svg = document.querySelector('svg');
@@ -369,6 +346,8 @@ try {
         let particleConfig = [];
         try { particleConfig = configMatch ? JSON.parse(configMatch[1]).particles : []; } catch {}
         return {
+          sceneMarker: document.documentElement.dataset.livedeskScene === 'true',
+          sceneReady: document.documentElement.dataset.livedeskSceneReady === 'true',
           viewBox: svg.getAttribute('viewBox'),
           svgWidth: svg.getBoundingClientRect().width,
           svgHeight: svg.getBoundingClientRect().height,
@@ -382,6 +361,7 @@ try {
           frameCount: window.__sceneFrameCount
         };
       });
+      assert.ok(state.sceneMarker && state.sceneReady, name + ' scene did not complete its texture readiness handshake: ' + JSON.stringify(state));
       assert.ok(state.viewBox && state.svgWidth > 0 && state.svgHeight > 0, name + ' SVG scene has no visible viewport: ' + JSON.stringify(state));
       assert.ok(state.imageCount > 0 && state.loadedImages === state.imageCount,
         name + ' scene textures did not decode: ' + JSON.stringify(state));
