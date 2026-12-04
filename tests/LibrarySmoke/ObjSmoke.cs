@@ -72,7 +72,7 @@ internal static class ObjSmoke
         string texturedMaterial = Path.Combine(directory, "textured-model.mtl");
         string textureFile = Path.Combine(directory, "albedo.png");
         await File.WriteAllBytesAsync(textureFile, Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8ryHyn4GBgYGJAQoAIsMCPoVXKDMAAAAASUVORK5CYII="));
         await File.WriteAllTextAsync(texturedMaterial, "newmtl painted\nKd 1 1 1\nmap_Kd albedo.png\n");
         await File.WriteAllTextAsync(texturedModel, """
             mtllib textured-model.mtl
@@ -96,7 +96,7 @@ internal static class ObjSmoke
         string multiMaterialModel = Path.Combine(directory, "multi-material.obj");
         string multiMaterialFile = Path.Combine(directory, "multi-material.mtl");
         await File.WriteAllBytesAsync(Path.Combine(directory, "first.png"), Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8ryHyn4GBgYGJAQoAIsMCPoVXKDMAAAAASUVORK5CYII="));
         await File.WriteAllBytesAsync(Path.Combine(directory, "second.webp"), Convert.FromBase64String(
             "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA=="));
         await File.WriteAllTextAsync(multiMaterialFile,
@@ -299,7 +299,7 @@ internal static class ObjSmoke
             using (var writer = new StreamWriter(zip.CreateEntry("models/mesh.mtl").Open()))
                 writer.Write("newmtl painted\nmap_Kd albedo.png\n");
             using (var texture = zip.CreateEntry("models/albedo.png").Open())
-                await texture.WriteAsync(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+                await texture.WriteAsync(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8ryHyn4GBgYGJAQoAIsMCPoVXKDMAAAAASUVORK5CYII="));
         }
         Wallpaper archived = await importer.Import(archive);
         string archivedHtml = await File.ReadAllTextAsync(archived.File);
