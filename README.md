@@ -1,6 +1,6 @@
 # LiveDesk Engine
 
-Free, open-source animated wallpapers for Windows. The current build is **1.5.0 Alpha 1**. Windows 11 25H2 desktop acceptance is pending. The app does not require Steam, Wallpaper Engine, Linux or WSL.
+Free, open-source animated wallpapers for Windows. The current preview release is **1.5.0 Beta 1**. Windows 11 25H2 desktop acceptance is pending. The app does not require Steam, Wallpaper Engine, Linux or WSL.
 
 - [Русская документация](README_RU.md)
 - [Downloads and release notes](https://github.com/kvn240911-source/LiveDesk-Engine/releases)
