@@ -25,8 +25,8 @@ internal static class ObjSmoke
 
         string materialModel = Path.Combine(directory, "material-model.obj");
         string materialFile = Path.Combine(directory, "material-model.mtl");
-        await File.WriteAllTextAsync(materialFile, "newmtl ruby\\nKd 1.0 0.0 0.0\\n");
-        await File.WriteAllTextAsync(materialModel, "mtllib material-model.mtl\\nv 0 0 0\\nv 1 0 0\\nv 0 1 0\\nusemtl ruby\\nf 1 2 3\\n");
+        await File.WriteAllTextAsync(materialFile, "newmtl ruby\nKd 1.0 0.0 0.0\n");
+        await File.WriteAllTextAsync(materialModel, "mtllib material-model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl ruby\nf 1 2 3\n");
         Wallpaper materialWallpaper = await importer.Import(materialModel);
         string materialHtml = await File.ReadAllTextAsync(materialWallpaper.File);
         Check(materialHtml.Contains("aColor", StringComparison.Ordinal) &&
