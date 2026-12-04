@@ -34,6 +34,57 @@ internal static class ObjSmoke
             materialHtml.Contains("1,0,0", StringComparison.Ordinal),
             "OBJ imports MTL diffuse colors into per-vertex WebGL material colors");
 
+
+        string texturedModel = Path.Combine(directory, "textured-model.obj");
+        string texturedMaterial = Path.Combine(directory, "textured-model.mtl");
+        string textureFile = Path.Combine(directory, "albedo.png");
+        await File.WriteAllBytesAsync(textureFile, Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+        await File.WriteAllTextAsync(texturedMaterial, "newmtl painted\nKd 1 1 1\nmap_Kd albedo.png\n");
+        await File.WriteAllTextAsync(texturedModel, """
+            mtllib textured-model.mtl
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            vt 0 0
+            vt 1 0
+            vt 0 1
+            usemtl painted
+            f 1/1 2/2 3/3
+            """);
+        Wallpaper texturedWallpaper = await importer.Import(texturedModel);
+        string texturedHtml = await File.ReadAllTextAsync(texturedWallpaper.File);
+        Check(texturedHtml.Contains("data:image/png;base64,", StringComparison.Ordinal) &&
+            texturedHtml.Contains("aUv", StringComparison.Ordinal) &&
+            texturedHtml.Contains("texture(uTexture", StringComparison.Ordinal),
+            "OBJ imports UV coordinates and embeds a safe MTL map_Kd texture into its WebGL renderer");
+
+        string unsafeMaterial = Path.Combine(directory, "unsafe-texture.mtl");
+        string unsafeModel = Path.Combine(directory, "unsafe-texture.obj");
+        await File.WriteAllTextAsync(unsafeMaterial, "newmtl bad\nmap_Kd ../outside.png\n");
+        await File.WriteAllTextAsync(unsafeModel, "mtllib unsafe-texture.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        try
+        {
+            await importer.Import(unsafeModel);
+            Check(false, "Rejects MTL textures that escape the model directory");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "Rejects MTL textures that escape the model directory");
+        }
+
+        string invalidUv = Path.Combine(directory, "invalid-uv.obj");
+        await File.WriteAllTextAsync(invalidUv, "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/1 2/2 3/1\n");
+        try
+        {
+            await importer.Import(invalidUv);
+            Check(false, "Rejects OBJ faces that reference missing UV coordinates");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "Rejects OBJ faces that reference missing UV coordinates");
+        }
+
         string archive = Path.Combine(directory, "obj-project.zip");
         using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
         {
