@@ -15,9 +15,10 @@ internal static class GltfImporter
 
     public static string Convert(string input, string destination)
     {
-        byte[] source = File.ReadAllBytes(input);
-        if (source.Length is < 20 or > FileLimit)
+        var fileInfo = new FileInfo(input);
+        if (!fileInfo.Exists || fileInfo.Length is < 20 or > FileLimit)
             throw new InvalidDataException("GLTF/GLB-файл пуст или превышает 64 МиБ.");
+        byte[] source = File.ReadAllBytes(input);
 
         byte[] jsonBytes;
         byte[]? binaryChunk = null;
@@ -45,6 +46,7 @@ internal static class GltfImporter
                     binaryChunk = source.AsSpan(offset, length).ToArray();
                 offset += length;
             }
+            if (offset != source.Length) throw new InvalidDataException("GLB содержит неполный блок данных.");
             if (jsonBytes.Length == 0) throw new InvalidDataException("В GLB отсутствует JSON-блок.");
         }
         else jsonBytes = source;
