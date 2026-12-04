@@ -160,7 +160,51 @@ function drawEffects(layer, w, h, t, state) {
     }
     return;
   }
-  const count = Math.floor(115 * state.quality);
+  if (c.kind === 'Aurora') {
+    ctx.globalAlpha = .16 + state.audio * c.audio * .08;
+    for (let band = 0; band < 5; band++) {
+      const gradient = ctx.createLinearGradient(0, h * (.18 + band * .07), 0, h * (.8 + band * .025));
+      gradient.addColorStop(0, '#45f5bd00');
+      gradient.addColorStop(.45, band % 2 ? '#6d7dff99' : '#42f5c899');
+      gradient.addColorStop(1, '#b36bff00');
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.moveTo(0, h * (.35 + band * .045));
+      for (let x = 0; x <= w + 16; x += 16) {
+        const y = h * (.34 + band * .045) + Math.sin(x / w * 5 + t * (.45 + band * .08)) * h * (.09 + band * .008);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h * .88);
+      ctx.lineTo(0, h * .88);
+      ctx.closePath();
+      ctx.fill();
+    }
+    return;
+  }
+  const count = Math.floor((c.kind === 'Stars' ? 220 : c.kind === 'Fireflies' ? 48 : 150) * state.quality);
+  if (c.kind === 'Stars' || c.kind === 'Galaxy' || c.kind === 'Fireflies') {
+    for (let i = 0; i < count; i++) {
+      const seed = i + 17;
+      const angle = random(seed * 2) * Math.PI * 2;
+      const radius = c.kind === 'Galaxy' ? Math.sqrt(random(seed * 3)) * .48 : random(seed * 3);
+      const spiral = c.kind === 'Galaxy' ? radius * 7 + t * .08 : 0;
+      const x = w * (.5 + Math.cos(angle + spiral) * radius);
+      const y = h * (.5 + Math.sin(angle + spiral) * radius * h / w);
+      const pulse = .35 + .65 * (.5 + .5 * Math.sin(t * (1 + random(seed) * 2) + seed));
+      const size = c.kind === 'Fireflies' ? 2 + random(seed * 4) * 5 : 1 + random(seed * 4) * (c.kind === 'Galaxy' ? 2.8 : 2);
+      ctx.globalAlpha = (c.kind === 'Fireflies' ? .35 : .45) * pulse;
+      ctx.fillStyle = c.kind === 'Fireflies' ? '#b9ff79' : c.kind === 'Galaxy' ? '#d9c7ff' : '#ffffff';
+      if (c.kind === 'Fireflies') {
+        ctx.shadowBlur = size * 5;
+        ctx.shadowColor = '#aaff65';
+      }
+      ctx.beginPath();
+      ctx.arc(x, y, size * (1 + state.audio * c.audio * .25), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    return;
+  }
   const rain = c.kind === 'Rain';
   const snow = c.kind === 'Snow';
   for (let i = 0; i < count; i++) {
