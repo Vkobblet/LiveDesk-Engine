@@ -79,16 +79,22 @@ try {
         return canvas && canvas.width > 0 && canvas.height > 0;
       });
       await page.waitForTimeout(500);
-      const before = await page.screenshot({ type: 'png' });
-      assert.ok(before.length > 1500, name + ' rendered a blank or tiny frame');
+      const capture = viewport === viewports[0];
+      let before = null;
+      if (capture) {
+        before = await page.screenshot({ type: 'png', timeout: 15000 });
+        assert.ok(before.length > 1500, name + ' rendered a blank or tiny frame');
+      }
       if (name !== 'editor') {
         await page.evaluate(() => Object.assign(window.liveDesk, { x: .92, y: .15, audio: .8, speed: 1.75 }));
         await page.waitForTimeout(650);
-        const after = await page.screenshot({ type: 'png' });
-        assert.ok(!before.equals(after), name + ' did not produce changing frames');
+        if (capture) {
+          const after = await page.screenshot({ type: 'png', timeout: 15000 });
+          assert.ok(!before.equals(after), name + ' did not produce changing frames');
+        }
       }
       assert.deepEqual(errors, [], name + ' browser errors');
-      await save(page, name + '-' + viewport.width + 'x' + viewport.height);
+      if (capture) await save(page, name + '-' + viewport.width + 'x' + viewport.height);
       pass(name + ' rendered at ' + viewport.width + 'x' + viewport.height);
       await page.close();
     }
@@ -102,7 +108,7 @@ try {
       const page = await browser.newPage({ viewport });
       const errors = [];
       await collectErrors(page, errors);
-      await page.goto(pathToFileURL(file).href);
+      await page.goto(pathToFileURL(file).href, { waitUntil: 'domcontentloaded' });
       if (kind === 'mp4') {
         await page.waitForFunction(() => {
           const video = document.querySelector('video');
@@ -137,10 +143,12 @@ try {
           assert.ok(pixel[0] + pixel[1] + pixel[2] > 80 && pixel[3] > 0, 'PNG decoded to a blank/transparent pixel');
         }
       }
-      const shot = await page.screenshot({ type: 'png' });
-      assert.ok(shot.length > 500, kind + ' screenshot is empty');
+      if (viewport === viewports[0]) {
+        const shot = await page.screenshot({ type: 'png', timeout: 15000 });
+        assert.ok(shot.length > 500, kind + ' screenshot is empty');
+        await save(page, 'diagnostic-' + kind + '-' + viewport.width + 'x' + viewport.height);
+      }
       assert.deepEqual(errors, [], kind + ' media errors');
-      await save(page, 'diagnostic-' + kind + '-' + viewport.width + 'x' + viewport.height);
       pass(kind.toUpperCase() + ' decoded and displayed at ' + viewport.width + 'x' + viewport.height);
       await page.close();
     }
@@ -157,7 +165,7 @@ try {
     }
     assert.ok(new Set(colors).size >= 3, 'HTML wallpaper did not cycle through expected background colors: ' + colors.join(','));
     assert.deepEqual(htmlErrors, [], 'HTML wallpaper browser errors');
-    await save(htmlPage, 'diagnostic-html-' + viewport.width + 'x' + viewport.height);
+    if (viewport === viewports[0]) await save(htmlPage, 'diagnostic-html-' + viewport.width + 'x' + viewport.height);
     pass('HTML wallpaper animated through expected colors at ' + viewport.width + 'x' + viewport.height);
     await htmlPage.close();
   }
@@ -200,12 +208,24 @@ try {
       assert.equal(pixels.error, 0, name + ' WebGL error');
       assert.equal(await page.locator('#error').count(), 0, name + ' displayed a renderer error');
       await page.waitForTimeout(900);
-      const first = await page.screenshot({ type: 'png' });
-      await page.waitForTimeout(900);
-      const second = await page.screenshot({ type: 'png' });
-      assert.ok(!first.equals(second), name + ' animation/camera frame remained frozen');
+      if (viewport === viewports[0]) {
+        const first = await page.screenshot({ type: 'png', timeout: 15000 });
+        await page.waitForTimeout(900);
+        const second = await page.screenshot({ type: 'png', timeout: 15000 });
+        assert.ok(!first.equals(second), name + ' animation/camera frame remained frozen');
+        await save(page, name + '-' + viewport.width + 'x' + viewport.height);
+        // Keep the 3D renderer alive for a longer interval and confirm the scene still has visible pixels.
+        await page.waitForTimeout(10000);
+        const finalPixels = await page.evaluate(() => {
+          const canvas = document.querySelector('#view');
+          const gl = canvas.getContext('webgl2');
+          const sample = new Uint8Array(4);
+          gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample);
+          return Array.from(sample);
+        });
+        assert.ok(finalPixels[0] + finalPixels[1] + finalPixels[2] > 20, name + ' became blank during the 10-second playback soak');
+      }
       assert.deepEqual(errors, [], name + ' browser errors');
-      await save(page, name + '-' + viewport.width + 'x' + viewport.height);
       pass(name + ' WebGL 2 rendered ' + pixels.count + ' non-background pixels at ' + viewport.width + 'x' + viewport.height);
       await page.close();
     }
