@@ -104,7 +104,7 @@ internal static class SceneSmoke
                 {"general":{"orthogonalprojection":{"width":3840,"height":2160},"bloom":true,"cameraparallax":true},
                  "objects":[
                    {"image":"models/base.json","origin":"1920 1080 0","size":"3840 2160","effects":[
-                     {"file":"effects/foliagesway/effect.json"},{"file":"effects/opacity/effect.json"},{"file":"effects/depthparallax/effect.json"}]},
+                     {"file":"effects/foliagesway/effect.json"},{"file":"effects/opacity/effect.json","passes":[{"textures":[null,"masks/mask"]}]},{"file":"effects/depthparallax/effect.json"}]},
                    {"name":"Clock","origin":"1900 1700 0","size":"1258 1376","scale":"1 1.3 1","alpha":0.7,
                     "text":{"scriptproperties":{"delimiter":":","showSeconds":true,"use24hFormat":{"value":false}},"value":"12:34"}},
                    {"particle":"particles/presets/rainperspective.json","origin":"1920 1080 0","instanceoverride":{"alpha":0.6,"count":2,"rate":2,"speed":0.45}},
@@ -120,6 +120,7 @@ internal static class SceneSmoke
             ("models/base.json", Bytes("""{"material":"materials/base.json","fullscreen":true}""")),
             ("materials/base.json", Bytes("""{"passes":[{"shader":"genericimage4","blending":"translucent","textures":["background"]}]}""")),
             ("materials/background.tex", baseTexture),
+            ("materials/masks/mask.tex", MakeTexture([0, 255, 255, 0], format: 9, width: 2, height: 2)),
             ("sounds/rain sound.wav", wav)
         };
         foreach (string particle in new[] {"rainperspective","fog1","leaves2","lightning2","light_shafts_1","rain_splashes"})
@@ -149,6 +150,9 @@ internal static class SceneSmoke
         Check(animatedHtml.Contains("foliage-sway") && animatedHtml.Contains("cameraParallax") &&
             File.Exists(Path.Combine(Path.GetDirectoryName(animated.File)!, "ambient-0.wav")),
             "Foliage motion, camera parallax and ambient audio are exported");
+        Check(animatedHtml.Contains("mask='url(#opacity-mask-0)'") &&
+            File.Exists(Path.Combine(Path.GetDirectoryName(animated.File)!, "scene-mask-0.png")),
+            "Opacity effect exports and applies its grayscale mask texture");
     }
 
     private static void Check(bool condition, string description)
