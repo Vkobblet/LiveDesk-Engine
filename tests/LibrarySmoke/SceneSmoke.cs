@@ -33,7 +33,8 @@ internal static class SceneSmoke
         Check(imported.PartialScene && !imported.CanApply, "Unknown particle scenes are blocked from installation");
         Check(html.Contains("Content-Security-Policy"), "Generated scene preview receives a restrictive CSP");
         Check(html.Contains("viewBox='0 0 16 12'"), "PKG preserves the scene projection");
-        Check(html.Contains("translate(4 9)") && html.Contains("opacity='0.5'"), "PKG preserves layer position and opacity");
+        Check(html.Contains("translate(4 9)"), "PKG preserves layer position");
+        Check(html.Contains("opacity='0.5'"), "PKG preserves layer opacity");
         Check(!html.Contains("class='scene-snow'"), "Unknown particle systems are not falsely simulated");
         Check(html.IndexOf("layer-0.png", StringComparison.Ordinal) < html.IndexOf("layer-1.png", StringComparison.Ordinal),
             "PKG preserves image layer order");
