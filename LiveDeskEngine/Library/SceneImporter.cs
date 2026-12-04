@@ -217,7 +217,7 @@ internal static class SceneImporter
             double clockX = double.IsFinite(time.X) ? time.X : viewWidth / 2;
             double clockY = viewHeight - (double.IsFinite(time.Y) ? time.Y : viewHeight / 2);
             html.Append(CultureInfo.InvariantCulture,
-                $"<div id='scene-clock' data-format24='{time.Use24Hour.ToString().ToLowerInvariant()}' data-seconds='{time.ShowSeconds.ToString().ToLowerInvariant()}' data-delimiter='{System.Net.WebUtility.HtmlEncode(time.Delimiter)}' style='left:{clockX / viewWidth * 100:F4}%;top:{clockY / viewHeight * 100:F4}%;width:{time.Width * time.ScaleX / viewWidth * 100:F4}%;height:{time.Height * time.ScaleY / viewHeight * 100:F4}%;opacity:{time.Alpha:F3};font-size:{time.FontSize / viewWidth * 100:F4}vw;color:{SafeColor(time.Color, "#e6edf5")}'></div>");
+                $"<div id='scene-clock' data-format24='{time.Use24Hour.ToString().ToLowerInvariant()}' data-seconds='{time.ShowSeconds.ToString().ToLowerInvariant()}' data-delimiter='{System.Net.WebUtility.HtmlEncode(time.Delimiter)}' style='left:{clockX / viewWidth * 100:F4}%;top:{clockY / viewHeight * 100:F4}%;width:{Math.Clamp(time.Width * time.ScaleX / viewWidth * 100, 16, 30):F4}%;height:auto;min-height:1.5em;max-width:640px;padding:.3em .6em;opacity:{time.Alpha:F3};font-size:{time.FontSize / viewWidth * 100:F4}vw;color:{SafeColor(time.Color, "#e6edf5")}'></div>");
         }
         foreach (string audio in audioFiles)
             html.Append("<audio class='scene-audio' src='").Append(audio).Append("' autoplay loop></audio>");
