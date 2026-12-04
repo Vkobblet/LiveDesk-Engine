@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using LiveDeskEngine.Library;
 using LiveDeskEngine.Engine;
+using LiveDeskEngine.Views;
 using System.Drawing;
 
 static void Check(bool condition, string description)
@@ -24,6 +25,22 @@ for (int cycle = 0; cycle < 100; cycle++)
         throw new Exception($"Coverage transition {cycle} incorrectly suspended or stopped playback.");
 }
 Check(true, "100 logical cover/reveal cycles pause without suspending the display surface");
+var sceneHistory = new SceneHistory<string>(value => value);
+sceneHistory.Record("before edit");
+Check(sceneHistory.Undo("after edit") == "before edit" && sceneHistory.CanRedo,
+    "Scene editor undo restores the previous snapshot");
+Check(sceneHistory.Redo("before edit") == "after edit" && sceneHistory.CanUndo,
+    "Scene editor redo restores the reverted snapshot");
+sceneHistory.Undo("after edit");
+sceneHistory.Record("new edit");
+Check(!sceneHistory.CanRedo, "A new scene edit clears the redo branch");
+var boundedHistory = new SceneHistory<int>(value => value, 2);
+boundedHistory.Record(1);
+boundedHistory.Record(2);
+boundedHistory.Record(3);
+Check(boundedHistory.Undo(4) == 3 && boundedHistory.Undo(3) == 2 && !boundedHistory.CanUndo,
+    "Scene editor history retains only the newest 2 undo snapshots");
+
 Check(WallpaperPlayback.ForOutput(false, true, false, false, false, false) == new WallpaperPlayback(true, false),
     "Battery, manual and per-app pause retain the last frame");
 Check(WallpaperPlayback.ForOutput(false, false, false, true, false, false).Suspend &&
