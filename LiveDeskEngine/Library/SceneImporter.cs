@@ -166,37 +166,116 @@ internal static class SceneImporter
         double viewWidth = Dimension(Number(Get(projection, "width"), 0), layers.Count == 0 ? 1920 : layers.Values.Max(layer => layer.Width));
         double viewHeight = Dimension(Number(Get(projection, "height"), 0), layers.Count == 0 ? 1080 : layers.Values.Max(layer => layer.Height));
         var color = Vector(Get(settings, "clearcolor"));
+        string? fontFile = clock is null ? null : ExportFont(package, clockFont, destination);
         var html = new StringBuilder("""
-            <!doctype html><html><head><meta charset="utf-8"><title>LiveDesk · Scene</title>
-            <style>html,body,svg{margin:0;width:100%;height:100%;display:block;overflow:hidden}
-            aside{position:fixed;top:.75rem;left:.75rem;right:.75rem;padding:.65rem;background:#111e;color:#fff;font:14px system-ui}
-            </style></head><body>
+            <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <title>LiveDesk · Scene</title>
+            <style>
+            html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820}
+            svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+            #scene-fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+            #scene-clock{position:absolute;z-index:2;display:flex;align-items:center;justify-content:center;text-align:center;
+              transform:translate(-50%,-50%);white-space:nowrap;color:#e6edf5;font-weight:300;letter-spacing:.015em;
+              text-shadow:0 2px 18px #17212c88;background:#dce7f322;border:1px solid #e8f2ff35;border-radius:22px;
+              box-shadow:0 12px 50px #06111b30;backdrop-filter:blur(18px) saturate(125%);-webkit-backdrop-filter:blur(18px) saturate(125%)}
+            .foliage-sway{transform-box:fill-box;transform-origin:center;animation:foliage-sway 9s ease-in-out infinite alternate}
+            @keyframes foliage-sway{from{transform:translateX(-.15%) skewY(-.05deg)}to{transform:translateX(.15%) skewY(.05deg)}}
+            .depth-parallax{transition:transform .35s ease-out}
+            audio{display:none}
+            aside{position:fixed;z-index:5;top:.75rem;left:.75rem;right:.75rem;padding:.65rem;background:#111e;color:#fff;font:14px system-ui}
+            </style>
             """);
-        if (unsupported.Count > 0) html.Append("<aside>Предпросмотр базовых слоёв. Установка недоступна: оригинальные эффекты этой сцены пока не поддерживаются.</aside>");
+        if (fontFile is not null)
+            html.Append("<style>@font-face{font-family:SceneClock;src:url('").Append(fontFile).Append("')}#scene-clock{font-family:SceneClock,'Segoe UI',sans-serif}</style>");
+        else html.Append("<style>#scene-clock{font-family:'Segoe UI',sans-serif}</style>");
+        html.Append("</head><body>");
+        if (unsupported.Count > 0)
+            html.Append("<aside>Частичная совместимость: некоторые оригинальные функции этой сцены ещё не реализованы.</aside>");
         html.Append(CultureInfo.InvariantCulture,
-            $"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {viewWidth} {viewHeight}' preserveAspectRatio='xMidYMid slice' style='background:rgb({Channel(color.X)},{Channel(color.Y)},{Channel(color.Z)})'>");
+            $"<svg id='scene-root' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {viewWidth} {viewHeight}' preserveAspectRatio='xMidYMid slice' style='background:rgb({Channel(color.X)},{Channel(color.Y)},{Channel(color.Z)})'>");
         for (int index = 0; index < order; index++)
         {
             if (!layers.TryGetValue(index, out var layer)) continue;
             double x = double.IsNaN(layer.X) ? viewWidth / 2 : layer.X;
             double y = double.IsNaN(layer.Y) ? viewHeight / 2 : viewHeight - layer.Y;
+            string cssClass = (layer.FoliageSway ? "foliage-sway " : "") + (layer.DepthParallax ? "depth-parallax" : "");
             if (layer.Fullscreen)
             {
                 html.Append(CultureInfo.InvariantCulture,
-                    $"<image href='{layer.Asset.Name}' width='{viewWidth}' height='{viewHeight}' opacity='{layer.Alpha}' preserveAspectRatio='none'/>");
+                    $"<image class='{cssClass}' href='{layer.Asset.Name}' width='{viewWidth}' height='{viewHeight}' opacity='{layer.Alpha}' preserveAspectRatio='none'/>");
                 continue;
             }
             html.Append(CultureInfo.InvariantCulture,
                 $"<g transform='translate({x} {y}) rotate({-layer.Angle}) scale({layer.ScaleX} {layer.ScaleY})' opacity='{layer.Alpha}'>");
             html.Append(CultureInfo.InvariantCulture,
-                $"<image href='{layer.Asset.Name}' x='{-layer.Width / 2}' y='{-layer.Height / 2}' width='{layer.Width}' height='{layer.Height}' preserveAspectRatio='none'/></g>");
+                $"<image class='{cssClass}' href='{layer.Asset.Name}' x='{-layer.Width / 2}' y='{-layer.Height / 2}' width='{layer.Width}' height='{layer.Height}' preserveAspectRatio='none'/></g>");
         }
-        html.Append("</svg></body></html>");
-        string path = Path.Combine(destination, "index.html");
-        File.WriteAllText(path, html.ToString());
+        html.Append("</svg><canvas id='scene-fx'></canvas>");
+        if (clock is { } time)
+        {
+            double clockX = double.IsFinite(time.X) ? time.X : viewWidth / 2;
+            double clockY = viewHeight - (double.IsFinite(time.Y) ? time.Y : viewHeight / 2);
+            html.Append(CultureInfo.InvariantCulture,
+                $"<div id='scene-clock' style='left:{clockX / viewWidth * 100:F4}%;top:{clockY / viewHeight * 100:F4}%;width:{time.Width * time.ScaleX / viewWidth * 100:F4}%;height:{time.Height * time.ScaleY / viewHeight * 100:F4}%;opacity:{time.Alpha:F3};font-size:{time.FontSize / viewWidth * 100:F4}vw;color:{time.Color}'></div>");
+        }
+        foreach (string audio in audioFiles)
+            html.Append("<audio class='scene-audio' src='").Append(audio).Append("' autoplay loop></audio>");
+        html.Append("<script>const sceneConfig=").Append(JsonSerializer.Serialize(new { width = viewWidth, height = viewHeight, particles })).Append(";</script>");
+        html.Append(RuntimeScript);
+        html.Append("</body></html>");
+        string outputPath = Path.Combine(destination, "index.html");
+        File.WriteAllText(outputPath, html.ToString(), new UTF8Encoding(false));
         var packed = package as ScenePackage;
-        return new(path, unsupported.ToArray(), packed?.Version, packed?.ResourceCount);
+        return new(outputPath, unsupported.ToArray(), packed?.Version, packed?.ResourceCount);
     }
+
+    private const string RuntimeScript = """
+        <script>
+        (() => {
+          const canvas=document.getElementById('scene-fx'),ctx=canvas.getContext('2d',{alpha:true});
+          const width=sceneConfig.width,height=sceneConfig.height;
+          let scaleX=1,scaleY=1,last=0,lightningAt=performance.now()+9000,flash=0,birdAt=performance.now()+12000,bird=null;
+          const systems=sceneConfig.particles.map(config=>({config,items:[],timer:0}));
+          const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+          function resize(){const dpr=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.round(canvas.clientWidth*dpr);canvas.height=Math.round(canvas.clientHeight*dpr);scaleX=canvas.width/width;scaleY=canvas.height/height;}
+          new ResizeObserver(resize).observe(canvas);resize();
+          function spawn(system){
+            const c=system.config,kind=c.kind;
+            if(kind==='rain')return {x:rand(0,width),y:rand(-height,height),vx:rand(30,120),vy:rand(900,1500),len:rand(28,85),life:2};
+            if(kind==='leaves')return {x:rand(0,width),y:rand(-height,height),vx:rand(-45,45),vy:rand(20,65),r:rand(10,26),rot:rand(0,6.28),spin:rand(-1.5,1.5),life:rand(8,15)};
+            if(kind==='fog')return {x:rand(-width,width),y:rand(height*.55,height*.92),vx:rand(8,22),r:rand(180,420),life:100};
+            if(kind==='splash')return {x:clamp(c.x+rand(-130,130),0,width),y:height-rand(15,80),r:rand(4,18),life:rand(.35,.8),age:0};
+            return null;
+          }
+          for(const s of systems){const k=s.config.kind;const amount=k==='rain'?Math.round(100*s.config.count):k==='leaves'?Math.round(14*s.config.count):k==='fog'?7:k==='splash'?12:0;for(let i=0;i<clamp(amount,0,240);i++){const p=spawn(s);if(p){if(k==='rain')p.y=rand(0,height);s.items.push(p);}}}
+          function drawLeaf(p,a){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.globalAlpha=a;ctx.fillStyle='#b4a66a';ctx.beginPath();ctx.ellipse(0,0,p.r*.65,p.r*.27,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e2d4a0';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-p.r*.5,0);ctx.lineTo(p.r*.5,0);ctx.stroke();ctx.restore();}
+          function drawBird(x,y){ctx.save();ctx.translate(x,y);ctx.strokeStyle='#1b2830';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-18,0);ctx.quadraticCurveTo(-9,-12,0,-1);ctx.quadraticCurveTo(9,-12,18,0);ctx.stroke();ctx.restore();}
+          function drawLightning(){ctx.save();ctx.globalAlpha=flash*.5;ctx.fillStyle='#dceaff';ctx.fillRect(0,0,width,height);ctx.globalAlpha=flash;ctx.strokeStyle='#d9edff';ctx.lineWidth=7;ctx.shadowColor='#b8d9ff';ctx.shadowBlur=35;ctx.beginPath();let x=rand(width*.25,width*.8),y=0;ctx.moveTo(x,y);for(let i=0;i<8;i++){x+=rand(-90,90);y+=height/13;ctx.lineTo(x,y);}ctx.stroke();ctx.restore();}
+          function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;ctx.setTransform(scaleX,0,0,scaleY,0,0);ctx.clearRect(0,0,width,height);
+            for(const s of systems){const c=s.config,k=c.kind;s.timer+=dt;
+              if(k==='rain'||k==='leaves'||k==='fog'||k==='splash'){
+                const interval=k==='rain'?.025:k==='leaves'?.55:k==='fog'?0:0.15;
+                if(interval>0&&s.timer>interval){s.timer=0;const p=spawn(s);if(p)s.items.push(p);}
+                for(let i=s.items.length-1;i>=0;i--){const p=s.items[i];p.x+=p.vx*dt*c.speed;p.y+=p.vy*dt*c.speed;if(p.rot!==undefined)p.rot+=p.spin*dt;p.age=(p.age||0)+dt;p.life-=dt;
+                  if(k==='rain'){ctx.globalAlpha=c.alpha*.55;ctx.strokeStyle='#dceaf2';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.len*.08,p.y+p.len);ctx.stroke();if(p.y>height+100){p.y=-100;p.x=rand(0,width);}}
+                  else if(k==='leaves'){drawLeaf(p,c.alpha);if(p.y>height+40){p.y=-30;p.x=rand(0,width);}}
+                  else if(k==='fog'){const g=ctx.createRadialGradient(p.x,p.y,2,p.x,p.y,p.r);g.addColorStop(0,'rgba(210,220,225,'+(c.alpha*.13)+')');g.addColorStop(1,'rgba(210,220,225,0)');ctx.fillStyle=g;ctx.fillRect(p.x-p.r,p.y-p.r*.35,p.r*2,p.r*.7);if(p.x>width+p.r)p.x=-p.r;}
+                  else if(k==='splash'){ctx.globalAlpha=c.alpha*(1-p.age/p.life);ctx.strokeStyle='#d8e7ef';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(p.x,p.y,p.r*(.4+p.age),p.r*.25*(.4+p.age),0,Math.PI,Math.PI*2);ctx.stroke();if(p.age>p.life){s.items.splice(i,1);}}
+                }
+              } else if(k==='shafts'){ctx.save();ctx.globalAlpha=c.alpha*.09;const g=ctx.createLinearGradient(width*.35,0,width*.65,height);g.addColorStop(0,'rgba(220,230,220,0)');g.addColorStop(.5,'rgba(220,230,220,.8)');g.addColorStop(1,'rgba(220,230,220,0)');ctx.fillStyle=g;ctx.fillRect(0,0,width,height);ctx.restore();}
+              else if(k==='lightning'){if(now>lightningAt){flash=1;lightningAt=now+rand(12000,28000);}if(flash>0){drawLightning();flash=Math.max(0,flash-dt*3.2);}}
+              else if(k==='bird'){if(!bird&&now>birdAt){bird={x:-40,y:height*.24+rand(-80,80),speed:rand(75,125)};birdAt=now+rand(18000,36000);}if(bird){bird.x+=bird.speed*dt;drawBird(bird.x,bird.y);if(bird.x>width+60)bird=null;}}
+            }
+            ctx.globalAlpha=1;requestAnimationFrame(frame);
+          }
+          requestAnimationFrame(frame);
+          const clock=document.getElementById('scene-clock');
+          if(clock){const params=clock.style;const use24=params.getPropertyValue('--unused');function tick(){const d=new Date();let h=d.getHours();if(!clock.dataset.format24){}const time=(h<10?'0':'')+h+':'+String(d.getMinutes()).padStart(2,'0');clock.textContent=time;};tick();setInterval(tick,500);}
+          document.querySelectorAll('.scene-audio').forEach(audio=>{audio.volume=.18;audio.play().catch(()=>{});});
+          const root=document.getElementById('scene-root');if(root&&sceneConfig.particles.length){addEventListener('pointermove',e=>{const x=(e.clientX/innerWidth-.5)*8,y=(e.clientY/innerHeight-.5)*8;root.style.transform='translate('+x+'px,'+y+'px) scale(1.004)';},{passive:true});}
+        })();
+        </script>
+        """;
 
     private static bool TryReadParticle(ISceneResources package, string path, JsonElement item, out ParticleLayer particle)
     {
