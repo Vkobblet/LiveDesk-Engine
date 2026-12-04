@@ -139,7 +139,7 @@ public partial class MainWindow : Window
 
     private void RefreshStatus()
     {
-        Status.Text = engine.LastError ?? lastStatus;
+        Status.Text = engine.ApplyStatus ?? lastStatus;
         if (diagnostics is not null) diagnostics.Text = engine.Diagnostics();
         SideStatus.Text = engine.ManuallyPaused ? T("Обои приостановлены", "Wallpapers paused") : T("Движок запущен", "Engine running");
         tray.ContextMenuStrip?.Dispose();
