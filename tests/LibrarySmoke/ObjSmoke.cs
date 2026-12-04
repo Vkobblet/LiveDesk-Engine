@@ -152,7 +152,10 @@ internal static class ObjSmoke
                 new { bufferView = 0, componentType = 5126, count = 3, type = "VEC3" },
                 new { bufferView = 1, componentType = 5123, count = 3, type = "SCALAR" }
             },
-            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4 } } } },
+            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4, material = 0 } } } },
+            images = new[] { new { uri = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(Path.Combine(directory, "first.png"))) } },
+            textures = new[] { new { source = 0 } },
+            materials = new[] { new { pbrMetallicRoughness = new { baseColorFactor = new[] { 0.5f, 0.75f, 1f, 1f }, baseColorTexture = new { index = 0 } } } },
             nodes = new[] { new { mesh = 0, scale = new[] { 2, 1, 1 } } },
             scenes = new[] { new { nodes = new[] { 0 } } },
             scene = 0
@@ -169,7 +172,8 @@ internal static class ObjSmoke
             Math.Abs(gltfMeshValues[11] - 1) < 0.001f &&
             Math.Abs(gltfMeshValues[1] + 0.5f) < 0.001f;
         Check(gltfHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
-            gltfHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) && gltfNodeScaleApplied,
+            gltfHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) &&
+            gltfHtml.Contains("data:image/png;base64,", StringComparison.Ordinal) && gltfNodeScaleApplied,
             "glTF 2.0 static triangle imports with its node scale applied in the WebGL 2 renderer");
 
 
