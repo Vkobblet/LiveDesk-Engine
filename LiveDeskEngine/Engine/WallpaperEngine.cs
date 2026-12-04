@@ -147,14 +147,20 @@ internal sealed class WallpaperEngine : IDisposable
         if (target is null) store.Settings.Assignments.Clear();
         else store.Settings.Assignments.Remove(target);
         store.Save();
+        synchronizationFailures = 0;
+        retryBlocked = false;
+        lastError = null;
+        stage = "Назначение обоев снято.";
+        dirty = false;
         Invalidate();
+        StateChanged?.Invoke();
     }
 
     public void Invalidate()
     {
         if (retryBlocked) return;
+        if (!dirty) nextAttempt = 0;
         dirty = true;
-        nextAttempt = 0;
     }
 
     private nint Message(nint window, int message, nint wParam, nint lParam, ref bool handled)
@@ -459,6 +465,7 @@ internal sealed class WallpaperEngine : IDisposable
             "Windows: " + RuntimeInformation.OSDescription,
             "WebView2: " + browser,
             "Движок: " + stage,
+            $"Повторные попытки синхронизации: {synchronizationFailures}/{MaximumSynchronizationAttempts}; автоматический повтор заблокирован={retryBlocked}.",
             hostDetails,
             DesktopSystem.AnimationStatus(),
             DesktopSystem.ConcurrentWallpapers(),
