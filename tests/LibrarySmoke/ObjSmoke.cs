@@ -114,7 +114,7 @@ internal static class ObjSmoke
             """);
         Wallpaper multiMaterialWallpaper = await importer.Import(multiMaterialModel);
         string multiMaterialHtml = await File.ReadAllTextAsync(multiMaterialWallpaper.File);
-        int groupsStart = multiMaterialHtml.IndexOf("const groups=", StringComparison.Ordinal) + "const groups=".Length;
+        int groupsStart = multiMaterialHtml.IndexOf(",groups=", StringComparison.Ordinal) + ",groups=".Length;
         int groupsEnd = multiMaterialHtml.IndexOf(",canvas=", groupsStart, StringComparison.Ordinal);
         using (JsonDocument groupsJson = JsonDocument.Parse(multiMaterialHtml[groupsStart..groupsEnd]))
         {
