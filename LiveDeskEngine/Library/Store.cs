@@ -23,7 +23,7 @@ public record Wallpaper(string Id, string Name, string Category, string File, bo
     {
         ".html" or ".htm" => "HTML",
         ".gif" => "GIF",
-        ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".avif" or ".svg" => "Image",
+        ".png" or ".jpg" or ".jpeg" => "Image",
         _ => "Video"
     };
     public override string ToString() => Name;

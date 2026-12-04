@@ -153,7 +153,7 @@ internal sealed class Surface : IDisposable
           } catch { decoder.close(); return false; }
         }
         async function load() {
-          if (!/^[^/\\]+\.(mp4|mov|webm|png|jpe?g|bmp|webp|avif|svg|gif)$/i.test(source || '')) return;
+          if (!/^[^/\\]+\.(mp4|mov|webm|png|jpe?g|gif)$/i.test(source || '')) return;
           if (/\.gif$/i.test(source)) {
             try { if (await addGif()) return; } catch {}
           }

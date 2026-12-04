@@ -42,7 +42,7 @@ internal static class ImageFormatSmoke
             File.Copy(bmpItem.File, Path.Combine(target, "sample.bmp"), overwrite: true);
             File.Copy(svgItem.File, Path.Combine(target, "sample.svg"), overwrite: true);
             await File.WriteAllTextAsync(Path.Combine(target, "index.html"),
-                "<!doctype html><meta charset=\\\"utf-8\\\"><img id=\\\"bmp\\\" src=\\\"sample.bmp\\\"><img id=\\\"svg\\\" src=\\\"sample.svg\\\">", Encoding.UTF8);
+                "<!doctype html><meta charset=\"utf-8\"><img id=\"bmp\" src=\"sample.bmp\"><img id=\"svg\" src=\"sample.svg\">", Encoding.UTF8);
         }
     }
 
