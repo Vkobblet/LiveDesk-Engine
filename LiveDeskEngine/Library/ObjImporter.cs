@@ -92,10 +92,12 @@ internal static class ObjImporter
             string name = trimmed[7..].Trim();
             if (name.Length == 0 || name != Path.GetFileName(name)) continue;
             string path = Path.Combine(directory, name);
-            if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+            if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 ||
+                new FileInfo(path).Length > 4 * 1024 * 1024) continue;
             string? current = null;
             foreach (string materialLine in File.ReadLines(path))
             {
+                if (materialLine.Length > 16_384) continue;
                 string[] fields = materialLine.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 if (fields.Length >= 2 && fields[0] == "newmtl") current = fields[1];
                 else if (fields.Length >= 4 && fields[0] == "Kd" && current is not null)
@@ -211,7 +213,7 @@ internal static class ObjImporter
               const f=1/Math.tan(Math.PI/8),aspect=w/h,near=.1,far=100;
               gl.uniformMatrix4fv(projection,false,new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,(2*far*near)/(near-far),0]));
               gl.uniform1f(yawLoc,yaw);gl.uniform1f(pitchLoc,pitch);gl.uniform1f(distanceLoc,distance);
-              gl.clearColor(.035,.055,.095,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,mesh.length/6);requestAnimationFrame(draw);
+              gl.clearColor(.035,.055,.095,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,mesh.length/9);requestAnimationFrame(draw);
             }requestAnimationFrame(draw);
           }catch(error){document.body.insertAdjacentHTML('beforeend','<div id="error"></div>');document.getElementById('error').textContent='Ошибка 3D-предпросмотра: '+error.message;}
         })();
