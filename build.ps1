@@ -65,12 +65,12 @@ try {
     $project = Join-Path $root 'LiveDeskEngine/LiveDeskEngine.csproj'
     $publishArguments = @(
         'publish', $project, '-c', $Configuration, '-r', 'win-x64',
-        '--self-contained', 'true', "-p:Version=$Version", '-o', $publish
+        '--self-contained', 'true', '-p', "Version=$Version", '-o', $publish
     )
     Invoke-Checked -Program 'dotnet' -Arguments $publishArguments
     $diagnosticArguments = @(
         'publish', 'DesktopDiagnostic/DesktopDiagnostic.csproj', '-c', $Configuration,
-        '-r', 'win-x64', '--self-contained', 'true', "-p:Version=$Version", '-o', $diagnostics
+        '-r', 'win-x64', '--self-contained', 'true', '-p', "Version=$Version", '-o', $diagnostics
     )
     Invoke-Checked -Program 'dotnet' -Arguments $diagnosticArguments
     Copy-Item -LiteralPath (Join-Path $diagnostics 'DesktopDiagnostic.exe') -Destination $dist -Force
