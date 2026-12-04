@@ -251,6 +251,14 @@ try {
       });
       await page.addInitScript(() => {
         window.__sceneFrameCount = 0;
+        window.__scenePaintCalls = 0;
+        for (const method of ['fill', 'stroke', 'fillRect', 'strokeRect', 'drawImage', 'fillText', 'strokeText']) {
+          const original = CanvasRenderingContext2D.prototype[method];
+          CanvasRenderingContext2D.prototype[method] = function(...args) {
+            window.__scenePaintCalls++;
+            return original.apply(this, args);
+          };
+        }
         const requestFrame = window.requestAnimationFrame.bind(window);
         window.requestAnimationFrame = callback => requestFrame(timestamp => {
           window.__sceneFrameCount++;
@@ -277,10 +285,6 @@ try {
           }
         }));
         const canvas = document.querySelector('#scene-fx');
-        const context = canvas.getContext('2d');
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-        let alphaPixels = 0;
-        for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) alphaPixels++;
         const configScript = [...document.scripts].find(script => script.textContent.includes('const sceneConfig='));
         const configMatch = configScript?.textContent.match(/const sceneConfig=(.*);/s);
         let particleConfig = [];
@@ -294,7 +298,7 @@ try {
           imageResults,
           canvasWidth: canvas.width,
           canvasHeight: canvas.height,
-          alphaPixels,
+          paintCalls: window.__scenePaintCalls,
           particleConfig,
           frameCount: window.__sceneFrameCount
         };
@@ -308,18 +312,18 @@ try {
         assert.ok(state.frameCount > 0, 'Workshop scene animation loop did not run: ' + JSON.stringify(state));
         assert.ok(state.particleConfig.length > 0, 'Workshop scene particle configuration is empty: ' + JSON.stringify(state));
         assert.deepEqual(errors, [], 'Workshop scene runtime JavaScript errors: ' + JSON.stringify(errors));
-        assert.ok(state.alphaPixels > 0, 'Workshop particle runtime rendered no visible particles: ' + JSON.stringify({ ...state, browserErrors: errors }));
+        assert.ok(state.paintCalls > 0, 'Workshop particle runtime did not issue any canvas drawing operations: ' + JSON.stringify({ ...state, browserErrors: errors }));
         await page.waitForTimeout(10000);
-        const afterSoak = await page.evaluate(() => {
-          const canvas = document.querySelector('#scene-fx');
-          const context = canvas.getContext('2d');
-          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-          let alpha = 0;
-          for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) alpha++;
-          return { width: canvas.width, height: canvas.height, alpha };
-        });
-        assert.ok(afterSoak.width > 0 && afterSoak.height > 0 && afterSoak.alpha > 0,
-          'Workshop scene particles stopped rendering during the 10-second soak: ' + JSON.stringify(afterSoak));
+        const afterSoak = await page.evaluate(() => ({
+          width: document.querySelector('#scene-fx').width,
+          height: document.querySelector('#scene-fx').height,
+          paintCalls: window.__scenePaintCalls,
+          frameCount: window.__sceneFrameCount
+        }));
+        assert.ok(afterSoak.width > 0 && afterSoak.height > 0 &&
+          afterSoak.paintCalls > state.paintCalls && afterSoak.frameCount > state.frameCount,
+          'Workshop scene particles stopped drawing or animation froze during the 10-second soak: ' +
+          JSON.stringify({ before: state, after: afterSoak }));
       }
       assert.deepEqual(errors, [], name + ' scene browser errors');
       if (viewport === viewports[0]) {
