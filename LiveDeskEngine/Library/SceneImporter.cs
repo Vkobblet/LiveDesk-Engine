@@ -302,9 +302,10 @@ internal static class SceneImporter
             using var definition = package.ReadJson(safe);
             JsonElement renderer = Get(definition.RootElement, "renderer");
             JsonElement emitter = Get(definition.RootElement, "emitter");
-            if (renderer.ValueKind != JsonValueKind.Array || renderer.GetArrayLength() == 0 ||
-                emitter.ValueKind != JsonValueKind.Array || emitter.GetArrayLength() == 0 ||
-                !renderer.EnumerateArray().Any(entry => GetString(entry, "name") is "sprite" or "spritetrail"))
+            bool hasSpriteRenderer = renderer.ValueKind == JsonValueKind.Array &&
+                renderer.EnumerateArray().Any(entry => GetString(entry, "name") is "sprite" or "spritetrail");
+            if (emitter.ValueKind != JsonValueKind.Array || emitter.GetArrayLength() == 0 ||
+                !hasSpriteRenderer && kind != "shafts")
                 return false;
         }
         catch (Exception error) when (error is InvalidDataException or JsonException or EndOfStreamException)
