@@ -132,7 +132,11 @@ Section "LiveDesk Engine"
   SetRegView 64
   SetOutPath "$INSTDIR\app"
   ClearErrors
-  File /r "${PUBLISH}/*"
+  ; Resolve the publish directory first so both Windows and POSIX makensis
+  ; expand a local wildcard instead of parsing a mixed-separator path.
+  !cd "${PUBLISH}"
+  File /r "*"
+  !cd "${__FILEDIR__}"
   IfErrors file_error
 !ifdef ONLINE_PACKAGE
   ${If} $PortableMode == 1
