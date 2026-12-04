@@ -27,7 +27,7 @@ internal static class ObjSmoke
         using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
         {
             using (var writer = new StreamWriter(zip.CreateEntry("models/mesh.obj").Open()))
-                writer.Write("v 0 0 0\\nv 1 0 0\\nv 0 1 0\\nf 1 2 3\\n");
+                writer.Write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
             zip.CreateEntry("models/albedo.png");
         }
         Wallpaper archived = await importer.Import(archive);
