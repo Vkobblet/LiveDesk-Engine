@@ -138,6 +138,7 @@ internal sealed class WallpaperEngine : IDisposable
         lastError = null;
         synchronizationFailures = 0;
         retryBlocked = false;
+        dirty = false;
         Invalidate();
         StateChanged?.Invoke();
     }
@@ -497,6 +498,7 @@ internal sealed class WallpaperEngine : IDisposable
         testAssignment = null;
         synchronizationFailures = 0;
         retryBlocked = false;
+        dirty = false;
         Invalidate();
     }
 
@@ -507,6 +509,7 @@ internal sealed class WallpaperEngine : IDisposable
         lastError = null;
         synchronizationFailures = 0;
         retryBlocked = false;
+        dirty = false;
         Invalidate();
     }
 
