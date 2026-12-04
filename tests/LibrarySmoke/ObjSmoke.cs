@@ -19,7 +19,7 @@ internal static class ObjSmoke
             f -4 -3 -2 -1
             """);
         Wallpaper wallpaper = await importer.Import(model);
-        await ExportVisualFixture("obj-basic", wallpaper);
+        ExportVisualFixture("obj-basic", wallpaper);
         string html = await File.ReadAllTextAsync(wallpaper.File);
         Check(html.Contains("WebGL 2", StringComparison.Ordinal) &&
             html.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) &&
@@ -86,7 +86,7 @@ internal static class ObjSmoke
             f 1/1 2/2 3/3
             """);
         Wallpaper texturedWallpaper = await importer.Import(texturedModel);
-        await ExportVisualFixture("obj-textured", texturedWallpaper);
+        ExportVisualFixture("obj-textured", texturedWallpaper);
         string texturedHtml = await File.ReadAllTextAsync(texturedWallpaper.File);
         Check(texturedHtml.Contains("data:image/png;base64,", StringComparison.Ordinal) &&
             texturedHtml.Contains("aUv", StringComparison.Ordinal) &&
@@ -164,7 +164,7 @@ internal static class ObjSmoke
         });
         await File.WriteAllTextAsync(gltfPath, gltfJson);
         Wallpaper gltfWallpaper = await importer.Import(gltfPath);
-        await ExportVisualFixture("gltf-static", gltfWallpaper);
+        ExportVisualFixture("gltf-static", gltfWallpaper);
         string gltfHtml = await File.ReadAllTextAsync(gltfWallpaper.File);
         int gltfMeshStart = gltfHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
         int gltfMeshEnd = gltfHtml.IndexOf(",groups=", gltfMeshStart, StringComparison.Ordinal);
@@ -217,7 +217,7 @@ internal static class ObjSmoke
         string glbPath = Path.Combine(directory, "triangle.glb");
         await File.WriteAllBytesAsync(glbPath, glbBytes);
         Wallpaper glbWallpaper = await importer.Import(glbPath);
-        await ExportVisualFixture("glb-static", glbWallpaper);
+        ExportVisualFixture("glb-static", glbWallpaper);
         string glbHtml = await File.ReadAllTextAsync(glbWallpaper.File);
         int glbMeshStart = glbHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
         int glbMeshEnd = glbHtml.IndexOf(",groups=", glbMeshStart, StringComparison.Ordinal);
@@ -325,11 +325,11 @@ internal static class ObjSmoke
         if (!condition) throw new Exception("FAIL " + description);
         Console.WriteLine("PASS " + description);
     }
-    private static async Task ExportVisualFixture(string name, Wallpaper wallpaper)
+    private static void ExportVisualFixture(string name, Wallpaper wallpaper)
     {
         string? output = Environment.GetEnvironmentVariable("LIVEDESK_VISUAL_FIXTURES");
         if (string.IsNullOrWhiteSpace(output)) return;
         Directory.CreateDirectory(output);
-        await File.Copy(wallpaper.File, Path.Combine(output, name + ".html"), overwrite: true);
+        File.Copy(wallpaper.File, Path.Combine(output, name + ".html"), overwrite: true);
     }
 }
