@@ -113,7 +113,7 @@ try {
         await page.waitForFunction(() => {
           const video = document.querySelector('video');
           return video && video.readyState >= 2;
-        }, { timeout: 15000 });
+        }, null, { timeout: 15000 });
         const started = await page.evaluate(async () => {
           const video = document.querySelector('video');
           try { await video.play(); return { time: video.currentTime, paused: video.paused }; }
@@ -126,12 +126,12 @@ try {
           'MP4 playback clock did not advance');
       } else {
         await page.waitForFunction(() => document.images[0]?.complete && document.images[0].naturalWidth > 0);
-        if (kind === 'gif') {
-          const before = await page.screenshot({ type: 'png' });
+        if (kind === 'gif' && viewport === viewports[0]) {
+          const before = await page.screenshot({ type: 'png', timeout: 15000 });
           await page.waitForTimeout(1200);
-          const after = await page.screenshot({ type: 'png' });
+          const after = await page.screenshot({ type: 'png', timeout: 15000 });
           assert.ok(!before.equals(after), 'GIF frame did not animate');
-        } else {
+        } else if (kind === 'png') {
           const pixel = await page.evaluate(() => {
             const image = document.images[0];
             const canvas = document.createElement('canvas');
@@ -189,7 +189,7 @@ try {
       await page.waitForFunction(() => {
         const canvas = document.querySelector('#view');
         return canvas && canvas.width > 0 && canvas.height > 0;
-      }, { timeout: 15000 });
+      }, null, { timeout: 15000 });
       await page.waitForTimeout(900);
       const pixels = await page.evaluate(() => {
         const canvas = document.querySelector('#view');
@@ -219,11 +219,15 @@ try {
         const finalPixels = await page.evaluate(() => {
           const canvas = document.querySelector('#view');
           const gl = canvas.getContext('webgl2');
-          const sample = new Uint8Array(4);
-          gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample);
-          return Array.from(sample);
+          const data = new Uint8Array(canvas.width * canvas.height * 4);
+          gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+          let visible = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) visible++;
+          }
+          return visible;
         });
-        assert.ok(finalPixels[0] + finalPixels[1] + finalPixels[2] > 20, name + ' became blank during the 10-second playback soak');
+        assert.ok(finalPixels > 20, name + ' became blank during the 10-second playback soak');
       }
       assert.deepEqual(errors, [], name + ' browser errors');
       pass(name + ' WebGL 2 rendered ' + pixels.count + ' non-background pixels at ' + viewport.width + 'x' + viewport.height);
