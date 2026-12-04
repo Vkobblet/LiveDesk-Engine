@@ -35,8 +35,10 @@ internal static class SceneTexture
                 break;
             case "TEXB0004":
                 int format = input.ReadInt32();
-                if (input.ReadInt32() == 1 || format < 0) throw Unsupported();
-                embedded = true;
+                if (input.ReadInt32() == 1) throw Unsupported();
+                // A negative format marks a regular compressed GPU texture payload,
+                // while non-negative formats identify an embedded image stream.
+                embedded = format >= 0;
                 break;
             default:
                 throw Unsupported();
