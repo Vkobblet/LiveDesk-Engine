@@ -63,10 +63,16 @@ Push-Location $root
 try {
     $bootstrap = Get-VerifiedWebView $WebViewBootstrapper 'https://go.microsoft.com/fwlink/?linkid=2124703' 'MicrosoftEdgeWebview2Setup.exe'
     $project = Join-Path $root 'LiveDeskEngine/LiveDeskEngine.csproj'
-    Invoke-Checked 'dotnet' @('publish', $project, '-c', $Configuration, '-r', 'win-x64',
-        '--self-contained', 'true', ('-p:Version=' + $Version), '-o', $publish)
-    Invoke-Checked 'dotnet' @('publish', 'DesktopDiagnostic/DesktopDiagnostic.csproj', '-c', $Configuration,
-        '-r', 'win-x64', '--self-contained', 'true', ('-p:Version=' + $Version), '-o', $diagnostics)
+    $publishArguments = @(
+        'publish', $project, '-c', $Configuration, '-r', 'win-x64',
+        '--self-contained', 'true', "-p:Version=$Version", '-o', $publish
+    )
+    Invoke-Checked -Program 'dotnet' -Arguments $publishArguments
+    $diagnosticArguments = @(
+        'publish', 'DesktopDiagnostic/DesktopDiagnostic.csproj', '-c', $Configuration,
+        '-r', 'win-x64', '--self-contained', 'true', "-p:Version=$Version", '-o', $diagnostics
+    )
+    Invoke-Checked -Program 'dotnet' -Arguments $diagnosticArguments
     Copy-Item -LiteralPath (Join-Path $diagnostics 'DesktopDiagnostic.exe') -Destination $dist -Force
     Copy-Item -LiteralPath 'DesktopDiagnostic/README.md' -Destination (Join-Path $package 'DesktopDiagnostic.md')
     $nsisArguments = @("/DOUTPUT=$setup", "/DPUBLISH=$publish", "/DAPP_VERSION=$Version", "/DAPP_VERSION_NUM=$numericVersion")
