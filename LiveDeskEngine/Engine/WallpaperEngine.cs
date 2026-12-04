@@ -76,7 +76,7 @@ internal sealed class WallpaperEngine : IDisposable
         if (enabled && store.Settings.AudioReactive) audio.Start();
     }
     public string? LastError => lastError;
-    public string? ApplyStatus => lastError ?? (outputs.Count > 0 ? stage : null);
+    public string? ApplyStatus => lastError ?? (store.Settings.Assignments.Count > 0 ? stage : null);
     public event Action? StateChanged;
     public event Action? NextRequested;
     public event Action? ActivateRequested;
