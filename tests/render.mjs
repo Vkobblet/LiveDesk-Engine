@@ -91,14 +91,14 @@ try {
       const capture = viewport === viewports[0];
       let before = null;
       if (capture) {
-        before = await capture(page);
+        before = await captureFrame(page);
         assert.ok(before.length > 1500, name + ' rendered a blank or tiny frame');
       }
       if (name !== 'editor') {
         await page.evaluate(() => Object.assign(window.liveDesk, { x: .92, y: .15, audio: .8, speed: 1.75 }));
         await page.waitForTimeout(650);
         if (capture) {
-          const after = await capture(page);
+          const after = await captureFrame(page);
           assert.ok(!before.equals(after), name + ' did not produce changing frames');
         }
       }
