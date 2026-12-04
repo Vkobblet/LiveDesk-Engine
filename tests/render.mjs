@@ -157,10 +157,11 @@ try {
     assert.ok(result.pixel[2] > 80, 'Unity WebGL canvas rendered a black frame: ' + JSON.stringify(result));
     assert.equal(result.glError, 0, 'Unity WebGL renderer returned an error');
     assert.match(result.policy, /wasm-unsafe-eval/, 'Wallpaper CSP does not allow WebAssembly compilation');
-    const before = await page.screenshot({ type: 'png', timeout: 15000 });
-    await page.waitForTimeout(650);
-    const after = await page.screenshot({ type: 'png', timeout: 15000 });
-    assert.ok(!before.equals(after), 'Unity WebGL animation did not advance');
+    const beforeFrames = result.frameCount;
+    await page.waitForFunction(previous => Number(document.querySelector('#unity-canvas')?.dataset.frames || 0) > previous,
+      beforeFrames, { timeout: 5000 });
+    const afterFrames = await page.locator('#unity-canvas').getAttribute('data-frames');
+    assert.ok(Number(afterFrames) > beforeFrames, 'Unity WebGL animation did not advance');
     assert.deepEqual(errors, [], 'Unity WebGL browser errors');
     await save(page, 'unity-webgl-' + viewports[0].width + 'x' + viewports[0].height);
     pass('Unity WebGL project loaded .data and WebAssembly, and rendered animated WebGL frames');
