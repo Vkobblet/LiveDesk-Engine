@@ -31,7 +31,7 @@ function fail(message) {
   report.push('FAIL ' + message);
   throw new Error(message);
 }
-async function capture(page) {
+async function captureFrame(page) {
   const data = await page.evaluate(() => {
     const canvas = [...document.querySelectorAll('canvas')].find(item => item.width > 0 && item.height > 0);
     if (!canvas) return null;
@@ -41,7 +41,7 @@ async function capture(page) {
   return page.screenshot({ type: 'png', timeout: 30000, animations: 'disabled' });
 }
 async function save(page, name) {
-  await writeFile(path.join(output, name + '.png'), await capture(page));
+  await writeFile(path.join(output, name + '.png'), await captureFrame(page));
 }
 async function collectErrors(page, errors) {
   page.on('pageerror', error => errors.push(String(error)));
