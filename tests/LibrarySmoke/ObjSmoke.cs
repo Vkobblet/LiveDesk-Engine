@@ -89,13 +89,17 @@ internal static class ObjSmoke
         using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
         {
             using (var writer = new StreamWriter(zip.CreateEntry("models/mesh.obj").Open()))
-                writer.Write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
-            zip.CreateEntry("models/albedo.png");
+                writer.Write("mtllib mesh.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl painted\nf 1/1 2/2 3/3\n");
+            using (var writer = new StreamWriter(zip.CreateEntry("models/mesh.mtl").Open()))
+                writer.Write("newmtl painted\nmap_Kd albedo.png\n");
+            using (var texture = zip.CreateEntry("models/albedo.png").Open())
+                await texture.WriteAsync(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
         }
         Wallpaper archived = await importer.Import(archive);
         string archivedHtml = await File.ReadAllTextAsync(archived.File);
-        Check(archivedHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal),
-            "ZIP projects with one OBJ mesh and accompanying texture assets import as 3D scenes");
+        Check(archivedHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) &&
+            archivedHtml.Contains("data:image/png;base64,", StringComparison.Ordinal),
+            "ZIP projects resolve adjacent OBJ, MTL and embedded texture assets into a 3D scene");
 
         string invalid = Path.Combine(directory, "invalid-model.obj");
         await File.WriteAllTextAsync(invalid, "v 0 0 0\nf 1 2 3\n");
