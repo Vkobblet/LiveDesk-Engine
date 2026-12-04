@@ -89,6 +89,43 @@ internal static class ObjSmoke
             texturedHtml.Contains("texture(uTexture", StringComparison.Ordinal),
             "OBJ imports UV coordinates and embeds a safe MTL map_Kd texture into its WebGL renderer");
 
+        string multiMaterialModel = Path.Combine(directory, "multi-material.obj");
+        string multiMaterialFile = Path.Combine(directory, "multi-material.mtl");
+        await File.WriteAllBytesAsync(Path.Combine(directory, "first.png"), Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+        await File.WriteAllBytesAsync(Path.Combine(directory, "second.png"), Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+        await File.WriteAllTextAsync(multiMaterialFile,
+            "newmtl first\nKd 1 1 1\nmap_Kd first.png\nnewmtl second\nKd 1 1 1\nmap_Kd second.png\n");
+        await File.WriteAllTextAsync(multiMaterialModel, """
+            mtllib multi-material.mtl
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            v 1 1 0
+            vt 0 0
+            vt 1 0
+            vt 0 1
+            vt 1 1
+            usemtl first
+            f 1/1 2/2 3/3
+            usemtl second
+            f 2/2 4/4 3/3
+            """);
+        Wallpaper multiMaterialWallpaper = await importer.Import(multiMaterialModel);
+        string multiMaterialHtml = await File.ReadAllTextAsync(multiMaterialWallpaper.File);
+        int groupsStart = multiMaterialHtml.IndexOf("const groups=", StringComparison.Ordinal) + "const groups=".Length;
+        int groupsEnd = multiMaterialHtml.IndexOf(",canvas=", groupsStart, StringComparison.Ordinal);
+        using (JsonDocument groupsJson = JsonDocument.Parse(multiMaterialHtml[groupsStart..groupsEnd]))
+        {
+            JsonElement.ArrayEnumerator groups = groupsJson.RootElement.EnumerateArray();
+            JsonElement[] groupItems = groups.ToArray();
+            Check(groupItems.Length == 2 &&
+                groupItems.All(group => group.GetProperty("TextureData").GetString()?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true) &&
+                multiMaterialHtml.Contains("gl.drawArrays(gl.TRIANGLES,group.start,group.count)", StringComparison.Ordinal),
+                "OBJ renders separate material groups with independent MTL diffuse textures");
+        }
+
         string unsafeMaterial = Path.Combine(directory, "unsafe-texture.mtl");
         string unsafeModel = Path.Combine(directory, "unsafe-texture.obj");
         await File.WriteAllTextAsync(unsafeMaterial, "newmtl bad\nmap_Kd ../outside.png\n");
