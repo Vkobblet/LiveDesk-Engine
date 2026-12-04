@@ -404,7 +404,7 @@ internal static class ObjImporter
           const mesh=__MESH_DATA__,groups=__GROUP_DATA__,canvas=document.getElementById('view'),gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
           if(!gl){document.body.insertAdjacentHTML('beforeend','<div id="error">WebGL 2 недоступен на этом устройстве.</div>');return;}
           const vertex='#version 300 es\nin vec3 aPosition;in vec3 aNormal;in vec3 aColor;in vec2 aUv;uniform mat4 uProjection;uniform float uYaw;uniform float uPitch;uniform float uDistance;out vec3 vNormal;out vec3 vColor;out vec2 vUv;\nvoid main(){float cy=cos(uYaw),sy=sin(uYaw),cx=cos(uPitch),sx=sin(uPitch);vec3 p=vec3(cy*aPosition.x+sy*aPosition.z,aPosition.y,-sy*aPosition.x+cy*aPosition.z);p=vec3(p.x,cx*p.y-sx*p.z,sx*p.y+cx*p.z);vec3 n=vec3(cy*aNormal.x+sy*aNormal.z,aNormal.y,-sy*aNormal.x+cy*aNormal.z);vNormal=vec3(n.x,cx*n.y-sx*n.z,sx*n.y+cx*n.z);vColor=aColor;vUv=aUv;gl_Position=uProjection*vec4(p.x,p.y,p.z-uDistance,1.0);}';
-          const fragment='#version 300 es\nprecision highp float;in vec3 vNormal;in vec3 vColor;in vec2 vUv;uniform sampler2D uTexture;uniform bool uUseTexture;out vec4 outColor;void main(){float l=.24+.76*max(dot(normalize(vNormal),normalize(vec3(-.45,.8,.55))),0.0);vec4 texel=uUseTexture?texture(uTexture,vec2(vUv.x,1.0-vUv.y)):vec4(1.0);outColor=vec4(texel.rgb*vColor*l,texel.a);}';
+          const fragment='#version 300 es\nprecision highp float;in vec3 vNormal;in vec3 vColor;in vec2 vUv;uniform sampler2D uTexture;uniform bool uUseTexture;out vec4 outColor;void main(){vec3 normal=normalize(vNormal)*(gl_FrontFacing?1.0:-1.0);float l=.24+.76*max(dot(normal,normalize(vec3(-.45,.8,.55))),0.0);vec4 texel=uUseTexture?texture(uTexture,vec2(vUv.x,1.0-vUv.y)):vec4(1.0);outColor=vec4(texel.rgb*vColor*l,texel.a);}';
           function makeShader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
           try{
             const program=gl.createProgram();gl.attachShader(program,makeShader(gl.VERTEX_SHADER,vertex));gl.attachShader(program,makeShader(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
@@ -426,7 +426,7 @@ internal static class ObjImporter
               const f=1/Math.tan(Math.PI/8),aspect=w/h,near=.1,far=100;
               gl.uniformMatrix4fv(projection,false,new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,(2*far*near)/(near-far),0]));
               gl.uniform1f(yawLoc,yaw);gl.uniform1f(pitchLoc,pitch);gl.uniform1f(distanceLoc,distance);
-              gl.clearColor(.035,.055,.095,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);
+              gl.clearColor(.035,.055,.095,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
               for(const group of resources){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,group.texture);gl.uniform1i(gl.getUniformLocation(program,'uUseTexture'),group.useTexture?1:0);gl.drawArrays(gl.TRIANGLES,group.start,group.count);}
               requestAnimationFrame(draw);
             }requestAnimationFrame(draw);
