@@ -191,7 +191,7 @@ internal static class SceneSmoke
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        writer.Write(Bytes("TEXV0005\\0TEXI0001\\0"));
+        writer.Write(Bytes("TEXV0005\0TEXI0001\0"));
         writer.Write(format);
         writer.Write(0);
         writer.Write(width);
@@ -199,7 +199,7 @@ internal static class SceneSmoke
         writer.Write(width);
         writer.Write(height);
         writer.Write(0);
-        writer.Write(Bytes("TEXB0004\\0"));
+        writer.Write(Bytes("TEXB0004\0"));
         writer.Write(1);
         writer.Write(-1);
         writer.Write(0);
