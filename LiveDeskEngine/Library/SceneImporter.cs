@@ -198,6 +198,119 @@ internal static class SceneImporter
         return new(path, unsupported.ToArray(), packed?.Version, packed?.ResourceCount);
     }
 
+    private static bool TryReadParticle(ISceneResources package, string path, JsonElement item, out ParticleLayer particle)
+    {
+        particle = default!;
+        string safe;
+        try { safe = ScenePackage.Normalize(path); }
+        catch (InvalidDataException) { return false; }
+        string name = Path.GetFileNameWithoutExtension(safe).ToLowerInvariant();
+        string? kind = name switch
+        {
+            "rainperspective" => "rain",
+            "fog1" => "fog",
+            "leaves2" or "leaves2b" => "leaves",
+            "lightning2" => "lightning",
+            "light_shafts_1" => "shafts",
+            "rain_splashes" or "rain_splashes_droplets" => "splash",
+            "bird" => "bird",
+            _ => null
+        };
+        if (kind is null || !package.Contains(safe)) return false;
+        try
+        {
+            using var definition = package.ReadJson(safe);
+            JsonElement renderer = Get(definition.RootElement, "renderer");
+            JsonElement emitter = Get(definition.RootElement, "emitter");
+            if (renderer.ValueKind != JsonValueKind.Array || renderer.GetArrayLength() == 0 ||
+                emitter.ValueKind != JsonValueKind.Array || emitter.GetArrayLength() == 0 ||
+                !renderer.EnumerateArray().Any(entry => GetString(entry, "name") is "sprite" or "spritetrail"))
+                return false;
+        }
+        catch (Exception error) when (error is InvalidDataException or JsonException or EndOfStreamException)
+        {
+            return false;
+        }
+
+        JsonElement settings = Get(item, "instanceoverride");
+        var origin = Vector(Get(item, "origin"), fallback: double.NaN);
+        var scale = Vector(Get(item, "scale"), fallback: 1);
+        string color = StringValue(Get(settings, "colorn")) ?? "#d9e7f2";
+        if (!color.StartsWith('#') && color.Split(' ').Length == 3)
+        {
+            double[] channels = color.Split(' ').Select(value => Parse(value, 210)).ToArray();
+            color = "#" + string.Concat(channels.Select(value => ((int)Math.Clamp(value, 0, 255)).ToString("x2", CultureInfo.InvariantCulture)));
+        }
+        particle = new(kind, double.IsFinite(origin.X) ? origin.X : 1920,
+            double.IsFinite(origin.Y) ? origin.Y : 1080, scale.X, scale.Y,
+            Math.Clamp(Number(Get(settings, "alpha"), 0.55), 0, 1),
+            Math.Clamp(Number(Get(settings, "count"), 1), 0.05, 4),
+            Math.Clamp(Number(Get(settings, "rate"), 1), 0.05, 10),
+            Math.Clamp(Number(Get(settings, "speed"), 1), 0.05, 5), color);
+        return true;
+    }
+
+    private static ClockLayer ReadClock(JsonElement item, out string? font)
+    {
+        JsonElement text = Get(item, "text");
+        JsonElement properties = Get(text, "scriptproperties");
+        JsonElement format = Get(properties, "use24hFormat");
+        bool use24 = format.ValueKind == JsonValueKind.Object ? Bool(Get(format, "value")) : Bool(format);
+        bool seconds = Bool(Get(properties, "showSeconds"));
+        string delimiter = StringValue(Get(properties, "delimiter")) ?? ":";
+        if (delimiter.Length > 4) delimiter = ":";
+        var origin = Vector(Get(item, "origin"), fallback: 1920);
+        var size = Vector(Get(item, "size"), fallback: 900);
+        var scale = Vector(Get(item, "scale"), fallback: 1);
+        font = GetString(item, "font");
+        return new(origin.X, origin.Y, Dimension(size.X, 900), Dimension(size.Y, 500),
+            scale.X, scale.Y, Math.Clamp(Number(Get(item, "alpha"), 0.7), 0, 1),
+            Math.Clamp(Number(Get(item, "pointsize"), 120), 12, 512),
+            StringValue(Get(item, "color")) ?? "#e6edf5", use24, seconds, delimiter);
+    }
+
+    private static bool TryExportAudio(ISceneResources package, string path, string destination, int index, out string outputName)
+    {
+        outputName = "";
+        try
+        {
+            string safe = ScenePackage.Normalize(path);
+            if (!package.Contains(safe)) return false;
+            string extension = Path.GetExtension(safe).ToLowerInvariant();
+            if (extension is not (".wav" or ".mp3" or ".ogg")) return false;
+            byte[] data = package.Read(safe, 32 * 1024 * 1024);
+            bool valid = extension == ".wav" ? data.AsSpan().StartsWith("RIFF"u8) && data.AsSpan(8).StartsWith("WAVE"u8)
+                : extension == ".mp3" ? data.AsSpan().StartsWith("ID3"u8) || data.Length > 2 && data[0] == 0xff && (data[1] & 0xe0) == 0xe0
+                : data.AsSpan().StartsWith("OggS"u8);
+            if (!valid) return false;
+            outputName = "ambient-" + index.ToString(CultureInfo.InvariantCulture) + extension;
+            File.WriteAllBytes(Path.Combine(destination, outputName), data);
+            return true;
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static string? ExportFont(ISceneResources package, string? font, string destination)
+    {
+        if (font is null) return null;
+        try
+        {
+            string safe = ScenePackage.Normalize(font);
+            if (!safe.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) || !package.Contains(safe)) return null;
+            byte[] data = package.Read(safe, 8 * 1024 * 1024);
+            string output = "scene-font.ttf";
+            File.WriteAllBytes(Path.Combine(destination, output), data);
+            return output;
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     private static bool HasDynamicSettings(JsonElement value) =>
         value.ValueKind == JsonValueKind.Object && value.EnumerateObject().Any(property =>
             property.Name.Equals("script", StringComparison.OrdinalIgnoreCase) ||
