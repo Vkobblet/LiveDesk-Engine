@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Buffers.Binary;
+using System.Text;
 using System.Text.Json;
 using LiveDeskEngine.Library;
 using System.IO.Compression;
@@ -159,6 +160,46 @@ internal static class ObjSmoke
         Check(gltfHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
             gltfHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal),
             "glTF 2.0 static triangle imports into the existing WebGL 2 renderer");
+
+
+        string glbJson = JsonSerializer.Serialize(new
+        {
+            asset = new { version = "2.0" },
+            buffers = new[] { new { byteLength = 42 } },
+            bufferViews = new[]
+            {
+                new { buffer = 0, byteOffset = 0, byteLength = 36 },
+                new { buffer = 0, byteOffset = 36, byteLength = 6 }
+            },
+            accessors = new[]
+            {
+                new { bufferView = 0, componentType = 5126, count = 3, type = "VEC3" },
+                new { bufferView = 1, componentType = 5123, count = 3, type = "SCALAR" }
+            },
+            meshes = new[] { new { primitives = new[] { new { attributes = new { POSITION = 0 }, indices = 1, mode = 4 } } } }
+        });
+        byte[] glbJsonBytes = Encoding.UTF8.GetBytes(glbJson);
+        int jsonChunkLength = (glbJsonBytes.Length + 3) & ~3;
+        int binChunkLength = (gltfBuffer.Length + 3) & ~3;
+        byte[] glbBytes = new byte[12 + 8 + jsonChunkLength + 8 + binChunkLength];
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(0, 4), 0x46546C67);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(4, 4), 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(8, 4), (uint)glbBytes.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(12, 4), (uint)jsonChunkLength);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(16, 4), 0x4E4F534A);
+        glbJsonBytes.CopyTo(glbBytes, 20);
+        Array.Fill(glbBytes, (byte)0x20, 20 + glbJsonBytes.Length, jsonChunkLength - glbJsonBytes.Length);
+        int binHeader = 20 + jsonChunkLength;
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(binHeader, 4), (uint)binChunkLength);
+        BinaryPrimitives.WriteUInt32LittleEndian(glbBytes.AsSpan(binHeader + 4, 4), 0x004E4942);
+        gltfBuffer.CopyTo(glbBytes, binHeader + 8);
+        string glbPath = Path.Combine(directory, "triangle.glb");
+        await File.WriteAllBytesAsync(glbPath, glbBytes);
+        Wallpaper glbWallpaper = await importer.Import(glbPath);
+        string glbHtml = await File.ReadAllTextAsync(glbWallpaper.File);
+        Check(glbHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
+            glbHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal),
+            "GLB v2 binary chunk imports into the existing WebGL 2 renderer");
 
         string unsafeMaterial = Path.Combine(directory, "unsafe-texture.mtl");
         string unsafeModel = Path.Combine(directory, "unsafe-texture.obj");
