@@ -136,6 +136,7 @@ internal static class SceneSmoke
         Wallpaper animated = await importer.Import(animatedPackage);
         string animatedHtml = File.ReadAllText(animated.File);
         Check(animated.CanApply && !animated.PartialScene, "Recognized workshop scene features are installable");
+        Console.WriteLine("ANIMATED SCENE CONFIG " + animatedHtml[animatedHtml.IndexOf("const sceneConfig=")..Math.Min(animatedHtml.Length, animatedHtml.IndexOf("</script>", animatedHtml.IndexOf("const sceneConfig=")))]);
         Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
             animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
             animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
