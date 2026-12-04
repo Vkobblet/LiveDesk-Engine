@@ -1,0 +1,366 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+namespace LiveDeskEngine.Library;
+
+internal static class GltfImporter
+{
+    private const int FileLimit = 64 * 1024 * 1024;
+    private const int BufferLimit = 64 * 1024 * 1024;
+    private const int PrimitiveLimit = 100_000;
+    private sealed record ImageData(byte[] Bytes, string Extension);
+
+    public static string Convert(string input, string destination)
+    {
+        byte[] source = File.ReadAllBytes(input);
+        if (source.Length is < 20 or > FileLimit)
+            throw new InvalidDataException("GLTF/GLB-файл пуст или превышает 64 МиБ.");
+
+        byte[] jsonBytes;
+        byte[]? binaryChunk = null;
+        if (Path.GetExtension(input).Equals(".glb", StringComparison.OrdinalIgnoreCase))
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(0, 4)) != 0x46546C67 ||
+                BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(4, 4)) != 2 ||
+                BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(8, 4)) != source.Length)
+                throw new InvalidDataException("Некорректный заголовок GLB.");
+            int offset = 12;
+            jsonBytes = [];
+            while (offset + 8 <= source.Length)
+            {
+                int length = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(offset, 4)));
+                uint type = BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(offset + 4, 4));
+                offset += 8;
+                if (length < 0 || offset + length > source.Length)
+                    throw new InvalidDataException("Повреждённый блок GLB.");
+                if (type == 0x4E4F534A)
+                {
+                    if (jsonBytes.Length != 0) throw new InvalidDataException("В GLB несколько JSON-блоков.");
+                    jsonBytes = source.AsSpan(offset, length).ToArray();
+                }
+                else if (type == 0x004E4942 && binaryChunk is null)
+                    binaryChunk = source.AsSpan(offset, length).ToArray();
+                offset += length;
+            }
+            if (jsonBytes.Length == 0) throw new InvalidDataException("В GLB отсутствует JSON-блок.");
+        }
+        else jsonBytes = source;
+
+        using JsonDocument document = JsonDocument.Parse(jsonBytes,
+            new JsonDocumentOptions { MaxDepth = 64, CommentHandling = JsonCommentHandling.Skip });
+        JsonElement root = document.RootElement;
+        string directory = Path.GetDirectoryName(Path.GetFullPath(input))!;
+        byte[][] buffers = LoadBuffers(root, directory, binaryChunk);
+        ImageData[] images = LoadImages(root, directory, buffers);
+        JsonElement materials = GetArray(root, "materials");
+        JsonElement textures = GetArray(root, "textures");
+        JsonElement meshes = GetArray(root, "meshes");
+        if (meshes.GetArrayLength() is < 1 or > 10_000)
+            throw new InvalidDataException("GLTF должен содержать от 1 до 10 000 meshes.");
+
+        string work = Path.Combine(destination, "gltf-import-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        try
+        {
+            var obj = new StringBuilder();
+            var mtl = new StringBuilder();
+            int positionBase = 0, uvBase = 0, normalBase = 0, materialCount = 0, primitiveCount = 0;
+            var materialNames = new Dictionary<int, string>();
+            for (int meshIndex = 0; meshIndex < meshes.GetArrayLength(); meshIndex++)
+            {
+                JsonElement primitives = GetArray(meshes[meshIndex], "primitives");
+                foreach (JsonElement primitive in primitives.EnumerateArray())
+                {
+                    if (++primitiveCount > PrimitiveLimit)
+                        throw new InvalidDataException("В GLTF слишком много примитивов.");
+                    int mode = GetInt(primitive, "mode", 4);
+                    if (mode != 4) continue;
+                    JsonElement attributes = Get(primitive, "attributes");
+                    if (!attributes.TryGetProperty("POSITION", out JsonElement positionAccessor))
+                        throw new InvalidDataException("В GLTF-примитиве отсутствует POSITION.");
+                    Vector3Data positions = ReadVec3(root, buffers, positionAccessor.GetInt32());
+                    Vector2Data? uvs = attributes.TryGetProperty("TEXCOORD_0", out JsonElement uvAccessor)
+                        ? ReadVec2(root, buffers, uvAccessor.GetInt32()) : null;
+                    Vector3Data? normals = attributes.TryGetProperty("NORMAL", out JsonElement normalAccessor)
+                        ? ReadVec3(root, buffers, normalAccessor.GetInt32()) : null;
+                    if (uvs is not null && uvs.Values.Length != positions.Values.Length ||
+                        normals is not null && normals.Values.Length != positions.Values.Length)
+                        throw new InvalidDataException("Количество GLTF-атрибутов не совпадает.");
+
+                    int[] indices = primitive.TryGetProperty("indices", out JsonElement indexAccessor)
+                        ? ReadIndices(root, buffers, indexAccessor.GetInt32())
+                        : Enumerable.Range(0, positions.Values.Length).ToArray();
+                    if (indices.Length < 3 || indices.Length % 3 != 0 ||
+                        indices.Any(index => index < 0 || index >= positions.Values.Length))
+                        throw new InvalidDataException("GLTF-примитив содержит некорректные индексы.");
+
+                    int materialIndex = GetInt(primitive, "material", -1);
+                    string materialName = "material_" + materialCount++;
+                    obj.Append("usemtl ").AppendLine(materialName);
+                    if (!materialNames.ContainsKey(materialIndex))
+                    {
+                        materialNames[materialIndex] = materialName;
+                        WriteMaterial(mtl, materialName, materialIndex, materials, textures, images, work);
+                    }
+                    else
+                    {
+                        materialName = materialNames[materialIndex];
+                        obj.Append("usemtl ").AppendLine(materialName);
+                    }
+
+                    foreach (var value in positions.Values)
+                        obj.Append("v ").Append(F(value.X)).Append(' ').Append(F(value.Y)).Append(' ').AppendLine(F(value.Z));
+                    if (uvs is not null)
+                        foreach (var value in uvs.Values)
+                            obj.Append("vt ").Append(F(value.X)).Append(' ').AppendLine(F(value.Y));
+                    if (normals is not null)
+                        foreach (var value in normals.Values)
+                            obj.Append("vn ").Append(F(value.X)).Append(' ').Append(F(value.Y)).Append(' ').AppendLine(F(value.Z));
+
+                    for (int i = 0; i < indices.Length; i += 3)
+                    {
+                        obj.Append("f");
+                        for (int k = 0; k < 3; k++)
+                        {
+                            int index = indices[i + k] + 1;
+                            obj.Append(' ').Append(positionBase + index);
+                            if (uvs is not null && normals is not null)
+                                obj.Append('/').Append(uvBase + index).Append('/').Append(normalBase + index);
+                            else if (uvs is not null)
+                                obj.Append('/').Append(uvBase + index);
+                            else if (normals is not null)
+                                obj.Append("//").Append(normalBase + index);
+                        }
+                        obj.AppendLine();
+                    }
+                    positionBase += positions.Values.Length;
+                    if (uvs is not null) uvBase += uvs.Values.Length;
+                    if (normals is not null) normalBase += normals.Values.Length;
+                }
+            }
+            if (positionBase == 0) throw new InvalidDataException("В GLTF нет поддерживаемых треугольных примитивов.");
+            File.WriteAllText(Path.Combine(work, "model.obj"), "mtllib model.mtl\n" + obj, new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(work, "model.mtl"), mtl.ToString(), new UTF8Encoding(false));
+            return ObjImporter.Convert(Path.Combine(work, "model.obj"), destination);
+        }
+        finally
+        {
+            try { Directory.Delete(work, true); } catch (IOException) { }
+        }
+    }
+
+    private sealed record Vector3Data((float X, float Y, float Z)[] Values);
+    private sealed record Vector2Data((float X, float Y)[] Values);
+
+    private static byte[][] LoadBuffers(JsonElement root, string directory, byte[]? binaryChunk)
+    {
+        JsonElement list = GetArray(root, "buffers");
+        var result = new byte[list.GetArrayLength()][];
+        for (int i = 0; i < result.Length; i++)
+        {
+            JsonElement buffer = list[i];
+            int length = GetInt(buffer, "byteLength", -1);
+            if (length is < 1 or > BufferLimit) throw new InvalidDataException("Размер GLTF buffer недопустим.");
+            byte[] data;
+            if (buffer.TryGetProperty("uri", out JsonElement uriElement))
+                data = ReadUri(uriElement.GetString() ?? "", directory);
+            else if (i == 0 && binaryChunk is not null) data = binaryChunk;
+            else throw new InvalidDataException("В GLTF не найден источник buffer.");
+            if (data.Length < length || data.Length > BufferLimit)
+                throw new InvalidDataException("Длина GLTF buffer не совпадает с объявленной.");
+            result[i] = data;
+        }
+        return result;
+    }
+
+    private static ImageData[] LoadImages(JsonElement root, string directory, byte[][] buffers)
+    {
+        JsonElement list = GetArray(root, "images");
+        var result = new ImageData[list.GetArrayLength()];
+        for (int i = 0; i < result.Length; i++)
+        {
+            JsonElement image = list[i];
+            byte[] bytes;
+            string mime = image.TryGetProperty("mimeType", out JsonElement mimeElement) ? mimeElement.GetString() ?? "" : "";
+            if (image.TryGetProperty("uri", out JsonElement uri))
+            {
+                string value = uri.GetString() ?? "";
+                bytes = ReadUri(value, directory);
+                if (value.StartsWith("data:", StringComparison.Ordinal))
+                    mime = value[5..value.IndexOf(';')];
+            }
+            else if (image.TryGetProperty("bufferView", out JsonElement view))
+            {
+                (byte[] buffer, int offset, int length) = GetBufferView(root, buffers, view.GetInt32());
+                bytes = buffer.AsSpan(offset, length).ToArray();
+            }
+            else throw new InvalidDataException("В GLTF image отсутствует uri или bufferView.");
+            string extension = mime.ToLowerInvariant() switch
+            {
+                "image/png" => ".png",
+                "image/jpeg" => ".jpg",
+                "image/webp" => ".webp",
+                _ => throw new InvalidDataException("GLTF-текстуры должны быть PNG, JPEG или WebP.")
+            };
+            result[i] = new(bytes, extension);
+        }
+        return result;
+    }
+
+    private static void WriteMaterial(StringBuilder output, string name, int index, JsonElement materials,
+        JsonElement textures, ImageData[] images, string directory)
+    {
+        output.Append("newmtl ").AppendLine(name);
+        float r = 1, g = 1, b = 1;
+        if (index >= 0 && index < materials.GetArrayLength())
+        {
+            JsonElement material = materials[index];
+            if (material.TryGetProperty("pbrMetallicRoughness", out JsonElement pbr))
+            {
+                if (pbr.TryGetProperty("baseColorFactor", out JsonElement factor) &&
+                    factor.ValueKind == JsonValueKind.Array && factor.GetArrayLength() >= 3)
+                {
+                    r = Math.Clamp(factor[0].GetSingle(), 0, 1);
+                    g = Math.Clamp(factor[1].GetSingle(), 0, 1);
+                    b = Math.Clamp(factor[2].GetSingle(), 0, 1);
+                }
+                if (pbr.TryGetProperty("baseColorTexture", out JsonElement textureInfo))
+                {
+                    int textureIndex = GetInt(textureInfo, "index", -1);
+                    if (textureIndex >= 0 && textureIndex < textures.GetArrayLength())
+                    {
+                        int imageIndex = GetInt(textures[textureIndex], "source", -1);
+                        if (imageIndex >= 0 && imageIndex < images.Length)
+                        {
+                            ImageData image = images[imageIndex];
+                            string filename = "texture-" + imageIndex + image.Extension;
+                            File.WriteAllBytes(Path.Combine(directory, filename), image.Bytes);
+                            output.Append("map_Kd ").AppendLine(filename);
+                        }
+                    }
+                }
+            }
+        }
+        output.Append("Kd ").Append(F(r)).Append(' ').Append(F(g)).Append(' ').AppendLine(F(b));
+    }
+
+    private static Vector3Data ReadVec3(JsonElement root, byte[][] buffers, int accessor)
+    {
+        (JsonElement a, byte[] data, int offset, int stride) = Accessor(root, buffers, accessor, 3, 5126);
+        var values = new (float, float, float)[a.GetProperty("count").GetInt32()];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = (ReadFloat(data, offset + i * stride), ReadFloat(data, offset + i * stride + 4), ReadFloat(data, offset + i * stride + 8));
+        return new(values);
+    }
+
+    private static Vector2Data ReadVec2(JsonElement root, byte[][] buffers, int accessor)
+    {
+        (JsonElement a, byte[] data, int offset, int stride) = Accessor(root, buffers, accessor, 2, 5126);
+        var values = new (float, float)[a.GetProperty("count").GetInt32()];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = (ReadFloat(data, offset + i * stride), ReadFloat(data, offset + i * stride + 4));
+        return new(values);
+    }
+
+    private static int[] ReadIndices(JsonElement root, byte[][] buffers, int accessor)
+    {
+        if (accessor < 0) throw new InvalidDataException("Некорректный GLTF accessor.");
+        JsonElement a = GetArray(root, "accessors")[accessor];
+        int component = GetInt(a, "componentType", -1);
+        if (!a.TryGetProperty("type", out JsonElement type) || type.GetString() != "SCALAR")
+            throw new InvalidDataException("GLTF indices должны иметь тип SCALAR.");
+        int size = component switch { 5121 => 1, 5123 => 2, 5125 => 4, _ => 0 };
+        if (size == 0) throw new InvalidDataException("Тип GLTF indices не поддерживается.");
+        (byte[] data, int offset, int length) = GetBufferView(root, buffers, GetInt(a, "bufferView", -1));
+        int start = checked(offset + GetInt(a, "byteOffset", 0));
+        int count = GetInt(a, "count", -1);
+        if (count < 1 || count > 3_000_000 || start < offset || start + (long)count * size > offset + length)
+            throw new InvalidDataException("GLTF indices выходят за границы bufferView.");
+        var result = new int[count];
+        for (int i = 0; i < count; i++)
+            result[i] = size switch { 1 => data[start + i], 2 => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(start + i * 2, 2)), _ => checked((int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(start + i * 4, 4))) };
+        return result;
+    }
+
+    private static (JsonElement Accessor, byte[] Data, int Offset, int Stride) Accessor(
+        JsonElement root, byte[][] buffers, int index, int components, int componentType)
+    {
+        JsonElement a = GetArray(root, "accessors")[index];
+        if (GetInt(a, "componentType", -1) != componentType || GetString(a, "type") != (components == 3 ? "VEC3" : "VEC2") ||
+            a.TryGetProperty("sparse", out _))
+            throw new InvalidDataException("Формат GLTF vertex accessor пока не поддерживается.");
+        (byte[] data, int offset, int length) = GetBufferView(root, buffers, GetInt(a, "bufferView", -1));
+        int stride = GetInt(GetArray(root, "bufferViews")[GetInt(a, "bufferView", -1)], "byteStride", components * 4);
+        int start = checked(offset + GetInt(a, "byteOffset", 0));
+        int count = GetInt(a, "count", -1);
+        if (count < 1 || count > 1_000_000 || stride < components * 4 ||
+            start < offset || start + (long)(count - 1) * stride + components * 4 > offset + length)
+            throw new InvalidDataException("GLTF accessor выходит за границы bufferView.");
+        return (a, data, start, stride);
+    }
+
+    private static (byte[] Buffer, int Offset, int Length) GetBufferView(JsonElement root, byte[][] buffers, int index)
+    {
+        JsonElement views = GetArray(root, "bufferViews");
+        if (index < 0 || index >= views.GetArrayLength()) throw new InvalidDataException("Некорректный GLTF bufferView.");
+        JsonElement view = views[index];
+        int bufferIndex = GetInt(view, "buffer", -1);
+        if (bufferIndex < 0 || bufferIndex >= buffers.Length) throw new InvalidDataException("Некорректный GLTF buffer index.");
+        int offset = GetInt(view, "byteOffset", 0);
+        int length = GetInt(view, "byteLength", -1);
+        if (offset < 0 || length < 0 || offset + (long)length > buffers[bufferIndex].Length)
+            throw new InvalidDataException("GLTF bufferView выходит за границы buffer.");
+        return (buffers[bufferIndex], offset, length);
+    }
+
+    private static byte[] ReadUri(string uri, string directory)
+    {
+        if (uri.StartsWith("data:", StringComparison.Ordinal))
+        {
+            int comma = uri.IndexOf(',');
+            if (comma < 0 || !uri[..comma].EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("GLTF data URI должен использовать base64.");
+            try { return System.Convert.FromBase64String(uri[(comma + 1)..]); }
+            catch (FormatException error) { throw new InvalidDataException("Некорректный GLTF data URI.", error); }
+        }
+        string relative = Uri.UnescapeDataString(uri).Replace('/', Path.DirectorySeparatorChar);
+        if (Path.IsPathRooted(relative) || relative.Split(Path.DirectorySeparatorChar).Any(part => part is "." or ".."))
+            throw new InvalidDataException("GLTF не может ссылаться за пределы своей папки.");
+        string path = Path.Combine(directory, relative);
+        if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Не найден безопасный ресурс GLTF: " + uri);
+        var info = new FileInfo(path);
+        if (info.Length is < 1 or > BufferLimit) throw new InvalidDataException("Ресурс GLTF пуст или слишком велик.");
+        return File.ReadAllBytes(path);
+    }
+
+    private static float ReadFloat(byte[] data, int offset) =>
+        BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset, 4)));
+
+    private static string F(float value)
+    {
+        if (!float.IsFinite(value) || Math.Abs(value) > 1_000_000) throw new InvalidDataException("GLTF содержит некорректные координаты.");
+        return value.ToString("R", CultureInfo.InvariantCulture);
+    }
+
+    private static JsonElement Get(JsonElement element, string key) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(key, out JsonElement value)
+            ? value : throw new InvalidDataException("GLTF: отсутствует " + key + ".");
+
+    private static JsonElement GetArray(JsonElement element, string key)
+    {
+        JsonElement value = Get(element, key);
+        if (value.ValueKind != JsonValueKind.Array) throw new InvalidDataException("GLTF: " + key + " должен быть массивом.");
+        return value;
+    }
+
+    private static int GetInt(JsonElement element, string key, int fallback) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(key, out JsonElement value) &&
+        value.TryGetInt32(out int result) ? result : fallback;
+
+    private static string? GetString(JsonElement element, string key) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(key, out JsonElement value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}
