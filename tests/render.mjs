@@ -295,8 +295,7 @@ try {
           canvasHeight: canvas.height,
           alphaPixels,
           particleConfig,
-          frameCount: window.__sceneFrameCount,
-          browserErrors: errors
+          frameCount: window.__sceneFrameCount
         };
       });
       assert.ok(state.viewBox && state.svgWidth > 0 && state.svgHeight > 0, name + ' SVG scene has no visible viewport: ' + JSON.stringify(state));
@@ -308,7 +307,7 @@ try {
         assert.ok(state.frameCount > 0, 'Workshop scene animation loop did not run: ' + JSON.stringify(state));
         assert.ok(state.particleConfig.length > 0, 'Workshop scene particle configuration is empty: ' + JSON.stringify(state));
         assert.deepEqual(errors, [], 'Workshop scene runtime JavaScript errors: ' + JSON.stringify(state.browserErrors));
-        assert.ok(state.alphaPixels > 0, 'Workshop particle runtime rendered no visible particles: ' + JSON.stringify(state));
+        assert.ok(state.alphaPixels > 0, 'Workshop particle runtime rendered no visible particles: ' + JSON.stringify({ ...state, browserErrors: errors }));
         await page.waitForTimeout(10000);
         const afterSoak = await page.evaluate(() => {
           const canvas = document.querySelector('#scene-fx');
