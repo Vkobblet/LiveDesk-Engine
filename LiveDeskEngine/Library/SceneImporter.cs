@@ -117,7 +117,7 @@ internal static class SceneImporter
                             case "foliagesway": foliageSway = true; break;
                             case "depthparallax": depthParallax = true; break;
                             case "opacity": case "blur": case "clouds": break;
-                            case "": break;
+                            case "": unsupported.Add("Неизвестный эффект сцены"); break;
                             default: unsupported.Add("Шейдерный эффект: " + effectName); break;
                         }
                     }
