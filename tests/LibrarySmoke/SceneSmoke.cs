@@ -129,7 +129,8 @@ internal static class SceneSmoke
                 : """{"renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""";
             animatedFiles.Add(($"particles/presets/{particle}.json", Bytes(definition)));
         }
-        animatedFiles.Add(("particles/workshop/2478413376/Bird.json", Bytes("""{"renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
+        animatedFiles.Add(("particles/workshop/2478413376/Bird.json", Bytes("""{"material":"materials/workshop/2478413376/particle/halo_1.json","renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
+        animatedFiles.Add(("materials/workshop/2478413376/particle/halo_1.json", Bytes("""{"passes":[{"textures":["workshop/2478413376/particle/bird sprite sheet"]}]}""")));
         animatedFiles.Add(("materials/workshop/2478413376/particle/bird sprite sheet.tex", MakeEmbeddedPngTexture()));
         WritePackage(animatedPackage, animatedFiles.ToArray());
         Wallpaper animated = await importer.Import(animatedPackage);
