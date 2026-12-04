@@ -23,6 +23,17 @@ internal static class ObjSmoke
         Check(File.Exists(wallpaper.File) && wallpaper.File.EndsWith("index.html", StringComparison.Ordinal),
             "OBJ conversion produces a local, self-contained scene document");
 
+        string materialModel = Path.Combine(directory, "material-model.obj");
+        string materialFile = Path.Combine(directory, "material-model.mtl");
+        await File.WriteAllTextAsync(materialFile, "newmtl ruby\nKd 1.0 0.0 0.0\n");
+        await File.WriteAllTextAsync(materialModel, "mtllib material-model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl ruby\nf 1 2 3\n");
+        Wallpaper materialWallpaper = await importer.Import(materialModel);
+        string materialHtml = await File.ReadAllTextAsync(materialWallpaper.File);
+        Check(materialHtml.Contains("aColor", StringComparison.Ordinal) &&
+            materialHtml.Contains("vColor", StringComparison.Ordinal) &&
+            materialHtml.Contains("1,0,0", StringComparison.Ordinal),
+            "OBJ imports MTL diffuse colors into per-vertex WebGL material colors");
+
         string archive = Path.Combine(directory, "obj-project.zip");
         using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
         {
