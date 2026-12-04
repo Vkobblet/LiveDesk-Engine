@@ -1,4 +1,4 @@
-# LiveDesk Engine 1.5.0 Alpha 1
+# LiveDesk Engine 1.5.0 Beta 1
 
 На Windows 11 25H2 первым шагом запустите отдельный DesktopDiagnostic.exe. Инструкция находится в [DesktopDiagnostic/README.md](DesktopDiagnostic/README.md).
 Приложение для живых обоев на Windows 10 x64 (сборка 19041 и новее) и Windows 11 x64. Интерфейс доступен на русском и английском. Для воспроизведения используются WPF, Win32 и Microsoft WebView2. Библиотека, назначения и настройки хранятся в SQLite.
