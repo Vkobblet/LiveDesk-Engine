@@ -239,7 +239,7 @@ internal static class SceneImporter
           let scaleX=1,scaleY=1,last=0,lightningAt=performance.now()+9000,flash=0,birdAt=performance.now()+12000,bird=null;
           const systems=sceneConfig.particles.map(config=>({config,items:[],timer:0}));
           const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-          function resize(){const dpr=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.round(canvas.clientWidth*dpr);canvas.height=Math.round(canvas.clientHeight*dpr);scaleX=canvas.width/width;scaleY=canvas.height/height;}
+          function resize(){const dpr=Math.min(devicePixelRatio||1,1.25,2560/Math.max(1,canvas.clientWidth),1440/Math.max(1,canvas.clientHeight));canvas.width=Math.round(canvas.clientWidth*dpr);canvas.height=Math.round(canvas.clientHeight*dpr);scaleX=canvas.width/width;scaleY=canvas.height/height;}
           new ResizeObserver(resize).observe(canvas);resize();
           function spawn(system){
             const c=system.config,kind=c.kind;
@@ -272,7 +272,7 @@ internal static class SceneImporter
           }
           requestAnimationFrame(frame);
           const clock=document.getElementById('scene-clock');
-          if(clock){function tick(){const d=new Date();let h=d.getHours();const use24=clock.dataset.format24==='true';const suffix=!use24?(h>=12?' PM':' AM'):'';if(!use24){h%=12;if(h===0)h=12;}let value=String(h).padStart(2,'0')+clock.dataset.delimiter+String(d.getMinutes()).padStart(2,'0');if(clock.dataset.seconds==='true')value+=clock.dataset.delimiter+String(d.getSeconds()).padStart(2,'0');clock.textContent=value+suffix;};tick();setInterval(tick,500);}
+          if(clock){function tick(){const d=new Date();let h=d.getHours();const use24=clock.dataset.format24==='true';const suffix='';if(!use24){h%=12;if(h===0)h=12;}let value=String(h).padStart(2,'0')+clock.dataset.delimiter+String(d.getMinutes()).padStart(2,'0');if(clock.dataset.seconds==='true')value+=clock.dataset.delimiter+String(d.getSeconds()).padStart(2,'0');clock.textContent=value+suffix;};tick();setInterval(tick,500);}
           document.querySelectorAll('.scene-audio').forEach(audio=>{audio.volume=.18;audio.play().catch(()=>{});});
           const root=document.getElementById('scene-root');if(root&&sceneConfig.cameraParallax){addEventListener('pointermove',e=>{const x=(e.clientX/innerWidth-.5)*8,y=(e.clientY/innerHeight-.5)*8;root.style.transform='translate('+x+'px,'+y+'px) scale(1.004)';},{passive:true});}
         })();
