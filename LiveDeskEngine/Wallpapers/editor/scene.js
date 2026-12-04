@@ -205,6 +205,124 @@ function drawEffects(layer, w, h, t, state) {
     }
     return;
   }
+  const kind = c.kind;
+  const extended = ["Bubbles","Embers","Smoke","Clouds","Lightning","Comets","MeteorShower","Plasma","Lava","Matrix","DigitalRain","Circuit","HexGrid","Waveform","Equalizer","Rings","Ripples","Vortex","Tunnel","Fractal","Mandala","NeonGrid","CityLights","Ocean","Underwater","Leaves","Petals","Sakura","Dandelions","Dust","Confetti","Bokeh","Geometric","Orbs","Energy","Spectrum"];
+  if (extended.includes(kind)) {
+    const n = Math.floor((kind === "Matrix" || kind === "DigitalRain" ? 42 : 72) * state.quality);
+    const pulse = .5 + .5 * Math.sin(t * 1.8);
+    const glow = (color, blur = 12) => { ctx.shadowColor = color; ctx.shadowBlur = blur; };
+    if (["Smoke","Clouds","Plasma","Lava","Ocean","Underwater","Energy"].includes(kind)) {
+      const colors = kind === "Lava" ? ["#ff3b18","#ffb02e"] : kind === "Ocean" || kind === "Underwater" ? ["#087eaa","#42e6ce"] : kind === "Energy" ? ["#f65cff","#5af4ff"] : ["#6178ff","#54e8c0"];
+      for (let i = 0; i < 9; i++) {
+        const x = (random(i + 12) * 1.5 - .25 + t * (kind === "Smoke" ? .012 : .004)) % 1.5 * w;
+        const y = h * (.18 + random(i + 33) * .68) + Math.sin(t * .35 + i) * h * .04;
+        const radius = w * (.12 + random(i + 4) * .18);
+        const g = ctx.createRadialGradient(x,y,0,x,y,radius);
+        g.addColorStop(0, colors[i % 2] + (kind === "Smoke" ? "55" : "88"));
+        g.addColorStop(1, colors[i % 2] + "00");
+        ctx.fillStyle = g;
+        ctx.fillRect(x-radius,y-radius,radius*2,radius*2);
+      }
+      return;
+    }
+    if (kind === "Matrix" || kind === "DigitalRain") {
+      ctx.font = Math.max(10, Math.floor(w / 75)) + "px monospace";
+      ctx.fillStyle = kind === "Matrix" ? "#65ff9a" : c.color;
+      for (let i = 0; i < 48; i++) {
+        const x = i * w / 48;
+        const y = ((random(i + 90) * h + t * (55 + random(i) * 100)) % (h + 160)) - 100;
+        ctx.globalAlpha = .25 + random(i + 3) * .7;
+        for (let j = 0; j < 5; j++) ctx.fillText(kind === "Matrix" ? String.fromCharCode(0x30a0 + Math.floor(random(i*j+7)*90)) : (random(i*j+8) > .5 ? "1" : "0"), x, y - j * 18);
+      }
+      return;
+    }
+    if (kind === "Waveform" || kind === "Equalizer" || kind === "Spectrum") {
+      const bars = 64;
+      ctx.lineWidth = kind === "Waveform" ? 2.5 : 1;
+      ctx.strokeStyle = c.color;
+      ctx.fillStyle = c.color;
+      glow(c.color, 14);
+      if (kind === "Waveform") {
+        ctx.beginPath();
+        for (let i = 0; i <= bars * 3; i++) {
+          const x = i / (bars * 3) * w;
+          const y = h * .5 + Math.sin(i * .09 + t * 3) * h * (.08 + state.audio * c.audio * .24) * Math.sin(i / (bars*3) * Math.PI);
+          if (!i) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        }
+        ctx.stroke();
+      } else {
+        for (let i = 0; i < bars; i++) {
+          const value = .08 + random(i + Math.floor(t * 4)) * .72 + state.audio * c.audio * .5;
+          const bh = Math.min(.95, value) * h * .65;
+          const x = i * w / bars;
+          ctx.globalAlpha = .45 + value * .5;
+          ctx.fillRect(x, h - bh, Math.max(1,w/bars-2), bh);
+        }
+      }
+      ctx.shadowBlur = 0;
+      return;
+    }
+    if (["Rings","Ripples","Vortex","Tunnel","Mandala","Fractal","Geometric","NeonGrid","HexGrid","Circuit"].includes(kind)) {
+      ctx.strokeStyle = c.color;
+      ctx.fillStyle = c.color;
+      ctx.lineWidth = kind === "Circuit" ? 2 : 1.4;
+      glow(c.color, 10);
+      const cx = w/2, cy = h/2;
+      if (kind === "NeonGrid") {
+        for(let i=-12;i<=12;i++){ctx.beginPath();ctx.moveTo(cx+i*42,0);ctx.lineTo(cx+i*42,h);ctx.stroke();ctx.beginPath();ctx.moveTo(0,cy+i*42);ctx.lineTo(w,cy+i*42);ctx.stroke();}
+      } else if (kind === "HexGrid" || kind === "Circuit") {
+        const step=kind==="HexGrid"?42:80;
+        for(let y=0;y<h+step;y+=step) for(let x=0;x<w+step;x+=step) {
+          ctx.beginPath();
+          if(kind==="HexGrid"){for(let a=0;a<6;a++){const px=x+Math.cos(a*Math.PI/3)*20,py=y+Math.sin(a*Math.PI/3)*20;if(!a)ctx.moveTo(px,py);else ctx.lineTo(px,py);}ctx.closePath();ctx.stroke();}
+          else {ctx.moveTo(x,y);ctx.lineTo(x+step*.5,y);ctx.lineTo(x+step*.5,y+step*.5);ctx.lineTo(x+step,y+step*.5);ctx.stroke();}
+        }
+      } else {
+        const rings = kind==="Mandala"||kind==="Fractal"?12:18;
+        for(let i=0;i<rings;i++){
+          const radius = (i+1)/rings*Math.min(w,h)*.48;
+          const rotation=t*(kind==="Vortex"?.3:.08)+i*.03;
+          ctx.globalAlpha=.15+i/rings*.65;
+          ctx.beginPath();
+          if(kind==="Mandala"||kind==="Fractal"||kind==="Geometric"){
+            const sides=kind==="Mandala"?12:kind==="Fractal"?3:6;
+            for(let j=0;j<=sides;j++){const a=j*Math.PI*2/sides+rotation;const rr=radius*(kind==="Fractal"&&j%2?.55:1);const x=cx+Math.cos(a)*rr,y=cy+Math.sin(a)*rr;if(!j)ctx.moveTo(x,y);else ctx.lineTo(x,y);}
+          } else ctx.arc(cx,cy,radius,0,Math.PI*2);
+          ctx.stroke();
+        }
+      }
+      ctx.shadowBlur=0;
+      return;
+    }
+    if (kind === "Lightning") {
+      for(let bolt=0;bolt<3;bolt++){
+        let x=w*(.2+random(bolt+Math.floor(t*1.5))*.6), y=0;
+        ctx.beginPath();ctx.moveTo(x,y);
+        while(y<h*.8){x+=(random(Math.floor(y)+bolt+Math.floor(t*3))-.5)*w*.12;y+=h*.09;ctx.lineTo(x,y);}
+        ctx.strokeStyle="#b9eaff";ctx.lineWidth=2+state.audio*c.audio*3;glow("#72caff",18);ctx.stroke();
+      }
+      ctx.shadowBlur=0;return;
+    }
+    if (kind === "CityLights") {
+      for(let i=0;i<60;i++){const x=i*w/60,y=h*(.55+random(i+8)*.35),height=h*(.04+random(i+9)*.25);ctx.globalAlpha=.3+random(i+Math.floor(t*2))*.7;ctx.fillStyle=i%3?"#ffd879":"#83dfff";ctx.fillRect(x,y-height,Math.max(2,w/80),height);}
+      return;
+    }
+    for(let i=0;i<n;i++){
+      const seed=i+Math.floor(t*(kind==="Embers"||kind==="Comets"||kind==="MeteorShower"?5:1));
+      let x=random(seed*7+21)*w, y=((random(seed*3+44)+t*(kind==="Bubbles"?.06:kind==="Embers"?.11:.025))%1)*h;
+      const radius=2+random(seed+5)*7;
+      if(kind==="Bubbles"){y=h-(y%h);ctx.globalAlpha=.2+random(seed+3)*.5;ctx.strokeStyle="#a5f2ff";ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.stroke();continue;}
+      if(kind==="Comets"||kind==="MeteorShower"){ctx.strokeStyle="#d8eaff";ctx.lineWidth=1+radius/3;ctx.globalAlpha=.7;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-w*.07,y+h*.06);ctx.stroke();continue;}
+      if(kind==="Leaves"||kind==="Petals"||kind==="Sakura"||kind==="Dandelions"){ctx.save();ctx.translate(x,y);ctx.rotate(t*.4+random(seed)*6);ctx.fillStyle=kind==="Leaves"?"#83c96b":kind==="Dandelions"?"#fff4ad":"#ffb8d5";ctx.globalAlpha=.5+random(seed+2)*.5;ctx.beginPath();ctx.ellipse(0,0,radius*1.7,radius*.7,0,0,Math.PI*2);ctx.fill();ctx.restore();continue;}
+      if(kind==="Confetti"){ctx.fillStyle=["#ff6584","#ffd166","#6ee7d2","#8f91ff"][i%4];ctx.globalAlpha=.8;ctx.save();ctx.translate(x,y);ctx.rotate(t+i);ctx.fillRect(-radius,-radius/2,radius*2,radius);ctx.restore();continue;}
+      if(kind==="Bokeh"||kind==="Orbs"){const g=ctx.createRadialGradient(x,y,0,x,y,radius*4);g.addColorStop(0,c.color+"aa");g.addColorStop(1,c.color+"00");ctx.fillStyle=g;ctx.globalAlpha=.65;ctx.beginPath();ctx.arc(x,y,radius*4,0,Math.PI*2);ctx.fill();continue;}
+      if(kind==="Dust"){ctx.fillStyle="#ffffff";ctx.globalAlpha=.2+random(seed)*.5;ctx.fillRect(x,y,1.5,1.5);continue;}
+      if(kind==="Embers"){ctx.fillStyle="#ff9b43";glow("#ff632e",12);} else {ctx.fillStyle=c.color;glow(c.color,8);}
+      ctx.globalAlpha=.35+random(seed+8)*.6;
+      ctx.beginPath();ctx.arc(x,y,radius*(1+state.audio*c.audio*.2),0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+    }
+    return;
+  }
   const rain = c.kind === 'Rain';
   const snow = c.kind === 'Snow';
   for (let i = 0; i < count; i++) {
