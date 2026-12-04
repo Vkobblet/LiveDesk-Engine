@@ -124,7 +124,12 @@ internal static class SceneSmoke
             ("sounds/rain sound.wav", wav)
         };
         foreach (string particle in new[] {"rainperspective","fog1","leaves2","lightning2","light_shafts_1","rain_splashes"})
-            animatedFiles.Add(($"particles/presets/{particle}.json", Bytes("""{"renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
+        {
+            string definition = particle == "light_shafts_1"
+                ? """{"emitter":[{"name":"sphererandom","rate":1}]}"""
+                : """{"renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""";
+            animatedFiles.Add(($"particles/presets/{particle}.json", Bytes(definition)));
+        }
         animatedFiles.Add(("particles/workshop/2478413376/Bird.json", Bytes("""{"renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
         WritePackage(animatedPackage, animatedFiles.ToArray());
         Wallpaper animated = await importer.Import(animatedPackage);
