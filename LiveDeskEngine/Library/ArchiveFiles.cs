@@ -9,7 +9,7 @@ internal static class ArchiveFiles
     private sealed record Entry(string Name, long Length, bool Directory, bool Unsafe, uint? Crc, Func<Stream> Open);
     private static readonly HashSet<string> Media = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".html", ".htm",
+        ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".bmp", ".html", ".htm",
         ".js", ".mjs", ".css", ".json", ".glsl", ".frag", ".vert", ".woff", ".woff2",
         ".wav", ".mp3", ".ogg", ".webp", ".avif", ".svg", ".wasm", ".obj", ".gltf", ".glb"
     };
