@@ -306,7 +306,7 @@ try {
         if (viewport === viewports[0]) await save(page, 'scene-workshop-before-particle-assert-' + viewport.width + 'x' + viewport.height);
         assert.ok(state.frameCount > 0, 'Workshop scene animation loop did not run: ' + JSON.stringify(state));
         assert.ok(state.particleConfig.length > 0, 'Workshop scene particle configuration is empty: ' + JSON.stringify(state));
-        assert.deepEqual(errors, [], 'Workshop scene runtime JavaScript errors: ' + JSON.stringify(state.browserErrors));
+        assert.deepEqual(errors, [], 'Workshop scene runtime JavaScript errors: ' + JSON.stringify(errors));
         assert.ok(state.alphaPixels > 0, 'Workshop particle runtime rendered no visible particles: ' + JSON.stringify({ ...state, browserErrors: errors }));
         await page.waitForTimeout(10000);
         const afterSoak = await page.evaluate(() => {
