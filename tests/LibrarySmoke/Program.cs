@@ -40,6 +40,15 @@ boundedHistory.Record(2);
 boundedHistory.Record(3);
 Check(boundedHistory.Undo(4) == 3 && boundedHistory.Undo(3) == 2 && !boundedHistory.CanUndo,
     "Scene editor history retains only the newest 2 undo snapshots");
+Check(SceneLayerOrder.DestinationIndex(1, 3, false, 4) == 2 &&
+    SceneLayerOrder.DestinationIndex(1, 3, true, 4) == 3,
+    "Dragging a layer above or below another layer calculates the correct position");
+Check(SceneLayerOrder.DestinationIndex(1, -1, false, 4) == 3 &&
+    SceneLayerOrder.DestinationIndex(3, -1, false, 4) == 3,
+    "Dropping a layer in the empty list area moves it to the end");
+Check(SceneLayerOrder.DestinationIndex(3, 1, true, 4) == 2 &&
+    SceneLayerOrder.DestinationIndex(0, 1, false, 4) == 0,
+    "Layer reordering accounts for the source item shifting the target index");
 
 Check(WallpaperPlayback.ForOutput(false, true, false, false, false, false) == new WallpaperPlayback(true, false),
     "Battery, manual and per-app pause retain the last frame");

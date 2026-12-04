@@ -15,5 +15,6 @@
     <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
     <PackageReference Include="SharpCompress" Version="0.50.12" />
       <Compile Include="../../LiveDeskEngine/Views/SceneHistory.cs" Link="Views/SceneHistory.cs" />
+    <Compile Include="../../LiveDeskEngine/Views/SceneLayerOrder.cs" Link="Views/SceneLayerOrder.cs" />
   </ItemGroup>
 </Project>

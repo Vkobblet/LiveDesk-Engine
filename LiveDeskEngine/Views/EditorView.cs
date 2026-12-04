@@ -66,6 +66,7 @@ internal sealed class EditorView : StackPanel, IDisposable
     private bool restoring;
     private bool historyPending;
     private SceneProject? lastHistoryState;
+    private Point dragStart;
 
     public EditorView(MainWindow owner, Store store, Importer importer, WallpaperEngine engine)
     {
@@ -115,11 +116,50 @@ internal sealed class EditorView : StackPanel, IDisposable
             }
         }));
         Children.Add(commands);
-        layers = new ListBox { Height = 112, ItemsSource = model, DisplayMemberPath = "Kind" };
+        layers = new ListBox
+        {
+            Height = 112,
+            ItemsSource = model,
+            DisplayMemberPath = "Kind",
+            AllowDrop = true,
+            ToolTip = T("Перетащите слой, чтобы изменить порядок.", "Drag a layer to change its order.")
+        };
         Children.Add(layers);
         properties = new StackPanel();
         Children.Add(properties);
         layers.SelectionChanged += (_, _) => ShowLayer();
+        layers.PreviewMouseLeftButtonDown += (_, e) => dragStart = e.GetPosition(layers);
+        layers.PreviewMouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed) return;
+            var item = ItemsControl.ContainerFromElement(layers, e.OriginalSource as DependencyObject) as ListBoxItem;
+            if (item?.DataContext is not SceneLayer source) return;
+            var position = e.GetPosition(layers);
+            if (Math.Abs(position.X - dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(position.Y - dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            DragDrop.DoDragDrop(item, source, DragDropEffects.Move);
+        };
+        layers.DragOver += (_, e) =>
+        {
+            e.Effects = e.Data.GetDataPresent(typeof(SceneLayer)) ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        };
+        layers.Drop += (_, e) =>
+        {
+            if (e.Data.GetData(typeof(SceneLayer)) is not SceneLayer source) return;
+            int from = model.IndexOf(source);
+            if (from < 0) return;
+            var target = ItemsControl.ContainerFromElement(layers, e.OriginalSource as DependencyObject) as ListBoxItem;
+            int targetIndex = target?.DataContext is SceneLayer targetLayer ? model.IndexOf(targetLayer) : -1;
+            if (targetIndex < -1) return;
+            bool afterTarget = target is not null && e.GetPosition(target).Y >= target.ActualHeight / 2;
+            int to = SceneLayerOrder.DestinationIndex(from, targetIndex, afterTarget, model.Count);
+            if (from == to) return;
+            model.Move(from, to);
+            layers.SelectedItem = source;
+            TrackChange();
+            e.Handled = true;
+        };
         model.Add(new SceneLayer { Kind = "Particles", Motion = .4, Parallax = .4 });
         model.Add(new SceneLayer { Kind = "Clock", Color = "#f4edff", Motion = 0, Glow = .45 });
         layers.SelectedIndex = 1;
