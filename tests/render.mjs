@@ -100,6 +100,65 @@ try {
     }
   }
 
+  // Unity WebGL project archive: project.json entry, Build/*.data and real WebAssembly startup.
+  {
+    const unityRoot = path.join(fixtures, 'unity-webgl');
+    const page = await browser.newPage({ viewport: viewports[0] });
+    const errors = [];
+    await collectErrors(page, errors);
+    await page.route('https://unity.local/**', async route => {
+      const url = new URL(route.request().url());
+      const relative = url.pathname.replace(/^\\/+/, '');
+      const file = path.join(unityRoot, relative);
+      const extension = path.extname(file).toLowerCase();
+      const types = {
+        '.html': 'text/html; charset=utf-8',
+        '.js': 'text/javascript; charset=utf-8',
+        '.data': 'application/octet-stream',
+        '.wasm': 'application/wasm',
+        '.gif': 'image/gif'
+      };
+      try {
+        await route.fulfill({ body: await readFile(file), contentType: types[extension] || 'application/octet-stream' });
+      } catch {
+        await route.fulfill({ status: 404, body: 'Missing Unity WebGL resource: ' + relative });
+      }
+    });
+    await page.goto('https://unity.local/index.html');
+    await page.waitForFunction(() => window.__unityResult?.answer === 42, null, { timeout: 15000 });
+    const result = await page.evaluate(() => {
+      const canvas = document.querySelector('#unity-canvas');
+      const gl = canvas.getContext('webgl2');
+      const pixel = new Uint8Array(4);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return {
+        answer: window.__unityResult.answer,
+        dataBytes: window.__unityResult.dataBytes,
+        frameCount: Number(canvas.dataset.frames || 0),
+        canvasWidth: canvas.width,
+        canvasHeight: canvas.height,
+        pixel: Array.from(pixel),
+        glError: gl.getError(),
+        policy: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || ''
+      };
+    });
+    assert.equal(result.answer, 42, 'Unity WebAssembly export did not execute');
+    assert.ok(result.dataBytes > 0, 'Unity .data payload was not loaded');
+    assert.ok(result.canvasWidth > 0 && result.canvasHeight > 0 && result.frameCount >= 1,
+      'Unity WebGL canvas did not start rendering: ' + JSON.stringify(result));
+    assert.ok(result.pixel[2] > 80, 'Unity WebGL canvas rendered a black frame: ' + JSON.stringify(result));
+    assert.equal(result.glError, 0, 'Unity WebGL renderer returned an error');
+    assert.match(result.policy, /wasm-unsafe-eval/, 'Wallpaper CSP does not allow WebAssembly compilation');
+    const before = await page.screenshot({ type: 'png', timeout: 15000 });
+    await page.waitForTimeout(650);
+    const after = await page.screenshot({ type: 'png', timeout: 15000 });
+    assert.ok(!before.equals(after), 'Unity WebGL animation did not advance');
+    assert.deepEqual(errors, [], 'Unity WebGL browser errors');
+    await save(page, 'unity-webgl-' + viewports[0].width + 'x' + viewports[0].height);
+    pass('Unity WebGL project loaded .data and WebAssembly, and rendered animated WebGL frames');
+    await page.close();
+  }
+
   // Bundled real media files: decoding, animation/playback and visible non-empty output.
   const diagnostic = path.join(base, 'diagnostic');
   for (const viewport of [viewports[0], viewports[1], viewports[3]]) {
