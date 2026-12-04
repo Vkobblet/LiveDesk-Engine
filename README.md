@@ -17,6 +17,7 @@ On Windows 10 version 2004 or later or Windows 11 x64, extract the release ZIP a
 | AVI | Conversion through Windows media components where supported |
 | PNG, JPEG, GIF | Image playback |
 | HTML/CSS/JavaScript | Isolated local web wallpaper |
+| OBJ | Experimental WebGL 2 3D mesh preview; geometry and normals, without MTL textures or skeletal animation |
 | ZIP/RAR/7Z, project.json, scene.pkg, scene.json | Import and inspection. Original scene playback is experimental and incomplete |
 | Built-in scene editor | 50 selectable layer types, including 45 animated visual effects; image/video/text/clock/GLSL layers, adjustable motion, parallax, audio response, glow and layer duplication |
 

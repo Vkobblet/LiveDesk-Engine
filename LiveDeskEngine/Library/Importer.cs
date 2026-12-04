@@ -14,6 +14,7 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
     private static readonly HashSet<string> MediaTypes = new(StringComparer.OrdinalIgnoreCase)
         { ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".html", ".htm" };
     private static readonly HashSet<string> ArchiveTypes = new(StringComparer.OrdinalIgnoreCase) { ".zip", ".rar", ".7z" };
+    private static readonly HashSet<string> ModelTypes = new(StringComparer.OrdinalIgnoreCase) { ".obj" };
     private static readonly HttpClient Http = new(new HttpClientHandler
         { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(45) };
 
@@ -47,6 +48,7 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
             {
                 result = await ImportDirectory(Path.GetDirectoryName(Path.GetFullPath(source))!, directory, token, external: true);
             }
+            else if (ModelTypes.Contains(extension)) result = await ConvertObj(source, directory, token);
             else result = new(await CopyMedia(source, directory, extension, move, token));
 
             if (Path.GetDirectoryName(result.File) == Path.Combine(directory, "scene") &&
@@ -106,10 +108,16 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
             entry ??= ResolveFile(root, "index.html");
             if (entry is null && !external && type is null)
             {
-                string[] files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-                    .Where(file => MediaTypes.Contains(Path.GetExtension(file)) &&
-                        !Path.GetFileName(file).StartsWith("preview.", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
-                if (files.Length == 1) entry = files[0];
+                string[] models = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                    .Where(file => ModelTypes.Contains(Path.GetExtension(file))).Take(2).ToArray();
+                if (models.Length == 1) entry = models[0];
+                else
+                {
+                    string[] files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                        .Where(file => MediaTypes.Contains(Path.GetExtension(file)) &&
+                            !Path.GetFileName(file).StartsWith("preview.", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                    if (files.Length == 1) entry = files[0];
+                }
             }
             if (entry is null) throw new InvalidDataException("В архиве не найден файл обоев.");
             string extension = Path.GetExtension(entry).ToLowerInvariant();
@@ -118,6 +126,7 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
                 if (external) throw new InvalidDataException("Упакуйте внешний веб-проект вместе с его ресурсами в ZIP.");
                 result = entry;
             }
+            else if (ModelTypes.Contains(extension)) result = (await ConvertObj(entry, destination, token)).File;
             else result = await CopyMedia(entry, destination, extension, move: false, token);
         }
 
@@ -133,6 +142,14 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         if (!external && !result.StartsWith(staged + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             Directory.Delete(staged, true);
         return new(result, title, details with { Description = description ?? "", Preview = previewName });
+    }
+
+    private static async Task<ImportResult> ConvertObj(string model, string destination, CancellationToken token)
+    {
+        string renderDirectory = Path.Combine(destination, "scene");
+        Directory.CreateDirectory(renderDirectory);
+        string html = await Task.Run(() => ObjImporter.Convert(model, renderDirectory), token);
+        return new(html, Details: new(Description: "3D OBJ mesh rendered with WebGL 2"));
     }
 
     private static async Task<ImportResult> ConvertScene(string package, string destination, bool loose, CancellationToken token)
@@ -202,7 +219,7 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         return output;
     }
 
-    internal static bool IsWallpaperDownload(string extension) => MediaTypes.Contains(extension) || ArchiveTypes.Contains(extension) ||
+    internal static bool IsWallpaperDownload(string extension) => MediaTypes.Contains(extension) || ModelTypes.Contains(extension) || ArchiveTypes.Contains(extension) ||
         extension.Equals(".pkg", StringComparison.OrdinalIgnoreCase);
 
     public async Task<Wallpaper> Download(string link, IProgress<DownloadProgress>? progress = null, CancellationToken token = default)

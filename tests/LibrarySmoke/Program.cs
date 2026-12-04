@@ -90,6 +90,7 @@ try
         await Reject(() => importer.Import(duplicate), "Rejects duplicate case-insensitive paths");
         Check(store.List().Count == 9 && Directory.GetDirectories(store.Media).Length == 1, "Failed imports remove staged files");
         await SceneSmoke.Run(importer, store, sandbox);
+        await ObjSmoke.Run(importer, store, sandbox);
         await VsThemesSmoke.Run();
         await UpdateSmoke.Run(sandbox);
     }

@@ -3,7 +3,7 @@ name: LiveDesk Windows preview
 on:
   push:
     branches: [main, develop, "feature/**", "fix/**", "beta-*"]
-    tags: ["v*-alpha.*", "v*-beta.*", "v*-rc.*"]
+    tags: ["v*-alpha.*", "v*-beta.*", "v*-rc.*", "beta-*-alpha-*"]
   pull_request:
   workflow_dispatch:
 
@@ -40,10 +40,16 @@ jobs:
         shell: pwsh
         run: |
           $version = ''
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^beta-([0-9]+)-alpha-([0-9]+)$') {
+            $version = "1.5.0-beta.$($Matches[1])-alpha.$($Matches[2])"
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
             $version = $env:GITHUB_REF_NAME -replace '^v', ''
           } elseif ($env:GITHUB_REF_TYPE -eq 'branch' -and $env:GITHUB_REF_NAME.StartsWith('beta-')) {
-            $version = $env:GITHUB_REF_NAME -replace '^beta-v?', ''
+            if ($env:GITHUB_REF_NAME -match '^beta-([0-9]+)-alpha-([0-9]+)$') {
+              $version = "1.5.0-beta.$($Matches[1])-alpha.$($Matches[2])"
+            } else {
+              $version = $env:GITHUB_REF_NAME -replace '^beta-v?', ''
+            }
           }
           if ($version) { ./build.ps1 -GoogleDrivePackage -Version $version }
           else { ./build.ps1 -GoogleDrivePackage }
@@ -71,16 +77,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          if [[ "${GITHUB_REF}" == refs/heads/beta-* ]]; then
-            version="${GITHUB_REF_NAME#beta-}"
+          if [[ "${GITHUB_REF_TYPE}" == tag && "${GITHUB_REF_NAME}" =~ ^beta-([0-9]+)-alpha-([0-9]+)$ ]]; then
+            tag="${GITHUB_REF_NAME}"
+            title="Beta ${BASH_REMATCH[1]} – Alpha ${BASH_REMATCH[2]}"
           else
-            version="${GITHUB_REF_NAME#v}"
+            if [[ "${GITHUB_REF}" == refs/heads/beta-* ]]; then
+              version="${GITHUB_REF_NAME#beta-}"
+            else
+              version="${GITHUB_REF_NAME#v}"
+            fi
+            version="${version#v}"
+            tag="v${version}"
+            title="${tag}"
           fi
-          version="${version#v}"
-          tag="v${version}"
           assets=(dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/*_Online_Setup.exe dist/DesktopDiagnostic.exe tests-report.txt)
           if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release edit "${tag}" --repo "${GITHUB_REPOSITORY}" --title "${title}" --prerelease
             gh release upload "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
           else
-            gh release create "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --prerelease --generate-notes
+            gh release create "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --title "${title}" --prerelease --generate-notes
           fi
