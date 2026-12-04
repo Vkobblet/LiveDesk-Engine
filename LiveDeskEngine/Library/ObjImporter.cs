@@ -12,7 +12,8 @@ internal static class ObjImporter
     private const int TextureLimit = 4 * 1024 * 1024;
     private const int TriangleLimit = 500_000;
     private readonly record struct Corner(int Position, int TexCoord, int Normal);
-    private sealed record Material(Vector3 Color, string? TexturePath);
+    private sealed record Material(Vector3 Color, string? TextureData);
+    private sealed record MeshGroup(int Start, int Count, string? TextureData);
 
     public static string Convert(string input, string destination)
     {
@@ -23,9 +24,12 @@ internal static class ObjImporter
         var positions = new List<Vector3>();
         var texCoords = new List<Vector2>();
         var normals = new List<Vector3>();
-        var materials = LoadMaterials(input, out string? textureData);
+        var materials = LoadMaterials(input);
         var vertices = new List<float>();
+        var groups = new List<MeshGroup>();
         Vector3 currentColor = new(.30f, .58f, .91f);
+        string? currentTexture = null;
+        int groupStart = 0;
         int triangles = 0;
         using (var reader = new StreamReader(input, new UTF8Encoding(false, true), true))
         {
@@ -58,7 +62,20 @@ internal static class ObjImporter
                     }
                     else if (fields[0] == "usemtl" && fields.Length >= 2)
                     {
-                        if (materials.TryGetValue(fields[1], out Material? material)) currentColor = material.Color;
+                        if (vertices.Count > groupStart)
+                            groups.Add(new(groupStart / 11, vertices.Count / 11 - groupStart / 11, currentTexture));
+                        groupStart = vertices.Count;
+                        string materialName = string.Join(" ", fields.Skip(1));
+                        if (materials.TryGetValue(materialName, out Material? material))
+                        {
+                            currentColor = material.Color;
+                            currentTexture = material.TextureData;
+                        }
+                        else
+                        {
+                            currentColor = new(.30f, .58f, .91f);
+                            currentTexture = null;
+                        }
                     }
                     else if (fields[0] == "f" && fields.Length >= 4)
                     {
@@ -82,10 +99,12 @@ internal static class ObjImporter
 
         if (positions.Count == 0 || triangles == 0)
             throw new InvalidDataException("В OBJ не найдена геометрия с гранями.");
+        if (vertices.Count > groupStart)
+            groups.Add(new(groupStart / 11, vertices.Count / 11 - groupStart / 11, currentTexture));
         Normalize(vertices);
         string html = Html
             .Replace("__MESH_DATA__", JsonSerializer.Serialize(vertices), StringComparison.Ordinal)
-            .Replace("__TEXTURE_DATA__", JsonSerializer.Serialize(textureData ?? ""), StringComparison.Ordinal);
+            .Replace("__GROUP_DATA__", JsonSerializer.Serialize(groups), StringComparison.Ordinal);
         if (Encoding.UTF8.GetByteCount(html) > 7 * 1024 * 1024)
             throw new InvalidDataException("Предпросмотр OBJ превышает 7 МиБ. Уменьшите модель или размер текстуры.");
         Directory.CreateDirectory(destination);
@@ -94,61 +113,60 @@ internal static class ObjImporter
         return output;
     }
 
-    private static Dictionary<string, Material> LoadMaterials(string input, out string? textureData)
+    private static Dictionary<string, Material> LoadMaterials(string input)
     {
         var materials = new Dictionary<string, Material>(StringComparer.Ordinal);
-        textureData = null;
         string directory = Path.GetDirectoryName(Path.GetFullPath(input))!;
         foreach (string line in File.ReadLines(input))
         {
             string trimmed = line.Trim();
             if (!trimmed.StartsWith("mtllib ", StringComparison.Ordinal)) continue;
-            string name = trimmed[7..].Trim().Trim('"');
-            if (name.Length == 0 || name != Path.GetFileName(name))
-                throw new InvalidDataException("MTL должен находиться рядом с OBJ-файлом.");
-            string path = Path.Combine(directory, name);
-            if (!File.Exists(path)) continue;
-            RejectReparsePoint(path, "MTL");
-            if (new FileInfo(path).Length > MaterialLimit)
-                throw new InvalidDataException("MTL превышает 4 МиБ.");
-
-            string? current = null;
-            Vector3 color = new(.30f, .58f, .91f);
-            string? currentTexture = null;
-            foreach (string materialLine in File.ReadLines(path))
+            string[] libraries = trimmed[7..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string library in libraries)
             {
-                if (materialLine.Length > 16_384) continue;
-                string value = materialLine.Trim();
-                if (value.Length == 0 || value[0] == '#') continue;
-                string[] fields = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (fields.Length >= 2 && fields[0] == "newmtl")
+                string name = library.Trim('"');
+                if (name.Length == 0 || name != Path.GetFileName(name))
+                    throw new InvalidDataException("MTL должен находиться рядом с OBJ-файлом.");
+                string path = Path.Combine(directory, name);
+                if (!File.Exists(path)) continue;
+                RejectReparsePoint(path, "MTL");
+                if (new FileInfo(path).Length > MaterialLimit)
+                    throw new InvalidDataException("MTL превышает 4 МиБ.");
+
+                string? current = null;
+                Vector3 color = new(.30f, .58f, .91f);
+                string? currentTexture = null;
+                foreach (string materialLine in File.ReadLines(path))
                 {
-                    if (current is not null) materials[current] = new(color, currentTexture);
-                    current = fields[1];
-                    color = new(.30f, .58f, .91f);
-                    currentTexture = null;
-                }
-                else if (fields.Length >= 4 && fields[0] == "Kd" && current is not null)
-                {
-                    try
+                    if (materialLine.Length > 16_384) continue;
+                    string value = materialLine.Trim();
+                    if (value.Length == 0 || value[0] == '#') continue;
+                    string[] fields = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                    if (fields.Length >= 2 && fields[0] == "newmtl")
                     {
-                        color = new(Math.Clamp(Parse(fields[1]), 0, 1),
-                            Math.Clamp(Parse(fields[2]), 0, 1), Math.Clamp(Parse(fields[3]), 0, 1));
+                        if (current is not null) materials[current] = new(color, currentTexture);
+                        current = string.Join(" ", fields.Skip(1));
+                        color = new(.30f, .58f, .91f);
+                        currentTexture = null;
                     }
-                    catch (FormatException) { }
+                    else if (fields.Length >= 4 && fields[0] == "Kd" && current is not null)
+                    {
+                        try
+                        {
+                            color = new(Math.Clamp(Parse(fields[1]), 0, 1),
+                                Math.Clamp(Parse(fields[2]), 0, 1), Math.Clamp(Parse(fields[3]), 0, 1));
+                        }
+                        catch (FormatException) { }
+                    }
+                    else if (value.StartsWith("map_Kd ", StringComparison.Ordinal) && current is not null)
+                    {
+                        string mapName = ParseMapPath(value[7..].Trim());
+                        string mapPath = ResolveSafeTexture(directory, mapName);
+                        currentTexture = ReadTextureDataUri(mapPath);
+                    }
                 }
-                else if (value.StartsWith("map_Kd ", StringComparison.Ordinal) && current is not null)
-                {
-                    string mapName = ParseMapPath(value[7..].Trim());
-                    string mapPath = ResolveSafeTexture(directory, mapName);
-                    string data = ReadTextureDataUri(mapPath);
-                    if (textureData is not null && textureData != data)
-                        throw new InvalidDataException("В этой версии OBJ поддерживается одна общая карта map_Kd на модель.");
-                    textureData = data;
-                    currentTexture = mapPath;
-                }
+                if (current is not null) materials[current] = new(color, currentTexture);
             }
-            if (current is not null) materials[current] = new(color, currentTexture);
         }
         return materials;
     }
@@ -383,7 +401,7 @@ internal static class ObjImporter
         </style></head><body><canvas id="view"></canvas><div id="hint">3D · WebGL 2 · перетаскивание — вращение · колесо — масштаб</div>
         <script>
         (() => {
-          const mesh=__MESH_DATA__,textureSource=__TEXTURE_DATA__,canvas=document.getElementById('view'),gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
+          const mesh=__MESH_DATA__,groups=__GROUP_DATA__,canvas=document.getElementById('view'),gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
           if(!gl){document.body.insertAdjacentHTML('beforeend','<div id="error">WebGL 2 недоступен на этом устройстве.</div>');return;}
           const vertex='#version 300 es\nin vec3 aPosition;in vec3 aNormal;in vec3 aColor;in vec2 aUv;uniform mat4 uProjection;uniform float uYaw;uniform float uPitch;uniform float uDistance;out vec3 vNormal;out vec3 vColor;out vec2 vUv;\nvoid main(){float cy=cos(uYaw),sy=sin(uYaw),cx=cos(uPitch),sx=sin(uPitch);vec3 p=vec3(cy*aPosition.x+sy*aPosition.z,aPosition.y,-sy*aPosition.x+cy*aPosition.z);p=vec3(p.x,cx*p.y-sx*p.z,sx*p.y+cx*p.z);vec3 n=vec3(cy*aNormal.x+sy*aNormal.z,aNormal.y,-sy*aNormal.x+cy*aNormal.z);vNormal=vec3(n.x,cx*n.y-sx*n.z,sx*n.y+cx*n.z);vColor=aColor;vUv=aUv;gl_Position=uProjection*vec4(p.x,p.y,p.z-uDistance,1.0);}';
           const fragment='#version 300 es\nprecision highp float;in vec3 vNormal;in vec3 vColor;in vec2 vUv;uniform sampler2D uTexture;uniform bool uUseTexture;out vec4 outColor;void main(){float l=.24+.76*max(dot(normalize(vNormal),normalize(vec3(-.45,.8,.55))),0.0);vec4 texel=uUseTexture?texture(uTexture,vec2(vUv.x,1.0-vUv.y)):vec4(1.0);outColor=vec4(texel.rgb*vColor*l,texel.a);}';
@@ -394,8 +412,7 @@ internal static class ObjImporter
             const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mesh),gl.STATIC_DRAW);
             const stride=44,p=gl.getAttribLocation(program,'aPosition'),n=gl.getAttribLocation(program,'aNormal'),c=gl.getAttribLocation(program,'aColor'),uv=gl.getAttribLocation(program,'aUv');
             gl.enableVertexAttribArray(p);gl.vertexAttribPointer(p,3,gl.FLOAT,false,stride,0);gl.enableVertexAttribArray(n);gl.vertexAttribPointer(n,3,gl.FLOAT,false,stride,12);gl.enableVertexAttribArray(c);gl.vertexAttribPointer(c,3,gl.FLOAT,false,stride,24);gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,stride,36);
-            const texture=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-            let useTexture=false;if(textureSource){const image=new Image();image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);useTexture=true;};image.onerror=()=>{document.getElementById('hint').textContent='Не удалось декодировать текстуру MTL';};image.src=textureSource;}
+            const resources=groups.map(group=>{const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));const resource={start:group.Start,count:group.Count,texture,useTexture:false};if(group.TextureData){const image=new Image();image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);resource.useTexture=true;};image.onerror=()=>{document.getElementById('hint').textContent='Не удалось декодировать одну из текстур MTL';};image.src=group.TextureData;}return resource;});
             const projection=gl.getUniformLocation(program,'uProjection'),yawLoc=gl.getUniformLocation(program,'uYaw'),pitchLoc=gl.getUniformLocation(program,'uPitch'),distanceLoc=gl.getUniformLocation(program,'uDistance');
             gl.uniform1i(gl.getUniformLocation(program,'uTexture'),0);
             let yaw=.55,pitch=.28,distance=3.2,drag=false,lastX=0,lastY=0,last=performance.now();
@@ -408,8 +425,10 @@ internal static class ObjImporter
               if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
               const f=1/Math.tan(Math.PI/8),aspect=w/h,near=.1,far=100;
               gl.uniformMatrix4fv(projection,false,new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,(2*far*near)/(near-far),0]));
-              gl.uniform1f(yawLoc,yaw);gl.uniform1f(pitchLoc,pitch);gl.uniform1f(distanceLoc,distance);gl.uniform1i(gl.getUniformLocation(program,'uUseTexture'),useTexture?1:0);
-              gl.clearColor(.035,.055,.095,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.drawArrays(gl.TRIANGLES,0,mesh.length/11);requestAnimationFrame(draw);
+              gl.uniform1f(yawLoc,yaw);gl.uniform1f(pitchLoc,pitch);gl.uniform1f(distanceLoc,distance);
+              gl.clearColor(.035,.055,.095,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);
+              for(const group of resources){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,group.texture);gl.uniform1i(gl.getUniformLocation(program,'uUseTexture'),group.useTexture?1:0);gl.drawArrays(gl.TRIANGLES,group.start,group.count);}
+              requestAnimationFrame(draw);
             }requestAnimationFrame(draw);
           }catch(error){document.body.insertAdjacentHTML('beforeend','<div id="error"></div>');document.getElementById('error').textContent='Ошибка 3D-предпросмотра: '+error.message;}
         })();

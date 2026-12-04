@@ -37,7 +37,7 @@ internal static class ObjSmoke
         Wallpaper concaveWallpaper = await importer.Import(concaveModel);
         string concaveHtml = await File.ReadAllTextAsync(concaveWallpaper.File);
         int meshStart = concaveHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
-        int meshEnd = concaveHtml.IndexOf(",textureSource=", meshStart, StringComparison.Ordinal);
+        int meshEnd = concaveHtml.IndexOf(",groups=", meshStart, StringComparison.Ordinal);
         using (JsonDocument meshJson = JsonDocument.Parse(concaveHtml[meshStart..meshEnd]))
         {
             float[] values = meshJson.RootElement.EnumerateArray().Select(v => v.GetSingle()).ToArray();
@@ -88,6 +88,44 @@ internal static class ObjSmoke
             texturedHtml.Contains("aUv", StringComparison.Ordinal) &&
             texturedHtml.Contains("texture(uTexture", StringComparison.Ordinal),
             "OBJ imports UV coordinates and embeds a safe MTL map_Kd texture into its WebGL renderer");
+
+        string multiMaterialModel = Path.Combine(directory, "multi-material.obj");
+        string multiMaterialFile = Path.Combine(directory, "multi-material.mtl");
+        await File.WriteAllBytesAsync(Path.Combine(directory, "first.png"), Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+        await File.WriteAllBytesAsync(Path.Combine(directory, "second.webp"), Convert.FromBase64String(
+            "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA=="));
+        await File.WriteAllTextAsync(multiMaterialFile,
+            "newmtl painted metal\nKd 1 1 1\nmap_Kd first.png\nnewmtl second\nKd 1 1 1\nmap_Kd second.webp\n");
+        await File.WriteAllTextAsync(multiMaterialModel, """
+            mtllib multi-material.mtl
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            v 1 1 0
+            vt 0 0
+            vt 1 0
+            vt 0 1
+            vt 1 1
+            usemtl painted metal
+            f 1/1 2/2 3/3
+            usemtl second
+            f 2/2 4/4 3/3
+            """);
+        Wallpaper multiMaterialWallpaper = await importer.Import(multiMaterialModel);
+        string multiMaterialHtml = await File.ReadAllTextAsync(multiMaterialWallpaper.File);
+        int groupsStart = multiMaterialHtml.IndexOf(",groups=", StringComparison.Ordinal) + ",groups=".Length;
+        int groupsEnd = multiMaterialHtml.IndexOf(",canvas=", groupsStart, StringComparison.Ordinal);
+        using (JsonDocument groupsJson = JsonDocument.Parse(multiMaterialHtml[groupsStart..groupsEnd]))
+        {
+            JsonElement.ArrayEnumerator groups = groupsJson.RootElement.EnumerateArray();
+            JsonElement[] groupItems = groups.ToArray();
+            Check(groupItems.Length == 2 &&
+                groupItems[0].GetProperty("TextureData").GetString()?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true &&
+                groupItems[1].GetProperty("TextureData").GetString()?.StartsWith("data:image/webp;base64,", StringComparison.Ordinal) == true &&
+                multiMaterialHtml.Contains("gl.drawArrays(gl.TRIANGLES,group.start,group.count)", StringComparison.Ordinal),
+                "OBJ renders separate material groups with independent MTL diffuse textures");
+        }
 
         string unsafeMaterial = Path.Combine(directory, "unsafe-texture.mtl");
         string unsafeModel = Path.Combine(directory, "unsafe-texture.obj");
