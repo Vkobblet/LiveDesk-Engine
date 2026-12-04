@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace LiveDeskEngine.Views;
 
-internal sealed class SceneHistory<T> where T : class
+internal sealed class SceneHistory<T>
 {
     private readonly Func<T, T> clone;
     private readonly int capacity;
