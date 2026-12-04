@@ -72,6 +72,7 @@ internal static class GltfImporter
             var obj = new StringBuilder();
             var mtl = new StringBuilder();
             int positionBase = 0, uvBase = 0, normalBase = 0, materialCount = 0, primitiveCount = 0;
+            long totalTriangles = 0, totalPositions = 0;
             var materialNames = new Dictionary<int, string>();
             foreach (MeshInstance instance in GetMeshInstances(root, meshes.GetArrayLength()))
             {
@@ -104,6 +105,10 @@ internal static class GltfImporter
                     if (indices.Length < 3 || indices.Length % 3 != 0 ||
                         indices.Any(index => index < 0 || index >= positions.Values.Length))
                         throw new InvalidDataException("GLTF-примитив содержит некорректные индексы.");
+                    totalTriangles += indices.Length / 3;
+                    totalPositions += positions.Values.Length;
+                    if (totalTriangles > 500_000 || totalPositions > 1_500_000)
+                        throw new InvalidDataException("GLTF превышает безопасный лимит треугольников или вершин.");
 
                     int materialIndex = GetInt(primitive, "material", -1);
                     string materialName = "material_" + materialCount++;
@@ -157,6 +162,8 @@ internal static class GltfImporter
                 }
             }
             if (positionBase == 0) throw new InvalidDataException("В GLTF нет поддерживаемых треугольных примитивов.");
+            if (obj.Length > FileLimit)
+                throw new InvalidDataException("Преобразованная GLTF-модель превышает 64 МиБ.");
             File.WriteAllText(Path.Combine(work, "model.obj"), "mtllib model.mtl\n" + obj, new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(work, "model.mtl"), mtl.ToString(), new UTF8Encoding(false));
             return ObjImporter.Convert(Path.Combine(work, "model.obj"), destination);
