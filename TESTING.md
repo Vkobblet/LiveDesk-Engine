@@ -1,5 +1,15 @@
 # Testing / Тестирование
 
+## Автоматическая визуальная приёмка (Windows CI)
+
+Каждый CI-прогон устанавливает Playwright Chromium и запускает `tests/render.mjs` после `tests/LibrarySmoke`. Smoke-тесты экспортируют реальные HTML-документы, созданные импортёрами OBJ, glTF и GLB, в `TestResults/visual-fixtures`. Браузер открывает эти документы, проверяет WebGL 2, ошибки JavaScript/WebGL, наличие нарисованной геометрии и изменение кадров камеры. Также проверяются встроенные сцены редактора и медиатесты PNG/GIF/MP4/HTML при нескольких размерах окна. Скриншоты и `visual-report.txt` сохраняются как CI artifact даже при падении теста.
+
+Эта проверка использует headless Chromium и SwiftShader: она подтверждает декодирование и программный рендеринг, но не реальное ускорение GPU, встраивание окна за значками Explorer, HDR, физические мониторы или поведение WebView2 в пользовательском рабочем столе. Для этого нужна ручная приёмка на Windows 11 25H2 и реальном оборудовании.
+
+## Unity WebGL archives
+
+`tests/LibrarySmoke/WebGlWallpaperSmoke.cs` builds a project ZIP with `project.json`, `index.html`, `Build/*.data`, `Build/*.wasm`, loader/framework JavaScript and a preview. The smoke test confirms project selection, safe extraction, byte-for-byte resource preservation and the WebAssembly CSP permission. `tests/render.mjs` then loads that exact importer output in Chromium, fetches the `.data` and `.wasm` resources, instantiates a valid WebAssembly module, and checks animated WebGL pixels. This synthetic fixture verifies the Unity WebGL loading pipeline; it does not claim that every third-party Unity build or every Wallpaper Engine audio/settings API is fully compatible.
+
 The Linux build verifies compilation, logic and packaging. Behind-icons presentation, DWM latency and hardware acceleration require a real Windows desktop.
 
 1. Run DesktopDiagnostic.exe on Windows 11 Pro x64 25H2 build 26200.7462 and on Windows 10. Close other wallpaper applications via the tray first. Record which Direct3D attachment method visibly changes colors behind clickable icons.

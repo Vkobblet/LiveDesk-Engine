@@ -19,6 +19,7 @@ internal static class ObjSmoke
             f -4 -3 -2 -1
             """);
         Wallpaper wallpaper = await importer.Import(model);
+        ExportVisualFixture("obj-basic", wallpaper);
         string html = await File.ReadAllTextAsync(wallpaper.File);
         Check(html.Contains("WebGL 2", StringComparison.Ordinal) &&
             html.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) &&
@@ -71,7 +72,7 @@ internal static class ObjSmoke
         string texturedMaterial = Path.Combine(directory, "textured-model.mtl");
         string textureFile = Path.Combine(directory, "albedo.png");
         await File.WriteAllBytesAsync(textureFile, Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8ryHyn4GBgYGJAQoAIsMCPoVXKDMAAAAASUVORK5CYII="));
         await File.WriteAllTextAsync(texturedMaterial, "newmtl painted\nKd 1 1 1\nmap_Kd albedo.png\n");
         await File.WriteAllTextAsync(texturedModel, """
             mtllib textured-model.mtl
@@ -85,6 +86,7 @@ internal static class ObjSmoke
             f 1/1 2/2 3/3
             """);
         Wallpaper texturedWallpaper = await importer.Import(texturedModel);
+        ExportVisualFixture("obj-textured", texturedWallpaper);
         string texturedHtml = await File.ReadAllTextAsync(texturedWallpaper.File);
         Check(texturedHtml.Contains("data:image/png;base64,", StringComparison.Ordinal) &&
             texturedHtml.Contains("aUv", StringComparison.Ordinal) &&
@@ -94,7 +96,7 @@ internal static class ObjSmoke
         string multiMaterialModel = Path.Combine(directory, "multi-material.obj");
         string multiMaterialFile = Path.Combine(directory, "multi-material.mtl");
         await File.WriteAllBytesAsync(Path.Combine(directory, "first.png"), Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8ryHyn4GBgYGJAQoAIsMCPoVXKDMAAAAASUVORK5CYII="));
         await File.WriteAllBytesAsync(Path.Combine(directory, "second.webp"), Convert.FromBase64String(
             "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA=="));
         await File.WriteAllTextAsync(multiMaterialFile,
@@ -162,6 +164,7 @@ internal static class ObjSmoke
         });
         await File.WriteAllTextAsync(gltfPath, gltfJson);
         Wallpaper gltfWallpaper = await importer.Import(gltfPath);
+        ExportVisualFixture("gltf-static", gltfWallpaper);
         string gltfHtml = await File.ReadAllTextAsync(gltfWallpaper.File);
         int gltfMeshStart = gltfHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
         int gltfMeshEnd = gltfHtml.IndexOf(",groups=", gltfMeshStart, StringComparison.Ordinal);
@@ -214,6 +217,7 @@ internal static class ObjSmoke
         string glbPath = Path.Combine(directory, "triangle.glb");
         await File.WriteAllBytesAsync(glbPath, glbBytes);
         Wallpaper glbWallpaper = await importer.Import(glbPath);
+        ExportVisualFixture("glb-static", glbWallpaper);
         string glbHtml = await File.ReadAllTextAsync(glbWallpaper.File);
         int glbMeshStart = glbHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
         int glbMeshEnd = glbHtml.IndexOf(",groups=", glbMeshStart, StringComparison.Ordinal);
@@ -295,7 +299,7 @@ internal static class ObjSmoke
             using (var writer = new StreamWriter(zip.CreateEntry("models/mesh.mtl").Open()))
                 writer.Write("newmtl painted\nmap_Kd albedo.png\n");
             using (var texture = zip.CreateEntry("models/albedo.png").Open())
-                await texture.WriteAsync(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII="));
+                await texture.WriteAsync(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8ryHyn4GBgYGJAQoAIsMCPoVXKDMAAAAASUVORK5CYII="));
         }
         Wallpaper archived = await importer.Import(archive);
         string archivedHtml = await File.ReadAllTextAsync(archived.File);
@@ -320,5 +324,12 @@ internal static class ObjSmoke
     {
         if (!condition) throw new Exception("FAIL " + description);
         Console.WriteLine("PASS " + description);
+    }
+    private static void ExportVisualFixture(string name, Wallpaper wallpaper)
+    {
+        string? output = Environment.GetEnvironmentVariable("LIVEDESK_VISUAL_FIXTURES");
+        if (string.IsNullOrWhiteSpace(output)) return;
+        Directory.CreateDirectory(output);
+        File.Copy(wallpaper.File, Path.Combine(output, name + ".html"), overwrite: true);
     }
 }

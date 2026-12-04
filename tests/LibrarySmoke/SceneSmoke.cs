@@ -29,6 +29,7 @@ internal static class SceneSmoke
         ];
         WritePackage(package, files);
         Wallpaper imported = await importer.Import(package);
+        ExportVisualFixture("scene-pkg", imported);
         string html = File.ReadAllText(imported.File);
         Check(imported.PartialScene && !imported.CanApply, "Unknown particle scenes are blocked from installation");
         Check(html.Contains("Content-Security-Policy"), "Generated scene preview receives a restrictive CSP");
@@ -61,6 +62,7 @@ internal static class SceneSmoke
             }
         }
         Wallpaper nested = await importer.Import(zipPath, "https://vsthemes.org/ru/wallpapers/example.html");
+        ExportVisualFixture("scene-zip", nested);
         Check(nested.PartialScene && File.Exists(nested.File) && !Directory.Exists(Path.Combine(Path.GetDirectoryName(nested.File)!, "archive")),
             "ZIP with a nested scene.pkg imports and cleans intermediate data");
         Wallpaper persisted = store.List().Single(entry => entry.Id == nested.Id);
@@ -79,6 +81,7 @@ internal static class SceneSmoke
             File.WriteAllBytes(target, file.Data);
         }
         Wallpaper looseResult = await importer.Import(Path.Combine(loose, "scene.json"));
+        ExportVisualFixture("scene-json", looseResult);
         Check(!looseResult.CanApply && File.ReadAllText(looseResult.File).Contains("layer-0.png"),
             "Standalone scene.json loads its local model and texture resources without substituting particles");
 
@@ -135,6 +138,7 @@ internal static class SceneSmoke
         animatedFiles.Add(("materials/workshop/2478413376/particle/bird sprite sheet.tex", MakeEmbeddedPngTexture()));
         WritePackage(animatedPackage, animatedFiles.ToArray(), version: "PKGV0024");
         Wallpaper animated = await importer.Import(animatedPackage);
+        ExportVisualFixture("scene-workshop", animated);
         string animatedHtml = File.ReadAllText(animated.File);
         Check(animated.CanApply && !animated.PartialScene, "Recognized workshop scene features are installable");
         Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
@@ -297,4 +301,21 @@ internal static class SceneSmoke
         }
         throw new InvalidDataException("Missing PNG image data.");
     }
+    private static void ExportVisualFixture(string name, Wallpaper wallpaper)
+    {
+        string? output = Environment.GetEnvironmentVariable("LIVEDESK_VISUAL_FIXTURES");
+        if (string.IsNullOrWhiteSpace(output)) return;
+        string source = Path.GetDirectoryName(Path.GetFullPath(wallpaper.File))!;
+        string target = Path.Combine(output, name);
+        if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
+        Directory.CreateDirectory(target);
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(source, file);
+            string destination = Path.Combine(target, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination, overwrite: true);
+        }
+    }
+
 }

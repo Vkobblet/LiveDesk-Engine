@@ -301,8 +301,8 @@ internal static class SceneImporter
             const c=system.config,kind=c.kind;
             if(kind==='rain')return {x:rand(0,width),y:rand(-height,height),vx:rand(30,120),vy:rand(900,1500),len:rand(28,85),life:2};
             if(kind==='leaves')return {x:clamp(c.x+rand(-450,450),-80,width+80),y:clamp(height-c.y+rand(-420,420),-height,height),vx:rand(-45,45),vy:rand(20,65),r:rand(10,26),rot:rand(0,6.28),spin:rand(-1.5,1.5),life:rand(8,15)};
-            if(kind==='fog')return {x:rand(-width,width),y:rand(height*.55,height*.92),vx:rand(8,22),r:rand(180,420),life:100};
-            if(kind==='splash')return {x:clamp(c.x+rand(-130,130),0,width),y:height-rand(15,80),r:rand(4,18),life:rand(.35,.8),age:0};
+            if(kind==='fog')return {x:rand(-width,width),y:rand(height*.55,height*.92),vx:rand(8,22),vy:0,r:rand(180,420),life:100};
+            if(kind==='splash')return {x:clamp(c.x+rand(-130,130),0,width),y:height-rand(15,80),vx:0,vy:0,r:rand(4,18),life:rand(.35,.8),age:0};
             return null;
           }
           for(const s of systems){const k=s.config.kind;const amount=k==='rain'?Math.round(100*s.config.count):k==='leaves'?Math.round(14*s.config.count):k==='fog'?7:k==='splash'?12:0;for(let i=0;i<clamp(amount,0,240);i++){const p=spawn(s);if(p){if(k==='rain')p.y=rand(0,height);s.items.push(p);}}}
@@ -569,6 +569,6 @@ internal static class SceneImporter
     private static double Parse(string? text, double fallback) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? Bounded(value, fallback) : fallback;
     private static double Bounded(double value, double fallback) => double.IsFinite(value) && Math.Abs(value) <= 100000 ? value : fallback;
-    private static double Dimension(double value, double fallback) => value > 0 ? Math.Min(value, 16384) : Math.Clamp(fallback, 1, 16384);
+    private static double Dimension(double value, double fallback) => double.IsFinite(value) && value > 0 ? Math.Min(value, 16384) : double.IsFinite(fallback) && fallback > 0 ? Math.Clamp(fallback, 1, 16384) : 1920;
     private static int Channel(double value) => (int)Math.Round(Math.Clamp(value, 0, 1) * 255);
 }
