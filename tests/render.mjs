@@ -108,7 +108,7 @@ try {
     await collectErrors(page, errors);
     await page.route('https://unity.local/**', async route => {
       const url = new URL(route.request().url());
-      const relative = url.pathname.replace(/^\\/+/, '');
+      const relative = decodeURIComponent(url.pathname.slice(1));
       const file = path.join(unityRoot, relative);
       const extension = path.extname(file).toLowerCase();
       const types = {
