@@ -226,16 +226,19 @@ try {
         const finalState = await page.evaluate(() => {
           const canvas = document.querySelector('#view');
           const gl = canvas.getContext('webgl2');
-          const sample = new Uint8Array(4);
-          gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample);
-          const error = gl.getError();
-          return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, sample: Array.from(sample), error,
+          const data = new Uint8Array(canvas.width * canvas.height * 4);
+          gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+          let visible = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) visible++;
+          }
+          return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, visible, error: gl.getError(),
             hint: document.querySelector('#hint')?.textContent || '' };
         });
         assert.equal(finalState.contextLost, false, name + ' lost its WebGL context during the 10-second playback soak');
-        assert.ok(finalState.width > 0 && finalState.height > 0 &&
-          finalState.sample[0] + finalState.sample[1] + finalState.sample[2] > 20,
-          name + ' canvas became black or stopped presenting during the 10-second playback soak: ' + JSON.stringify(finalState));
+        assert.ok(finalState.width > 0 && finalState.height > 0 && finalState.visible > 20 && finalState.error === 0,
+          name + ' geometry disappeared or rendering stopped during the 10-second playback soak: ' + JSON.stringify(finalState));
+        await save(page, name + '-soak-' + viewport.width + 'x' + viewport.height);
       }
       assert.deepEqual(errors, [], name + ' browser errors');
       pass(name + ' WebGL 2 rendered ' + pixels.count + ' non-background pixels at ' + viewport.width + 'x' + viewport.height);
