@@ -105,7 +105,8 @@ internal static class SceneTexture
             for (int i = 0, index = 0; i < expanded.Length; i += 4, index += channels)
             {
                 expanded[i] = data[index];
-                expanded[i + 1] = channels == 2 ? data[index + 1] : (byte)0;
+                expanded[i + 1] = channels == 2 ? data[index + 1] : data[index];
+                expanded[i + 2] = channels == 2 ? (byte)0 : data[index];
                 expanded[i + 3] = 255;
             }
             rgba = expanded;
