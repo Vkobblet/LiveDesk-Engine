@@ -47,6 +47,7 @@ internal static class SceneImporter
         var audioFiles = new List<string>();
         ClockLayer? clock = null;
         string? clockFont = null;
+        string? birdTexture = null;
         var unsupported = new SortedSet<string>(StringComparer.Ordinal);
         if (Bool(Get(settings, "hdr"))) unsupported.Add("HDR-рендеринг");
         if (Bool(Get(settings, "camerashake"))) unsupported.Add("Тряска камеры");
@@ -63,7 +64,19 @@ internal static class SceneImporter
                 string? particleName = GetString(item, "particle");
                 if (particleName is not null)
                 {
-                    if (TryReadParticle(package, particleName, item, out var particle)) particles.Add(particle);
+                    if (TryReadParticle(package, particleName, item, out var particle))
+                    {
+                        particles.Add(particle);
+                        if (particle.Kind == "bird" && birdTexture is null)
+                        {
+                            try
+                            {
+                                string sprite = FindTexture(package, "workshop/2478413376/particle/bird sprite sheet");
+                                birdTexture = ExportTexture(package, sprite, destination, files.Count, ref remaining).Name;
+                            }
+                            catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException) { }
+                        }
+                    }
                     else unsupported.Add("Система частиц: " + Path.GetFileNameWithoutExtension(particleName));
                     continue;
                 }
@@ -222,7 +235,7 @@ internal static class SceneImporter
         }
         foreach (string audio in audioFiles)
             html.Append("<audio class='scene-audio' src='").Append(audio).Append("' autoplay loop></audio>");
-        html.Append("<script>const sceneConfig=").Append(JsonSerializer.Serialize(new { width = viewWidth, height = viewHeight, particles, cameraParallax = Bool(Get(settings, "cameraparallax")) }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })).Append(";</script>");
+        html.Append("<script>const sceneConfig=").Append(JsonSerializer.Serialize(new { width = viewWidth, height = viewHeight, particles, birdTexture, cameraParallax = Bool(Get(settings, "cameraparallax")) }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })).Append(";</script>");
         html.Append(RuntimeScript);
         html.Append("</body></html>");
         string outputPath = Path.Combine(destination, "index.html");
@@ -238,6 +251,7 @@ internal static class SceneImporter
           const width=sceneConfig.width,height=sceneConfig.height;
           let scaleX=1,scaleY=1,last=0,lightningAt=performance.now()+9000,flash=0,birdAt=performance.now()+12000,bird=null;
           const systems=sceneConfig.particles.map(config=>({config,items:[],timer:0}));
+          const birdSheet=new Image();if(sceneConfig.birdTexture)birdSheet.src=sceneConfig.birdTexture;
           const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
           function resize(){const dpr=Math.min(devicePixelRatio||1,1.25,2560/Math.max(1,canvas.clientWidth),1440/Math.max(1,canvas.clientHeight));canvas.width=Math.round(canvas.clientWidth*dpr);canvas.height=Math.round(canvas.clientHeight*dpr);scaleX=canvas.width/width;scaleY=canvas.height/height;}
           new ResizeObserver(resize).observe(canvas);resize();
@@ -251,7 +265,7 @@ internal static class SceneImporter
           }
           for(const s of systems){const k=s.config.kind;const amount=k==='rain'?Math.round(100*s.config.count):k==='leaves'?Math.round(14*s.config.count):k==='fog'?7:k==='splash'?12:0;for(let i=0;i<clamp(amount,0,240);i++){const p=spawn(s);if(p){if(k==='rain')p.y=rand(0,height);s.items.push(p);}}}
           function drawLeaf(p,a){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.globalAlpha=a;ctx.fillStyle='#b4a66a';ctx.beginPath();ctx.ellipse(0,0,p.r*.65,p.r*.27,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e2d4a0';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-p.r*.5,0);ctx.lineTo(p.r*.5,0);ctx.stroke();ctx.restore();}
-          function drawBird(x,y){ctx.save();ctx.translate(x,y);ctx.strokeStyle='#1b2830';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-18,0);ctx.quadraticCurveTo(-9,-12,0,-1);ctx.quadraticCurveTo(9,-12,18,0);ctx.stroke();ctx.restore();}
+          function drawBird(x,y,now,alpha){ctx.save();ctx.globalAlpha=alpha;if(birdSheet.complete&&birdSheet.naturalWidth>0){const frame=Math.floor(now/85)%32,sw=birdSheet.naturalWidth/8,sh=birdSheet.naturalHeight/4;ctx.drawImage(birdSheet,(frame%8)*sw,Math.floor(frame/8)*sh,sw,sh,x-34,y-23,68,46);}else{ctx.translate(x,y);ctx.strokeStyle='#1b2830';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-18,0);ctx.quadraticCurveTo(-9,-12,0,-1);ctx.quadraticCurveTo(9,-12,18,0);ctx.stroke();}ctx.restore();}
           function drawLightning(){ctx.save();ctx.globalAlpha=flash*.5;ctx.fillStyle='#dceaff';ctx.fillRect(0,0,width,height);ctx.globalAlpha=flash;ctx.strokeStyle='#d9edff';ctx.lineWidth=7;ctx.shadowColor='#b8d9ff';ctx.shadowBlur=35;ctx.beginPath();let x=rand(width*.25,width*.8),y=0;ctx.moveTo(x,y);for(let i=0;i<8;i++){x+=rand(-90,90);y+=height/13;ctx.lineTo(x,y);}ctx.stroke();ctx.restore();}
           function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;ctx.setTransform(scaleX,0,0,scaleY,0,0);ctx.clearRect(0,0,width,height);
             for(const s of systems){const c=s.config,k=c.kind;s.timer+=dt;
@@ -266,7 +280,7 @@ internal static class SceneImporter
                 }
               } else if(k==='shafts'){ctx.save();ctx.globalAlpha=c.alpha*.09;const g=ctx.createLinearGradient(width*.35,0,width*.65,height);g.addColorStop(0,'rgba(220,230,220,0)');g.addColorStop(.5,'rgba(220,230,220,.8)');g.addColorStop(1,'rgba(220,230,220,0)');ctx.fillStyle=g;ctx.fillRect(0,0,width,height);ctx.restore();}
               else if(k==='lightning'){if(now>lightningAt){flash=1;lightningAt=now+rand(12000,28000);}if(flash>0){drawLightning();flash=Math.max(0,flash-dt*3.2);}}
-              else if(k==='bird'){if(!bird&&now>birdAt){bird={x:-40,y:height*.24+rand(-80,80),speed:rand(75,125)};birdAt=now+rand(18000,36000);}if(bird){bird.x+=bird.speed*dt;drawBird(bird.x,bird.y);if(bird.x>width+60)bird=null;}}
+              else if(k==='bird'){if(!bird&&now>birdAt){bird={x:-40,y:height*.24+rand(-80,80),speed:rand(75,125)};birdAt=now+rand(18000,36000);}if(bird){bird.x+=bird.speed*dt;drawBird(bird.x,bird.y,now,c.alpha);if(bird.x>width+60)bird=null;}}
             }
             ctx.globalAlpha=1;requestAnimationFrame(frame);
           }
