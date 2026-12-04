@@ -158,7 +158,8 @@ internal static class SceneImporter
             }
             catch (Exception error) when (error is InvalidDataException or EndOfStreamException or JsonException or DecoderFallbackException)
             {
-                unsupported.Add("Текстура или модель недоступна для отрисовки");
+                string reason = error.Message.Length > 120 ? error.Message[..120] : error.Message;
+                unsupported.Add("Текстура или модель недоступна для отрисовки: " + reason);
             }
         }
 
