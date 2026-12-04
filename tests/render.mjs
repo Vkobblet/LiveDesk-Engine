@@ -11,7 +11,7 @@ const base = path.join(root, 'LiveDeskEngine', 'Wallpapers');
 const fixtures = process.env.LIVEDESK_VISUAL_FIXTURES || path.join(root, 'TestResults', 'visual-fixtures');
 const output = process.env.LIVEDESK_VISUAL_OUTPUT || path.join(root, 'TestResults', 'visual');
 const surfaceSource = await readFile(path.join(root, 'LiveDeskEngine', 'Engine', 'Surface.cs'), 'utf8');
-assert.match(surfaceSource, /mp4\\|mov\\|webm\\|png\\|jpe\\?g\\|bmp\\|webp\\|avif\\|svg\\|gif/, 'Surface player must allow imported static image extensions');
+assert.ok(surfaceSource.includes('mp4|mov|webm|png|jpe?g|bmp|webp|avif|svg|gif'), 'Surface player must allow imported static image extensions');
 const viewports = [
   { width: 640, height: 360 },
   { width: 800, height: 600 },
