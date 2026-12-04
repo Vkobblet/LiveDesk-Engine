@@ -72,7 +72,7 @@ internal static class SceneImporter
                             try
                             {
                                 string sprite = FindTexture(package, "workshop/2478413376/particle/bird sprite sheet");
-                                birdTexture = ExportTexture(package, sprite, destination, files.Count, ref remaining).Name;
+                                birdTexture = ExportBirdTexture(package, sprite, destination, ref remaining);
                             }
                             catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException) { }
                         }
@@ -429,6 +429,22 @@ internal static class SceneImporter
             if (package.Contains(candidate + ".tex")) return candidate + ".tex";
         }
         throw new InvalidDataException("Missing packaged scene texture.");
+    }
+
+    private static string ExportBirdTexture(ISceneResources package, string resource, string destination, ref long remaining)
+    {
+        byte[] bytes = package.Read(resource, AssetLimit);
+        string output = Path.Combine(destination, "scene-birds");
+        if (Path.GetExtension(resource).Equals(".tex", StringComparison.OrdinalIgnoreCase))
+        {
+            var texture = SceneTexture.Convert(bytes, output, ref remaining);
+            return "scene-birds" + texture.Extension;
+        }
+        string extension = SceneTexture.ImageExtension(bytes) ?? throw new InvalidDataException("Unknown bird sprite sheet image.");
+        if (bytes.Length > remaining) throw new InvalidDataException("Bird sprite sheet exceeds the size limit.");
+        remaining -= bytes.Length;
+        File.WriteAllBytes(output + extension, bytes);
+        return "scene-birds" + extension;
     }
 
     private static Asset ExportTexture(ISceneResources package, string resource, string destination, int index, ref long remaining)
