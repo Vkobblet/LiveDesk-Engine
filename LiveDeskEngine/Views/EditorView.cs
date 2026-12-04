@@ -465,8 +465,6 @@ internal sealed class EditorView : StackPanel, IDisposable
             StopPreview();
             Directory.Delete(projectFolder, true);
             projectFolder = safe;
-            title.Text = project.Name;
-            background.Text = project.Background;
             ApplyHistoryState(project);
             ResetHistory(project);
             await StartPreview();
@@ -498,7 +496,6 @@ internal sealed class EditorView : StackPanel, IDisposable
     public void StopPreview()
     {
         timer?.Stop();
-        historyTimer?.Stop();
         previewBox.Child = null;
         if (surface is null) return;
         surface.Dispose();
@@ -510,6 +507,7 @@ internal sealed class EditorView : StackPanel, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        historyTimer.Stop();
         StopPreview();
         try { Directory.Delete(workspace, true); }
         catch (IOException) { }
