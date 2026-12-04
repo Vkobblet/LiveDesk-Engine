@@ -64,6 +64,7 @@ try
         }
         var added = await importer.Import(good);
         id = added.Id;
+        await WebGlWallpaperSmoke.Run(importer, store, sandbox);
         Check(File.ReadAllText(added.File).Contains("Content-Security-Policy"), "HTML imports receive a CSP");
         store.SetFavorite(added);
         store.Categorize(id, "Nature");
@@ -88,7 +89,7 @@ try
             zip.CreateEntry("INDEX.HTML");
         }
         await Reject(() => importer.Import(duplicate), "Rejects duplicate case-insensitive paths");
-        Check(store.List().Count == 9 && Directory.GetDirectories(store.Media).Length == 1, "Failed imports remove staged files");
+        Check(store.List().Count == 10 && Directory.GetDirectories(store.Media).Length == 2, "Failed imports remove staged files");
         await SceneSmoke.Run(importer, store, sandbox);
         await ObjSmoke.Run(importer, store, sandbox);
         await VsThemesSmoke.Run();
