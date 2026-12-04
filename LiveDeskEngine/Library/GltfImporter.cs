@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 
@@ -12,6 +13,7 @@ internal static class GltfImporter
     private const int PrimitiveLimit = 100_000;
     private const long ResourceLimit = 128L * 1024 * 1024;
     private sealed record ImageData(byte[] Bytes, string Extension);
+    private readonly record struct MeshInstance(int Mesh, Matrix4x4 Transform);
 
     public static string Convert(string input, string destination)
     {
@@ -71,9 +73,13 @@ internal static class GltfImporter
             var mtl = new StringBuilder();
             int positionBase = 0, uvBase = 0, normalBase = 0, materialCount = 0, primitiveCount = 0;
             var materialNames = new Dictionary<int, string>();
-            for (int meshIndex = 0; meshIndex < meshes.GetArrayLength(); meshIndex++)
+            foreach (MeshInstance instance in GetMeshInstances(root, meshes.GetArrayLength()))
             {
-                JsonElement primitives = GetArray(meshes[meshIndex], "primitives");
+                JsonElement primitives = GetArray(meshes[instance.Mesh], "primitives");
+                Matrix4x4 world = instance.Transform;
+                if (!Matrix4x4.Invert(world, out Matrix4x4 inverse))
+                    throw new InvalidDataException("GLTF содержит вырожденную трансформацию узла.");
+                Matrix4x4 normalTransform = Matrix4x4.Transpose(inverse);
                 foreach (JsonElement primitive in primitives.EnumerateArray())
                 {
                     if (++primitiveCount > PrimitiveLimit)
@@ -114,13 +120,20 @@ internal static class GltfImporter
                     }
 
                     foreach (var value in positions.Values)
-                        obj.Append("v ").Append(F(value.X)).Append(' ').Append(F(value.Y)).Append(' ').AppendLine(F(value.Z));
+                    {
+                        Vector3 transformed = Vector3.Transform(new Vector3(value.X, value.Y, value.Z), world);
+                        obj.Append("v ").Append(F(transformed.X)).Append(' ').Append(F(transformed.Y)).Append(' ').AppendLine(F(transformed.Z));
+                    }
                     if (uvs is not null)
                         foreach (var value in uvs.Values)
                             obj.Append("vt ").Append(F(value.X)).Append(' ').AppendLine(F(value.Y));
                     if (normals is not null)
                         foreach (var value in normals.Values)
-                            obj.Append("vn ").Append(F(value.X)).Append(' ').Append(F(value.Y)).Append(' ').AppendLine(F(value.Z));
+                        {
+                            Vector3 transformed = Vector3.TransformNormal(new Vector3(value.X, value.Y, value.Z), normalTransform);
+                            if (transformed.LengthSquared() > 1e-12f) transformed = Vector3.Normalize(transformed);
+                            obj.Append("vn ").Append(F(transformed.X)).Append(' ').Append(F(transformed.Y)).Append(' ').AppendLine(F(transformed.Z));
+                        }
 
                     for (int i = 0; i < indices.Length; i += 3)
                     {
@@ -152,6 +165,119 @@ internal static class GltfImporter
         {
             try { Directory.Delete(work, true); } catch (IOException) { }
         }
+    }
+
+
+    private static List<MeshInstance> GetMeshInstances(JsonElement root, int meshCount)
+    {
+        JsonElement nodes = GetOptionalArray(root, "nodes");
+        if (nodes.GetArrayLength() == 0)
+            return Enumerable.Range(0, meshCount).Select(index => new MeshInstance(index, Matrix4x4.Identity)).ToList();
+
+        var hasParent = new bool[nodes.GetArrayLength()];
+        for (int i = 0; i < nodes.GetArrayLength(); i++)
+        {
+            if (!nodes[i].TryGetProperty("children", out JsonElement children)) continue;
+            if (children.ValueKind != JsonValueKind.Array) throw new InvalidDataException("GLTF node children должен быть массивом.");
+            foreach (JsonElement child in children.EnumerateArray())
+            {
+                int index = child.GetInt32();
+                if (index < 0 || index >= nodes.GetArrayLength() || hasParent[index])
+                    throw new InvalidDataException("GLTF содержит некорректную иерархию узлов.");
+                hasParent[index] = true;
+            }
+        }
+
+        var roots = new List<int>();
+        JsonElement scenes = GetOptionalArray(root, "scenes");
+        if (scenes.GetArrayLength() > 0)
+        {
+            int sceneIndex = GetInt(root, "scene", 0);
+            if (sceneIndex < 0 || sceneIndex >= scenes.GetArrayLength())
+                throw new InvalidDataException("GLTF default scene не существует.");
+            JsonElement sceneNodes = GetArray(scenes[sceneIndex], "nodes");
+            foreach (JsonElement node in sceneNodes.EnumerateArray())
+            {
+                int index = node.GetInt32();
+                if (index < 0 || index >= nodes.GetArrayLength())
+                    throw new InvalidDataException("GLTF scene содержит некорректный node index.");
+                roots.Add(index);
+            }
+        }
+        else
+        {
+            for (int i = 0; i < hasParent.Length; i++)
+                if (!hasParent[i]) roots.Add(i);
+        }
+
+        var result = new List<MeshInstance>();
+        var visiting = new bool[nodes.GetArrayLength()];
+        foreach (int rootNode in roots)
+            Visit(rootNode, Matrix4x4.Identity, 0);
+        return result;
+
+        void Visit(int index, Matrix4x4 parent, int depth)
+        {
+            if (depth > 64 || visiting[index])
+                throw new InvalidDataException("GLTF содержит циклическую или слишком глубокую иерархию узлов.");
+            visiting[index] = true;
+            JsonElement node = nodes[index];
+            Matrix4x4 world = ReadNodeTransform(node) * parent;
+            if (node.TryGetProperty("mesh", out JsonElement meshValue))
+            {
+                int meshIndex = meshValue.GetInt32();
+                if (meshIndex < 0 || meshIndex >= meshCount)
+                    throw new InvalidDataException("GLTF node ссылается на отсутствующую mesh.");
+                if (result.Count >= 10_000) throw new InvalidDataException("В GLTF слишком много mesh instances.");
+                result.Add(new(meshIndex, world));
+            }
+            if (node.TryGetProperty("children", out JsonElement children))
+                foreach (JsonElement child in children.EnumerateArray())
+                    Visit(child.GetInt32(), world, depth + 1);
+            visiting[index] = false;
+        }
+    }
+
+    private static Matrix4x4 ReadNodeTransform(JsonElement node)
+    {
+        if (node.TryGetProperty("matrix", out JsonElement matrix))
+        {
+            if (matrix.ValueKind != JsonValueKind.Array || matrix.GetArrayLength() != 16)
+                throw new InvalidDataException("GLTF node matrix должен содержать 16 чисел.");
+            float[] m = matrix.EnumerateArray().Select(value => value.GetSingle()).ToArray();
+            if (m.Any(value => !float.IsFinite(value) || Math.Abs(value) > 1_000_000))
+                throw new InvalidDataException("GLTF node matrix содержит некорректные числа.");
+            return new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+                m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+        }
+
+        Vector3 scale = ReadVector3(node, "scale", Vector3.One);
+        Vector3 translation = ReadVector3(node, "translation", Vector3.Zero);
+        Quaternion rotation = Quaternion.Identity;
+        if (node.TryGetProperty("rotation", out JsonElement value))
+        {
+            if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 4)
+                throw new InvalidDataException("GLTF node rotation должен содержать 4 числа.");
+            rotation = new(value[0].GetSingle(), value[1].GetSingle(), value[2].GetSingle(), value[3].GetSingle());
+            if (!float.IsFinite(rotation.X) || !float.IsFinite(rotation.Y) ||
+                !float.IsFinite(rotation.Z) || !float.IsFinite(rotation.W) || rotation.LengthSquared() < 1e-12f)
+                throw new InvalidDataException("GLTF node rotation некорректен.");
+            rotation = Quaternion.Normalize(rotation);
+        }
+        return Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(rotation) *
+            Matrix4x4.CreateTranslation(translation);
+    }
+
+    private static Vector3 ReadVector3(JsonElement node, string key, Vector3 fallback)
+    {
+        if (!node.TryGetProperty(key, out JsonElement value)) return fallback;
+        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 3)
+            throw new InvalidDataException("GLTF node " + key + " должен содержать 3 числа.");
+        Vector3 result = new(value[0].GetSingle(), value[1].GetSingle(), value[2].GetSingle());
+        if (!float.IsFinite(result.X) || !float.IsFinite(result.Y) || !float.IsFinite(result.Z) ||
+            Math.Abs(result.X) > 1_000_000 || Math.Abs(result.Y) > 1_000_000 || Math.Abs(result.Z) > 1_000_000)
+            throw new InvalidDataException("GLTF node " + key + " содержит некорректные числа.");
+        return result;
     }
 
     private sealed record Vector3Data((float X, float Y, float Z)[] Values);
