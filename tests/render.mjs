@@ -106,6 +106,13 @@ try {
     const page = await browser.newPage({ viewport: viewports[0] });
     const errors = [];
     await collectErrors(page, errors);
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, options) {
+        if (type === 'webgl2') options = { ...options, preserveDrawingBuffer: true };
+        return original.call(this, type, options);
+      };
+    });
     await page.route('https://unity.local/**', async route => {
       const url = new URL(route.request().url());
       const relative = decodeURIComponent(url.pathname.slice(1));
@@ -129,6 +136,7 @@ try {
     const result = await page.evaluate(() => {
       const canvas = document.querySelector('#unity-canvas');
       const gl = canvas.getContext('webgl2');
+      gl.finish();
       const pixel = new Uint8Array(4);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
       return {
