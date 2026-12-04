@@ -216,7 +216,7 @@ internal static class SceneImporter
             double clockX = double.IsFinite(time.X) ? time.X : viewWidth / 2;
             double clockY = viewHeight - (double.IsFinite(time.Y) ? time.Y : viewHeight / 2);
             html.Append(CultureInfo.InvariantCulture,
-                $"<div id='scene-clock' style='left:{clockX / viewWidth * 100:F4}%;top:{clockY / viewHeight * 100:F4}%;width:{time.Width * time.ScaleX / viewWidth * 100:F4}%;height:{time.Height * time.ScaleY / viewHeight * 100:F4}%;opacity:{time.Alpha:F3};font-size:{time.FontSize / viewWidth * 100:F4}vw;color:{time.Color}'></div>");
+                $"<div id='scene-clock' data-format24='{time.Use24Hour.ToString().ToLowerInvariant()}' data-seconds='{time.ShowSeconds.ToString().ToLowerInvariant()}' data-delimiter='{System.Net.WebUtility.HtmlEncode(time.Delimiter)}' style='left:{clockX / viewWidth * 100:F4}%;top:{clockY / viewHeight * 100:F4}%;width:{time.Width * time.ScaleX / viewWidth * 100:F4}%;height:{time.Height * time.ScaleY / viewHeight * 100:F4}%;opacity:{time.Alpha:F3};font-size:{time.FontSize / viewWidth * 100:F4}vw;color:{SafeColor(time.Color, "#e6edf5")}'></div>");
         }
         foreach (string audio in audioFiles)
             html.Append("<audio class='scene-audio' src='").Append(audio).Append("' autoplay loop></audio>");
@@ -270,7 +270,7 @@ internal static class SceneImporter
           }
           requestAnimationFrame(frame);
           const clock=document.getElementById('scene-clock');
-          if(clock){const params=clock.style;const use24=params.getPropertyValue('--unused');function tick(){const d=new Date();let h=d.getHours();if(!clock.dataset.format24){}const time=(h<10?'0':'')+h+':'+String(d.getMinutes()).padStart(2,'0');clock.textContent=time;};tick();setInterval(tick,500);}
+          if(clock){function tick(){const d=new Date();let h=d.getHours();const use24=clock.dataset.format24==='true';const suffix=!use24?(h>=12?' PM':' AM'):'';if(!use24){h%=12;if(h===0)h=12;}let value=String(h).padStart(2,'0')+clock.dataset.delimiter+String(d.getMinutes()).padStart(2,'0');if(clock.dataset.seconds==='true')value+=clock.dataset.delimiter+String(d.getSeconds()).padStart(2,'0');clock.textContent=value+suffix;};tick();setInterval(tick,500);}
           document.querySelectorAll('.scene-audio').forEach(audio=>{audio.volume=.18;audio.play().catch(()=>{});});
           const root=document.getElementById('scene-root');if(root&&sceneConfig.particles.length){addEventListener('pointermove',e=>{const x=(e.clientX/innerWidth-.5)*8,y=(e.clientY/innerHeight-.5)*8;root.style.transform='translate('+x+'px,'+y+'px) scale(1.004)';},{passive:true});}
         })();
@@ -317,9 +317,11 @@ internal static class SceneImporter
         string color = StringValue(Get(settings, "colorn")) ?? "#d9e7f2";
         if (!color.StartsWith('#') && color.Split(' ').Length == 3)
         {
-            double[] channels = color.Split(' ').Select(value => Parse(value, 210)).ToArray();
-            color = "#" + string.Concat(channels.Select(value => ((int)Math.Clamp(value, 0, 255)).ToString("x2", CultureInfo.InvariantCulture)));
+            double[] channels = color.Split(' ').Select(value => Parse(value, 0)).ToArray();
+            color = "#" + string.Concat(channels.Select(value =>
+                ((int)Math.Clamp(value <= 1 ? value * 255 : value, 0, 255)).ToString("x2", CultureInfo.InvariantCulture)));
         }
+        color = SafeColor(color, "#d9e7f2");
         particle = new(kind, double.IsFinite(origin.X) ? origin.X : 1920,
             double.IsFinite(origin.Y) ? origin.Y : 1080, scale.X, scale.Y,
             Math.Clamp(Number(Get(settings, "alpha"), 0.55), 0, 1),
@@ -389,6 +391,9 @@ internal static class SceneImporter
             return null;
         }
     }
+
+    private static string SafeColor(string? value, string fallback) =>
+        value is { Length: 7 } && value[0] == '#' && value.AsSpan(1).ToString().All(Uri.IsHexDigit) ? value : fallback;
 
     private static bool HasDynamicSettings(JsonElement value) =>
         value.ValueKind == JsonValueKind.Object && value.EnumerateObject().Any(property =>
