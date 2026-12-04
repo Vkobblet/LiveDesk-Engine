@@ -4,7 +4,6 @@ param(
     [string]$MakeNsis,
     [string]$OfflineWebViewInstaller,
     [string]$WebViewBootstrapper,
-    [string]$WebViewBootstrapper,
     [string]$Version,
     [switch]$GoogleDrivePackage
 )
@@ -15,6 +14,7 @@ $work = Join-Path $root ('.build/' + [Guid]::NewGuid().ToString('N'))
 $publish = Join-Path $work 'publish'
 $package = Join-Path $work 'package'
 $diagnostics = Join-Path $work 'diagnostics'
+$dist = Join-Path $root 'dist'
 if (-not $Version) {
     [xml]$projectMetadata = Get-Content -LiteralPath (Join-Path $root 'LiveDeskEngine/LiveDeskEngine.csproj')
     $Version = [string]$projectMetadata.Project.PropertyGroup.Version
@@ -24,7 +24,6 @@ if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
 }
 $setup = Join-Path $dist "LiveDeskEngine_${Version}_Setup.exe"
 $archive = Join-Path $dist "LiveDeskEngine_v${Version}.zip"
-$archive = Join-Path $dist 'LiveDeskEngine_v1.5.0-alpha.1.zip'
 if ($GoogleDrivePackage) {
     $setup = Join-Path $dist "LiveDeskEngine_${Version}_Online_Setup.exe"
     $archive = Join-Path $dist "LiveDeskEngine_v${Version}_GoogleDrive.zip"
