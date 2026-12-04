@@ -9,7 +9,7 @@ internal static class ObjImporter
 {
     private const int FileLimit = 64 * 1024 * 1024;
     private const int MaterialLimit = 4 * 1024 * 1024;
-    private const int TextureLimit = 16 * 1024 * 1024;
+    private const int TextureLimit = 4 * 1024 * 1024;
     private const int TriangleLimit = 500_000;
     private readonly record struct Corner(int Position, int TexCoord, int Normal);
     private sealed record Material(Vector3 Color, string? TexturePath);
@@ -85,6 +85,8 @@ internal static class ObjImporter
         string html = Html
             .Replace("__MESH_DATA__", JsonSerializer.Serialize(vertices), StringComparison.Ordinal)
             .Replace("__TEXTURE_DATA__", JsonSerializer.Serialize(textureData ?? ""), StringComparison.Ordinal);
+        if (Encoding.UTF8.GetByteCount(html) > 7 * 1024 * 1024)
+            throw new InvalidDataException("Предпросмотр OBJ превышает 7 МиБ. Уменьшите модель или размер текстуры.");
         Directory.CreateDirectory(destination);
         string output = Path.Combine(destination, "index.html");
         File.WriteAllText(output, html, new UTF8Encoding(false));
@@ -186,7 +188,7 @@ internal static class ObjImporter
         if (!File.Exists(path)) throw new InvalidDataException("Не найдена текстура MTL: " + name);
         RejectReparsePoint(path, "Текстура");
         if (new FileInfo(path).Length is < 1 or > TextureLimit)
-            throw new InvalidDataException("Текстура MTL пуста или превышает 16 МиБ.");
+            throw new InvalidDataException("Текстура MTL пуста или превышает 4 МиБ.");
         return path;
     }
 
