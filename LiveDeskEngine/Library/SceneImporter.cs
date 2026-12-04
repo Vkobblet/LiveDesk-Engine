@@ -9,7 +9,7 @@ internal static class SceneImporter
     private const int AssetLimit = 64 * 1024 * 1024;
     private readonly record struct Asset(string Name, int Width, int Height);
     private readonly record struct Layer(Asset Asset, double X, double Y, double Width, double Height,
-        double ScaleX, double ScaleY, double Angle, double Alpha, bool Fullscreen, bool FoliageSway, bool DepthParallax);
+        double ScaleX, double ScaleY, double Angle, double Alpha, bool Fullscreen, bool FoliageSway, bool DepthParallax, string? OpacityMask);
     private sealed record ParticleLayer(string Kind, double X, double Y, double ScaleX, double ScaleY,
         double Alpha, double Count, double Rate, double Speed, string Color);
     private sealed record ClockLayer(double X, double Y, double Width, double Height, double ScaleX,
@@ -126,6 +126,7 @@ internal static class SceneImporter
                 if (texture is null) throw new InvalidDataException("Missing base texture.");
 
                 bool foliageSway = false, depthParallax = false;
+                string? opacityMask = null;
                 JsonElement effectList = Get(item, "effects");
                 if (effectList.ValueKind == JsonValueKind.Array)
                 {
@@ -137,7 +138,29 @@ internal static class SceneImporter
                         {
                             case "foliagesway": foliageSway = true; break;
                             case "depthparallax": depthParallax = true; break;
-                            case "opacity": case "blur": case "clouds": break;
+                            case "opacity":
+                                JsonElement effectPasses = Get(effect, "passes");
+                                if (effectPasses.ValueKind == JsonValueKind.Array && effectPasses.GetArrayLength() > 0)
+                                {
+                                    JsonElement maskTextures = Get(effectPasses[0], "textures");
+                                    string? maskName = maskTextures.ValueKind == JsonValueKind.Array && maskTextures.GetArrayLength() > 1
+                                        ? StringValue(maskTextures[1]) : null;
+                                    if (maskName is not null)
+                                    {
+                                        try
+                                        {
+                                            string maskResource = FindTexture(package, maskName);
+                                            opacityMask = ExportNamedTexture(package, maskResource, destination,
+                                                "scene-mask-" + index.ToString(CultureInfo.InvariantCulture), ref remaining).Name;
+                                        }
+                                        catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
+                                        {
+                                            unsupported.Add("Маска прозрачности недоступна");
+                                        }
+                                    }
+                                }
+                                break;
+                            case "blur": case "clouds": break;
                             case "": unsupported.Add("Неизвестный эффект сцены"); break;
                             default: unsupported.Add("Шейдерный эффект: " + effectName); break;
                         }
@@ -175,7 +198,7 @@ internal static class SceneImporter
                     Get(item, "parent").ValueKind == JsonValueKind.Number)
                     unsupported.Add("Трёхмерная трансформация, параллакс или дополнительные параметры слоя");
                 layers.Add(index, new(asset, location.X, location.Y, width, height, scale.X, scale.Y, angles.Z * 180 / Math.PI, alpha,
-                    Bool(Get(modelData, "fullscreen")), foliageSway, depthParallax));
+                    Bool(Get(modelData, "fullscreen")), foliageSway, depthParallax, opacityMask));
             }
             catch (Exception error) when (error is InvalidDataException or EndOfStreamException or JsonException or DecoderFallbackException)
             {
@@ -216,6 +239,17 @@ internal static class SceneImporter
             html.Append("<aside>Частичная совместимость: некоторые оригинальные функции этой сцены ещё не реализованы.</aside>");
         html.Append(CultureInfo.InvariantCulture,
             $"<svg id='scene-root' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {viewWidth} {viewHeight}' preserveAspectRatio='xMidYMid slice' style='background:rgb({Channel(color.X)},{Channel(color.Y)},{Channel(color.Z)})'>");
+        foreach (var pair in layers.Where(pair => pair.Value.OpacityMask is not null))
+        {
+            var masked = pair.Value;
+            string maskId = "opacity-mask-" + pair.Key.ToString(CultureInfo.InvariantCulture);
+            double maskX = masked.Fullscreen ? 0 : -masked.Width / 2;
+            double maskY = masked.Fullscreen ? 0 : -masked.Height / 2;
+            double maskWidth = masked.Fullscreen ? viewWidth : masked.Width;
+            double maskHeight = masked.Fullscreen ? viewHeight : masked.Height;
+            html.Append(CultureInfo.InvariantCulture,
+                $"<defs><mask id='{maskId}' maskUnits='userSpaceOnUse' mask-type='luminance' x='{maskX}' y='{maskY}' width='{maskWidth}' height='{maskHeight}'><image href='{masked.OpacityMask}' x='{maskX}' y='{maskY}' width='{maskWidth}' height='{maskHeight}' preserveAspectRatio='none'/></mask></defs>");
+        }
         for (int index = 0; index < order; index++)
         {
             if (!layers.TryGetValue(index, out var layer)) continue;
@@ -225,13 +259,13 @@ internal static class SceneImporter
             if (layer.Fullscreen)
             {
                 html.Append(CultureInfo.InvariantCulture,
-                    $"<image class='{cssClass}' href='{layer.Asset.Name}' width='{viewWidth}' height='{viewHeight}' opacity='{layer.Alpha}' preserveAspectRatio='none'/>");
+                    $"<image class='{cssClass}' href='{layer.Asset.Name}' width='{viewWidth}' height='{viewHeight}' opacity='{layer.Alpha}' {(layer.OpacityMask is null ? "" : $"mask='url(#opacity-mask-{index})'")} preserveAspectRatio='none'/>");
                 continue;
             }
             html.Append(CultureInfo.InvariantCulture,
                 $"<g transform='translate({x} {y}) rotate({-layer.Angle}) scale({layer.ScaleX} {layer.ScaleY})' opacity='{layer.Alpha}'>");
             html.Append(CultureInfo.InvariantCulture,
-                $"<image class='{cssClass}' href='{layer.Asset.Name}' x='{-layer.Width / 2}' y='{-layer.Height / 2}' width='{layer.Width}' height='{layer.Height}' preserveAspectRatio='none'/></g>");
+                $"<image class='{cssClass}' href='{layer.Asset.Name}' x='{-layer.Width / 2}' y='{-layer.Height / 2}' width='{layer.Width}' height='{layer.Height}' {(layer.OpacityMask is null ? "" : $"mask='url(#opacity-mask-{index})'")} preserveAspectRatio='none'/></g>");
         }
         html.Append("</svg><canvas id='scene-fx'></canvas>");
         if (clock is { } time)
@@ -450,6 +484,23 @@ internal static class SceneImporter
             if (package.Contains(candidate + ".tex")) return candidate + ".tex";
         }
         throw new InvalidDataException("Missing packaged scene texture.");
+    }
+
+    private static Asset ExportNamedTexture(ISceneResources package, string resource, string destination,
+        string name, ref long remaining)
+    {
+        byte[] bytes = package.Read(resource, AssetLimit);
+        string output = Path.Combine(destination, name);
+        if (Path.GetExtension(resource).Equals(".tex", StringComparison.OrdinalIgnoreCase))
+        {
+            var texture = SceneTexture.Convert(bytes, output, ref remaining);
+            return new(name + texture.Extension, texture.Width, texture.Height);
+        }
+        string extension = SceneTexture.ImageExtension(bytes) ?? throw new InvalidDataException("Unknown scene image.");
+        if (bytes.Length > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
+        remaining -= bytes.Length;
+        File.WriteAllBytes(output + extension, bytes);
+        return new(name + extension, 1920, 1080);
     }
 
     private static string ExportBirdTexture(ISceneResources package, string resource, string destination, ref long remaining)
