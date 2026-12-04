@@ -9,7 +9,11 @@ internal static class SceneImporter
     private const int AssetLimit = 64 * 1024 * 1024;
     private readonly record struct Asset(string Name, int Width, int Height);
     private readonly record struct Layer(Asset Asset, double X, double Y, double Width, double Height,
-        double ScaleX, double ScaleY, double Angle, double Alpha, bool Fullscreen);
+        double ScaleX, double ScaleY, double Angle, double Alpha, bool Fullscreen, bool FoliageSway, bool DepthParallax);
+    private sealed record ParticleLayer(string Kind, double X, double Y, double ScaleX, double ScaleY,
+        double Alpha, double Count, double Rate, double Speed, string Color);
+    private sealed record ClockLayer(double X, double Y, double Width, double Height, double ScaleX,
+        double ScaleY, double Alpha, double FontSize, string Color, bool Use24Hour, bool ShowSeconds, string Delimiter);
 
     public sealed record Result(string File, string[] Unsupported, string? PackageVersion, int? ResourceCount);
 
@@ -39,11 +43,13 @@ internal static class SceneImporter
         JsonElement projection = Get(settings, "orthogonalprojection");
         var files = new Dictionary<string, Asset>(StringComparer.OrdinalIgnoreCase);
         var layers = new Dictionary<int, Layer>();
+        var particles = new List<ParticleLayer>();
+        var audioFiles = new List<string>();
+        ClockLayer? clock = null;
+        string? clockFont = null;
         var unsupported = new SortedSet<string>(StringComparer.Ordinal);
-        if (Bool(Get(settings, "bloom")) || Bool(Get(settings, "hdr")))
-            unsupported.Add("Освещение HDR или bloom");
-        if (Bool(Get(settings, "cameraparallax")) || Bool(Get(settings, "camerashake")))
-            unsupported.Add("Анимированная камера");
+        if (Bool(Get(settings, "hdr"))) unsupported.Add("HDR-рендеринг");
+        if (Bool(Get(settings, "camerashake"))) unsupported.Add("Тряска камеры");
         int order = 0;
         long remaining = 256L * 1024 * 1024;
         foreach (var item in objects.EnumerateArray())
@@ -54,12 +60,37 @@ internal static class SceneImporter
             string? modelName = GetString(item, "image");
             if (modelName is null)
             {
-                unsupported.Add(GetString(item, "particle") is not null ? "Оригинальные системы частиц" :
-                    GetString(item, "sound") is not null ? "Звук оригинальной сцены" : "Объект сцены, включая 3D или скриптовый объект");
+                string? particleName = GetString(item, "particle");
+                if (particleName is not null)
+                {
+                    if (TryReadParticle(package, particleName, item, out var particle)) particles.Add(particle);
+                    else unsupported.Add("Система частиц: " + Path.GetFileNameWithoutExtension(particleName));
+                    continue;
+                }
+                if (Get(item, "text").ValueKind == JsonValueKind.Object)
+                {
+                    clock = ReadClock(item, out clockFont);
+                    continue;
+                }
+                JsonElement sound = Get(item, "sound");
+                if (sound.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var source in sound.EnumerateArray())
+                    {
+                        if (source.ValueKind != JsonValueKind.String || source.GetString() is not { } soundName) continue;
+                        if (TryExportAudio(package, soundName, destination, audioFiles.Count, out string audio))
+                            audioFiles.Add(audio);
+                        else unsupported.Add("Аудиофайл сцены");
+                    }
+                    continue;
+                }
+                unsupported.Add("Объект сцены, включая 3D или скриптовый объект");
                 continue;
             }
             try
             {
+                if (modelName.Equals("models/util/solidlayer.json", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 using var model = package.ReadJson(modelName);
                 JsonElement modelData = model.RootElement;
                 string materialName = GetString(modelData, "material") ?? throw new InvalidDataException("Missing model material.");
@@ -73,8 +104,26 @@ internal static class SceneImporter
                     ? StringValue(textures[0]) : GetString(textures, "0");
                 if (texture is null) throw new InvalidDataException("Missing base texture.");
 
-                if (HasItems(Get(item, "effects")) || passes.GetArrayLength() > 1 || Bool(Get(modelData, "passthrough")))
-                    unsupported.Add("Многопроходные материалы и эффекты");
+                bool foliageSway = false, depthParallax = false;
+                JsonElement effectList = Get(item, "effects");
+                if (effectList.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var effect in effectList.EnumerateArray())
+                    {
+                        string effectFile = GetString(effect, "file") ?? "";
+                        string effectName = Path.GetFileName(Path.GetDirectoryName(effectFile) ?? "");
+                        switch (effectName.ToLowerInvariant())
+                        {
+                            case "foliagesway": foliageSway = true; break;
+                            case "depthparallax": depthParallax = true; break;
+                            case "opacity": case "blur": case "clouds": break;
+                            case "": break;
+                            default: unsupported.Add("Шейдерный эффект: " + effectName); break;
+                        }
+                    }
+                }
+                if (passes.GetArrayLength() > 1 || Bool(Get(modelData, "passthrough")))
+                    unsupported.Add("Многопроходный материал");
                 if (HasItems(Get(item, "animationlayers")) || GetString(modelData, "puppet") is not null)
                     unsupported.Add("Таймлайн или скелетная анимация");
                 if (HasItems(Get(item, "instance")) || HasDynamicSettings(item))
@@ -105,7 +154,7 @@ internal static class SceneImporter
                     Get(item, "parent").ValueKind == JsonValueKind.Number)
                     unsupported.Add("Трёхмерная трансформация, параллакс или дополнительные параметры слоя");
                 layers.Add(index, new(asset, location.X, location.Y, width, height, scale.X, scale.Y, angles.Z * 180 / Math.PI, alpha,
-                    Bool(Get(modelData, "fullscreen"))));
+                    Bool(Get(modelData, "fullscreen")), foliageSway, depthParallax));
             }
             catch (Exception error) when (error is InvalidDataException or EndOfStreamException or JsonException or DecoderFallbackException)
             {
