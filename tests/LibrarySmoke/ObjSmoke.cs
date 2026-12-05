@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiveDeskEngine.Library;
 using System.IO.Compression;
 using System.Globalization;
@@ -188,6 +189,23 @@ internal static class ObjSmoke
         await File.WriteAllTextAsync(gltfPath, gltfJson);
         Wallpaper gltfWallpaper = await importer.Import(gltfPath);
         ExportVisualFixture("gltf-static", gltfWallpaper);
+        JsonNode repeatedNodes = JsonNode.Parse(gltfJson)!;
+        repeatedNodes["nodes"]!.AsArray().Add(new JsonObject { ["children"] = new JsonArray(2) });
+        repeatedNodes["nodes"]!.AsArray().Add(new JsonObject());
+        var manyRoots = new JsonArray();
+        for (int i = 0; i <= 50_000; i++) manyRoots.Add(1);
+        repeatedNodes["scenes"]![0]!["nodes"] = manyRoots;
+        string repeatedPath = Path.Combine(directory, "repeated-nodes.gltf");
+        await File.WriteAllTextAsync(repeatedPath, repeatedNodes.ToJsonString());
+        try
+        {
+            await importer.Import(repeatedPath);
+            throw new Exception("Excessive glTF node traversal was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("лимит обхода", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects excessive glTF node traversal");
+        }
         string gltfHtml = await File.ReadAllTextAsync(gltfWallpaper.File);
         int gltfMeshStart = gltfHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
         int gltfMeshEnd = gltfHtml.IndexOf(",groups=", gltfMeshStart, StringComparison.Ordinal);

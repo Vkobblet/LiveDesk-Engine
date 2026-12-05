@@ -11,6 +11,7 @@ internal static class GltfImporter
     private const int FileLimit = 64 * 1024 * 1024;
     private const int BufferLimit = 64 * 1024 * 1024;
     private const int PrimitiveLimit = 100_000;
+    private const int NodeVisitLimit = 100_000;
     private const long ResourceLimit = 128L * 1024 * 1024;
     private sealed record ImageData(byte[] Bytes, string Extension);
     private readonly record struct MeshInstance(int Mesh, Matrix4x4 Transform);
@@ -209,6 +210,8 @@ internal static class GltfImporter
             if (sceneIndex < 0 || sceneIndex >= scenes.GetArrayLength())
                 throw new InvalidDataException("GLTF default scene не существует.");
             JsonElement sceneNodes = GetOptionalArray(scenes[sceneIndex], "nodes");
+            if (sceneNodes.GetArrayLength() > NodeVisitLimit)
+                throw new InvalidDataException("Превышен лимит обхода узлов GLTF.");
             foreach (JsonElement node in sceneNodes.EnumerateArray())
             {
                 int index = node.GetInt32();
@@ -225,12 +228,15 @@ internal static class GltfImporter
 
         var result = new List<MeshInstance>();
         var visiting = new bool[nodes.GetArrayLength()];
+        int visited = 0;
         foreach (int rootNode in roots)
             Visit(rootNode, Matrix4x4.Identity, 0);
         return result;
 
         void Visit(int index, Matrix4x4 parent, int depth)
         {
+            if (++visited > NodeVisitLimit)
+                throw new InvalidDataException("Превышен лимит обхода узлов GLTF.");
             if (depth > 64 || visiting[index])
                 throw new InvalidDataException("GLTF содержит циклическую или слишком глубокую иерархию узлов.");
             visiting[index] = true;
