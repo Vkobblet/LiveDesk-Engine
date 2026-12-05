@@ -54,3 +54,7 @@ LibrarySmoke verifies that an oversized OBJ material line is rejected before res
 LibrarySmoke checks that ambiguously double-encoded VSTHEMES paths are rejected. Live VSTHEMES requests and its embedded browser were not tested in this session.
 
 LibrarySmoke rejects OBJ previews with 4,097 and 4,098 material groups. Hardware GPU usage has not been measured.
+
+LibrarySmoke checks the standard CRC-32 vector, rejects a ZIP entry with a forged CRC and confirms failed-import cleanup.
+
+LibrarySmoke verifies bounded-copy cleanup on size errors and cancellation after a partial write, and preserves a pre-existing destination. Closing the editor during a successful copy remains untested on Windows.

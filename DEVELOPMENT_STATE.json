@@ -20,26 +20,27 @@
     "Check OBJ line length before material scanning",
     "Reject ambiguous encoded VSTHEMES paths",
     "Bound the number of OBJ preview material groups",
-    "Stop OBJ processing early when material group limit is exceeded"
+    "Stop OBJ processing early when material group limit is exceeded",
+    "Cover CRC-32 check vector and corrupt ZIP cleanup",
+    "Clean up failed bounded file copies while preserving existing destinations"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
-    "Audit next independent stability or security issue"
+    "Editor close during successful copy, coordinate with PR 21 and 22",
+    "Continue priority stability/security audit"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "1e8883b",
+  "last_commit": "252a3d6",
   "modified_files": [
-    "README.md",
-    "README_RU.md",
-    "CHANGELOG.md",
-    "PROGRESS.md",
-    "TESTING.md",
-    "DEVELOPMENT_STATE.json"
+    "DEVELOPMENT_STATE.json",
+    "NEXT_STEPS.md",
+    "TODO.md",
+    "TESTING.md"
   ],
   "test_results": {
     "git_diff_check": "passed",
     "build": "Windows-targeted Debug and Release builds passed on Linux with 0 warnings and 0 errors",
-    "automated_tests": "LibrarySmoke passed including encoded VSTHEMES paths, archive/glTF bounds, updater and OBJ/scene resource regressions",
+    "automated_tests": "LibrarySmoke passed including cancellation after a partial write and existing destination preservation",
     "browser_visual": "Playwright render.mjs passed after OBJ texture changes using headless Chromium and SwiftShader on Linux",
     "windows_desktop": "not run; retry limit fix needs Windows regression",
     "javascript": "scene-runtime, editor-effects and playback-bridge passed"
