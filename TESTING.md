@@ -66,3 +66,9 @@ LibrarySmoke checks that two glTF materials sharing an image retain both texture
 `node tests/fps-scheduling.mjs` simulates display callbacks at 60, 144, 165 and 240 Hz and checks frame limits, a runtime limit change and resumption after a callback gap. These results do not measure physical display refresh, GPU load or power use.
 
 After the frame scheduling change, the full `tests/render.mjs` run passed in headless Chromium with SwiftShader on Linux, including the shared-image glTF fixture. Physical display refresh and the Windows desktop were not tested.
+
+Playwright drives generated scene and glTF renderers with simulated timestamps to check 120 FPS at 144 Hz, and 30 and 15 FPS at 60 Hz. `node tests/scene-runtime.mjs` checks scene audio volume before playback. Real display refresh and Windows audio were not measured.
+
+LibrarySmoke checks scene audio track and reference limits and accounts for invalid audio reads. The JavaScript scene runtime test checks initial mute, volume bounds and paused-start/resume behavior.
+
+The published `beta-1-alpha-4` ZIP was downloaded on 2026-12-05. SHA-256 was `63b8d45903fa77f0b3f1c186306ce8b4e34f0da529750e78c4d79afec9738653`, matching GitHub release metadata and PR #40. `unzip -t` passed. Windows installation and desktop acceptance were not run.

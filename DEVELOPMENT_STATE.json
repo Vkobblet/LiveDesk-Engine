@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-05T20:23:00Z",
+  "updated_at": "2026-12-05T20:34:00Z",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Verify FPS limits in imported scene renderers",
+  "active_task": "Select next priority task",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -28,30 +28,52 @@
     "Reuse glTF image files across materials",
     "Visually test glTF shared-image materials",
     "Correct built-in scene frame scheduling and add higher FPS limits",
-    "Honor initial volume for imported scene audio"
+    "Honor initial volume for imported scene audio",
+    "Add FPS limits to imported Canvas and WebGL renderers",
+    "Bound scene audio references and tracks and respect initial pause",
+    "Verify published Alpha 4 ZIP SHA-256 and compressed entries",
+    "Verify imported scene FPS and audio behavior with synthetic tests"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
     "Windows editor-close-during-copy regression and integration with PR 21 and 22",
+    "Reconcile local checkpoint files with open PR 40 before integration",
     "Continue priority stability/security audit"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "a053f41",
+  "last_commit": "5eec7f9",
   "modified_files": [
-    "DEVELOPMENT_STATE.json"
+    "CHANGELOG.md",
+    "DEVELOPMENT_STATE.json",
+    "NEXT_STEPS.md",
+    "PROGRESS.md",
+    "README.md",
+    "README_RU.md",
+    "TESTING.md",
+    "docs/COMPATIBILITY.md"
   ],
   "test_results": {
     "git_diff_check": "passed",
     "build": "Release Windows-targeted build passed on Linux",
-    "automated_tests": "LibrarySmoke and JavaScript scheduling tests passed",
-    "browser_visual": "Full Playwright run for imported renderer FPS changes in progress, see /tmp/livedesk-generated-fps.log",
+    "automated_tests": "LibrarySmoke passed including scene audio boundary, references and resource limits",
+    "browser_visual": "Full Playwright run passed after imported scene FPS and audio changes; simulated 120/30/15 FPS tested",
     "windows_desktop": "not run; retry limit and editor copy cancellation need Windows regression",
-    "javascript": "Scene runtime initial-volume tests, built-in FPS simulations and other JavaScript tests passed"
+    "javascript": "Scene runtime audio pause and volume tests and built-in FPS simulations passed"
   },
   "known_issues": [
     "Scheduled run access to the same working copy is unverified",
-    "Windows desktop acceptance pending"
+    "Windows desktop acceptance pending",
+    "Checkpoint files overlap with open PR 40; reported candidate details incorporated with attribution, Git conflict resolution remains"
   ],
-  "stop_reason": "Visual validation in progress",
-  "next_action": "Finish imported FPS Playwright run; regenerate fixtures to visually check the later audio change"
+  "stop_reason": "Checkpoint after validation",
+  "next_action": "Select the next independent priority task; verify desktop recovery and editor close on Windows when available",
+  "external_checkpoint_pr_40": {
+    "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
+    "observed_on": "2026-12-05",
+    "reported_published_candidate": "Beta 1 – Alpha 4, tag beta-1-alpha-4",
+    "reported_sha256": "63b8d45903fa77f0b3f1c186306ce8b4e34f0da529750e78c4d79afec9738653",
+    "reported_interactive_desktop": "not_run",
+    "local_verification": "Downloaded published Alpha 4 ZIP on 2026-12-05; SHA-256 matches both PR 40 and GitHub release API; unzip -t passed. Interactive Windows desktop and reported CI runs were not verified in this session.",
+    "separate_candidate": "PR 16/37 Alpha 13 integration candidate; do not transfer results between candidates"
+  }
 }
