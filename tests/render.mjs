@@ -525,13 +525,15 @@ try {
     const elements = [...document.querySelectorAll('.scene-audio')];
     const tracks = elements.length;
     const before = window.__sceneAudioPlays.length;
+    const pausedBefore = elements.every(audio => audio.paused);
     window.liveDesk.paused = false;
     window.dispatchEvent(new Event('livedesk'));
     window.dispatchEvent(new Event('livedesk'));
-    return { tracks, before, autoplay: elements.some(audio => audio.autoplay), volumes: window.__sceneAudioPlays };
+    return { tracks, before, pausedBefore, autoplay: elements.some(audio => audio.autoplay), volumes: window.__sceneAudioPlays };
   });
   assert.ok(audioState.tracks > 0, 'Scene audio fixture has no tracks');
   assert.equal(audioState.autoplay, false, 'Scene audio bypasses the initial pause via autoplay');
+  assert.equal(audioState.pausedBefore, true, 'Scene audio was playing while initially paused');
   assert.equal(audioState.before, 0, 'Scene audio started while initially paused');
   assert.equal(audioState.volumes.length, audioState.tracks, 'Scene audio did not start exactly once after resuming');
   assert.ok(audioState.volumes.every(volume => volume === 0), 'Scene audio ignored the initial muted volume');
