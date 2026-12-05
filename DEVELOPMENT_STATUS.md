@@ -29,3 +29,7 @@ Updated 2026-12-03. Target milestone: **2026-12-10**. Treat this as a preview mi
 ## Integration 2026-12-03
 
 Codex integrates the stacked native renderer and desktop branches into develop through a review PR. The comparison includes PRs #1, #3, #4 and #6–#15 and the separate effect registry PR #5. Original branch tips remain unchanged. The last visible 25H2 desktop acceptance and Asian Temple full-scene playback remain outstanding. CI and integration work must not be interpreted as physical desktop validation.
+
+The #16 Windows 25H2 candidate has a pinned artifact and a private manual record
+entry point in TESTING.md. Synthetic verification exercises the recording path.
+Interactive diagnostics, bundled playback and reference-scene acceptance are pending.

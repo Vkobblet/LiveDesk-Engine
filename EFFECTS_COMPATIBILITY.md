@@ -81,3 +81,6 @@
 | [Steam Workshop](https://steamcommunity.com/app/431960/workshop/) | Официальные ссылки; пользовательские копии в пределах прав доступа. Steam не требуется для запуска самого LiveDesk. |
 
 Не считать справочные названия, чужие исходники или результаты компиляции фактической поддержкой. Сторонние лицензии, исходники распространяемого Rinka и авторство сохраняются отдельно.
+
+The 25H2 record in TESTING.md tracks each Asian Temple effect separately for
+native preview and desktop playback. Both sets of observations are pending.

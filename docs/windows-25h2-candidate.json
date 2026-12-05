@@ -1,0 +1,9 @@
+{
+  "run_id": 47169801207,
+  "artifact_id": 15759267186,
+  "artifact_sha256": "82780909186d7412eee2323b100e2bd70c078ab7a810610e2149d7c827b0c74f",
+  "pr_head": "5d4bac0add2af47821341238774a372abf09bd43",
+  "checkout": "d922daf174da90f5c7d80d8bebf671e6ff6f2269",
+  "ref": "refs/pull/16/merge",
+  "version": "1.5.0-alpha.13"
+}
