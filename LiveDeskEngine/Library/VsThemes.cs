@@ -21,8 +21,10 @@ internal static class VsThemes
     {
         if (!IsSafePage(uri)) return false;
         string path = Uri.UnescapeDataString(uri.AbsolutePath).Replace('\\', '/');
-        return !path.Split('/', StringSplitOptions.RemoveEmptyEntries)
-            .Any(segment => GatedSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
+        string[] ambiguousEncodings = ["%25", "%2e", "%2f", "%5c"];
+        return !ambiguousEncodings.Any(value => path.Contains(value, StringComparison.OrdinalIgnoreCase)) &&
+            !path.Split('/', StringSplitOptions.RemoveEmptyEntries)
+                .Any(segment => segment is "." or ".." || GatedSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
     }
 
     private static bool IsPublicAsset(Uri uri) => CanRequest(uri) &&

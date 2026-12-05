@@ -24,6 +24,9 @@ internal static class VsThemesSmoke
         Check(VsThemes.FindDownload(Page, """
             <a href="/uploads/thumb.gif">Preview</a><a href="/ru/download/file.zip" download>Download</a>
             """) is null, "VSThemes ignores thumbnails and gated endpoints");
+        Check(VsThemes.FindDownload(Page, """
+            <a href="/uploads/%252e%252e%252fdnew/file.zip" download>Download</a>
+            """) is null, "VSThemes rejects ambiguously encoded traversal towards gated endpoints");
 
         using var valid = Create((Page.AbsoluteUri, Html(html)), (Asset, File("FromServer.zip")));
         var download = await VsThemes.Open(valid, Page, CancellationToken.None);
