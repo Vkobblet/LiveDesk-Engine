@@ -494,9 +494,11 @@ try {
       const first = advance(144, 144, 1000);
       window.liveDesk.fps = 30;
       const second = advance(60, 60, 2000);
-      return { first, second };
+      window.liveDesk.fps = 15;
+      const third = advance(60, 60, 3000);
+      return { first, second, third };
     });
-    assert.ok(Math.abs(counts.first - 120) <= 1 && Math.abs(counts.second - 30) <= 1,
+    assert.ok(Math.abs(counts.first - 120) <= 1 && Math.abs(counts.second - 30) <= 1 && Math.abs(counts.third - 15) <= 1,
       name + ' did not honor simulated FPS limits: ' + JSON.stringify(counts));
     assert.deepEqual(errors, [], name + ' FPS scheduling browser errors');
     pass(name + ' honored FPS limits at simulated refresh rates');

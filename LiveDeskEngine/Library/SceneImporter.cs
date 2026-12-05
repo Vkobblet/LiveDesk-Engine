@@ -7,6 +7,8 @@ namespace LiveDeskEngine.Library;
 internal static class SceneImporter
 {
     private const int AssetLimit = 64 * 1024 * 1024;
+    private const int AudioTrackLimit = 64;
+    private const int AudioReferenceLimit = 1024;
     private readonly record struct Asset(string Name, int Width, int Height);
     private readonly record struct Layer(Asset Asset, double X, double Y, double Width, double Height,
         double ScaleX, double ScaleY, double Angle, double Alpha, bool Fullscreen, bool FoliageSway, bool DepthParallax, string? OpacityMask);
@@ -52,6 +54,7 @@ internal static class SceneImporter
         if (Bool(Get(settings, "hdr"))) unsupported.Add("HDR-рендеринг");
         if (Bool(Get(settings, "camerashake"))) unsupported.Add("Тряска камеры");
         int order = 0;
+        int audioReferences = 0;
         long remaining = 256L * 1024 * 1024;
         foreach (var item in objects.EnumerateArray())
         {
@@ -99,6 +102,8 @@ internal static class SceneImporter
                     foreach (var source in sound.EnumerateArray())
                     {
                         if (source.ValueKind != JsonValueKind.String || source.GetString() is not { } soundName) continue;
+                        if (++audioReferences > AudioReferenceLimit)
+                            throw new InvalidDataException("В сцене слишком много ссылок на аудиоресурсы.");
                         if (TryExportAudio(package, soundName, destination, audioFiles.Count, ref remaining, out string audio))
                             audioFiles.Add(audio);
                         else unsupported.Add("Аудиофайл сцены");
@@ -331,7 +336,12 @@ internal static class SceneImporter
           requestAnimationFrame(frame);
           const clock=document.getElementById('scene-clock');
           if(clock){function tick(){const d=new Date();let h=d.getHours();const use24=clock.dataset.format24==='true';const suffix='';if(!use24){h%=12;if(h===0)h=12;}let value=String(h).padStart(2,'0')+clock.dataset.delimiter+String(d.getMinutes()).padStart(2,'0');if(clock.dataset.seconds==='true')value+=clock.dataset.delimiter+String(d.getSeconds()).padStart(2,'0');clock.textContent=value+suffix;};tick();setInterval(tick,500);}
-          document.querySelectorAll('.scene-audio').forEach(audio=>{audio.volume=Math.max(0,Math.min(1,window.liveDesk?.volume??.18));audio.play().catch(()=>{});});
+          document.querySelectorAll('.scene-audio').forEach(audio=>{
+            audio.volume=Math.max(0,Math.min(1,window.liveDesk?.volume??.18));
+            let pending=!!window.liveDesk?.paused;
+            if(!pending)audio.play().catch(()=>{});
+            window.addEventListener('livedesk',()=>{if(pending&&!window.liveDesk?.paused){pending=false;audio.play().catch(()=>{});}});
+          });
           const root=document.getElementById('scene-root');if(root&&sceneConfig.cameraParallax){addEventListener('pointermove',e=>{const x=(e.clientX/innerWidth-.5)*8,y=(e.clientY/innerHeight-.5)*8;root.style.transform='translate('+x+'px,'+y+'px) scale(1.004)';},{passive:true});}
         })();
         </script>
@@ -436,10 +446,6 @@ internal static class SceneImporter
             extension = Path.GetExtension(safe).ToLowerInvariant();
             if (extension is not (".wav" or ".mp3" or ".ogg")) return false;
             data = package.Read(safe, 32 * 1024 * 1024);
-            bool valid = extension == ".wav" ? data.AsSpan().StartsWith("RIFF"u8) && data.AsSpan(8).StartsWith("WAVE"u8)
-                : extension == ".mp3" ? data.AsSpan().StartsWith("ID3"u8) || data.Length > 2 && data[0] == 0xff && (data[1] & 0xe0) == 0xe0
-                : data.AsSpan().StartsWith("OggS"u8);
-            if (!valid) return false;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
         {
@@ -447,10 +453,16 @@ internal static class SceneImporter
         }
         if (data.Length > remaining)
             throw new InvalidDataException("Аудиоресурсы сцены превышают допустимый размер.");
+        remaining -= data.Length;
+        bool valid = extension == ".wav" ? data.Length >= 12 && data.AsSpan().StartsWith("RIFF"u8) && data.AsSpan(8).StartsWith("WAVE"u8)
+            : extension == ".mp3" ? data.AsSpan().StartsWith("ID3"u8) || data.Length > 2 && data[0] == 0xff && (data[1] & 0xe0) == 0xe0
+            : data.AsSpan().StartsWith("OggS"u8);
+        if (!valid) return false;
+        if (index >= AudioTrackLimit)
+            throw new InvalidDataException("В сцене слишком много аудиодорожек.");
         outputName = "ambient-" + index.ToString(CultureInfo.InvariantCulture) + extension;
         try { File.WriteAllBytes(Path.Combine(destination, outputName), data); }
         catch (Exception error) when (error is IOException or ArgumentException) { return false; }
-        remaining -= data.Length;
         return true;
     }
 

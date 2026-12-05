@@ -24,6 +24,32 @@ internal static class SceneSmoke
         {
             Check(!File.Exists(Path.Combine(audioRoot, "ambient-1.ogg")), "Repeated scene audio cannot exceed the resource budget");
         }
+        File.WriteAllBytes(Path.Combine(audioRoot, "invalid.ogg"), new byte[11]);
+        long invalidAudioBudget = 11;
+        Check(!SceneImporter.TryExportAudio(audioResources, "invalid.ogg", audioRoot, 0, ref invalidAudioBudget, out _) &&
+            invalidAudioBudget == 0, "Invalid audio still consumes the resource read budget");
+        long trackBudget = 11;
+        try
+        {
+            SceneImporter.TryExportAudio(audioResources, "source.ogg", audioRoot, 64, ref trackBudget, out _);
+            throw new Exception("Excessive scene audio tracks were accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(!File.Exists(Path.Combine(audioRoot, "ambient-64.ogg")), "Scene audio track limit prevents excess file creation");
+        }
+        string manyAudioReferences = Path.Combine(audioRoot, "scene.json");
+        await File.WriteAllTextAsync(manyAudioReferences,
+            "{\"objects\":[{\"sound\":[" + string.Join(',', Enumerable.Repeat("\"missing.ogg\"", 1025)) + "]}]} ");
+        try
+        {
+            await importer.Import(manyAudioReferences);
+            throw new Exception("Excessive scene audio references were accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("слишком много ссылок на аудиоресурсы", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects excessive missing scene audio references");
+        }
         string package = Path.Combine(directory, "scene.pkg");
         byte[] baseTexture = MakeTexture([16, 96, 224, 255, 40, 0, 0, 255], format: 0, width: 2, height: 1);
         byte[] bc1 = MakeTextureV4([0, 248, 0, 0, 0, 0, 0, 0], format: 7, width: 4, height: 4);
