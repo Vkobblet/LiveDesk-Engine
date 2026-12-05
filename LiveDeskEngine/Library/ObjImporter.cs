@@ -69,7 +69,11 @@ internal static class ObjImporter
                     else if (fields[0] == "usemtl" && fields.Length >= 2)
                     {
                         if (vertices.Count > groupStart)
+                        {
                             groups.Add(new(groupStart / 11, vertices.Count / 11 - groupStart / 11, currentTexture));
+                            if (groups.Count > GroupLimit)
+                                throw new InvalidDataException("В OBJ слишком много групп материалов для предпросмотра.");
+                        }
                         groupStart = vertices.Count;
                         string materialName = string.Join(" ", fields.Skip(1));
                         if (materials.TryGetValue(materialName, out Material? material))
