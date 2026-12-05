@@ -297,6 +297,7 @@ internal static class ObjSmoke
         string sharedImagePath = Path.Combine(directory, "shared-image.gltf");
         await File.WriteAllTextAsync(sharedImagePath, sharedImageGltf.ToJsonString());
         Wallpaper sharedImageWallpaper = await importer.Import(sharedImagePath);
+        ExportVisualFixture("gltf-shared-image", sharedImageWallpaper);
         string sharedImageHtml = await File.ReadAllTextAsync(sharedImageWallpaper.File);
         int sharedGroupsStart = sharedImageHtml.IndexOf(",groups=", StringComparison.Ordinal) + ",groups=".Length;
         int sharedGroupsEnd = sharedImageHtml.IndexOf(",canvas=", sharedGroupsStart, StringComparison.Ordinal);

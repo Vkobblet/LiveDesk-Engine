@@ -359,7 +359,7 @@ try {
   }
 
   // Render the exact self-contained documents emitted by OBJ/glTF/GLB importers.
-  for (const name of ['obj-basic', 'obj-textured', 'gltf-static', 'glb-static']) {
+  for (const name of ['obj-basic', 'obj-textured', 'gltf-static', 'gltf-shared-image', 'glb-static']) {
     const file = path.join(fixtures, name + '.html');
     assert.ok(await readFile(file).then(() => true).catch(() => false), 'Missing generated importer fixture: ' + file);
     for (const viewport of [viewports[0], viewports[1], viewports[3]]) {
