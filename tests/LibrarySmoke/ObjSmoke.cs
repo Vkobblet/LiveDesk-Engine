@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using LiveDeskEngine.Library;
 using System.IO.Compression;
+using System.Globalization;
 
 internal static class ObjSmoke
 {
@@ -54,6 +55,28 @@ internal static class ObjSmoke
             }
             Check(allTrianglesHaveArea,
                 "OBJ concave polygons use ear clipping instead of producing degenerate fan triangles");
+        }
+
+        var complexObj = new StringBuilder();
+        const int cornerCount = 6000;
+        for (int i = 0; i < cornerCount; i++)
+        {
+            double angle = 2 * Math.PI * i / cornerCount;
+            complexObj.Append("v ").Append((1000 * Math.Cos(angle)).ToString("R", CultureInfo.InvariantCulture))
+                .Append(' ').Append((1000 * Math.Sin(angle)).ToString("R", CultureInfo.InvariantCulture)).AppendLine(" 0");
+        }
+        complexObj.Append('f');
+        for (int i = 1; i <= cornerCount; i++) complexObj.Append(' ').Append(i);
+        string complexPath = Path.Combine(directory, "complex-face.obj");
+        await File.WriteAllTextAsync(complexPath, complexObj.ToString());
+        try
+        {
+            await importer.Import(complexPath);
+            throw new Exception("Excessive triangulation work was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("лимит вычислений", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects OBJ faces exceeding the triangulation work limit");
         }
 
         string materialModel = Path.Combine(directory, "material-model.obj");

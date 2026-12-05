@@ -11,6 +11,7 @@ internal static class ObjImporter
     private const int MaterialLimit = 4 * 1024 * 1024;
     private const int TextureLimit = 4 * 1024 * 1024;
     private const int TriangleLimit = 500_000;
+    private const long TriangulationWorkLimit = 10_000_000;
     private readonly record struct Corner(int Position, int TexCoord, int Normal);
     private sealed record Material(Vector3 Color, string? TextureData);
     private sealed record MeshGroup(int Start, int Count, string? TextureData);
@@ -31,6 +32,7 @@ internal static class ObjImporter
         string? currentTexture = null;
         int groupStart = 0;
         int triangles = 0;
+        long triangulationWork = 0;
         using (var reader = new StreamReader(input, new UTF8Encoding(false, true), true))
         {
             string? line;
@@ -82,7 +84,7 @@ internal static class ObjImporter
                         var face = new Corner[fields.Length - 1];
                         for (int i = 1; i < fields.Length; i++)
                             face[i - 1] = ParseCorner(fields[i], positions.Count, texCoords.Count, normals.Count);
-                        foreach (var triangle in TriangulateFace(face, positions))
+                        foreach (var triangle in TriangulateFace(face, positions, ref triangulationWork))
                         {
                             if (++triangles > TriangleLimit) throw new InvalidDataException("В OBJ слишком много полигонов.");
                             AddTriangle(face[triangle.A], face[triangle.B], face[triangle.C],
@@ -268,7 +270,7 @@ internal static class ObjImporter
         return result;
     }
 
-    private static List<(int A, int B, int C)> TriangulateFace(Corner[] face, List<Vector3> positions)
+    private static List<(int A, int B, int C)> TriangulateFace(Corner[] face, List<Vector3> positions, ref long work)
     {
         if (face.Length == 3) return new() { (0, 1, 2) };
 
@@ -316,12 +318,13 @@ internal static class ObjImporter
 
         var remaining = Enumerable.Range(0, face.Length).ToList();
         var result = new List<(int A, int B, int C)>(face.Length - 2);
-        int guard = face.Length * face.Length;
-        while (remaining.Count > 3 && guard-- > 0)
+        while (remaining.Count > 3)
         {
             bool clipped = false;
             for (int i = 0; i < remaining.Count; i++)
             {
+                if (++work > TriangulationWorkLimit)
+                    throw new InvalidDataException("Превышен лимит вычислений при триангуляции OBJ.");
                 int previous = remaining[(i + remaining.Count - 1) % remaining.Count];
                 int current = remaining[i];
                 int next = remaining[(i + 1) % remaining.Count];
@@ -331,6 +334,8 @@ internal static class ObjImporter
                 bool containsVertex = false;
                 foreach (int candidate in remaining)
                 {
+                    if (++work > TriangulationWorkLimit)
+                        throw new InvalidDataException("Превышен лимит вычислений при триангуляции OBJ.");
                     if (candidate == previous || candidate == current || candidate == next) continue;
                     if (Inside(points[candidate], points[previous], points[current], points[next]))
                     {
@@ -347,8 +352,6 @@ internal static class ObjImporter
             if (!clipped)
                 throw new InvalidDataException("Не удалось триангулировать грань OBJ: проверьте самопересечения и дублирующиеся вершины.");
         }
-        if (remaining.Count != 3)
-            throw new InvalidDataException("Не удалось завершить триангуляцию грани OBJ.");
         result.Add((remaining[0], remaining[1], remaining[2]));
         return result;
     }
