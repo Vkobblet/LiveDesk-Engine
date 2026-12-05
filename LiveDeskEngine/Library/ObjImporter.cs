@@ -454,12 +454,14 @@ internal static class ObjImporter
             const resources=groups.map(group=>{const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));const resource={start:group.Start,count:group.Count,texture,useTexture:false};if(group.TextureData){const image=new Image();image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);resource.useTexture=true;};image.onerror=()=>{document.getElementById('hint').textContent='Не удалось декодировать одну из текстур MTL';};image.src=group.TextureData;}return resource;});
             const projection=gl.getUniformLocation(program,'uProjection'),yawLoc=gl.getUniformLocation(program,'uYaw'),pitchLoc=gl.getUniformLocation(program,'uPitch'),distanceLoc=gl.getUniformLocation(program,'uDistance');
             gl.uniform1i(gl.getUniformLocation(program,'uTexture'),0);
-            let yaw=.55,pitch=.28,distance=3.2,drag=false,lastX=0,lastY=0,last=performance.now();
+            let yaw=.55,pitch=.28,distance=3.2,drag=false,lastX=0,lastY=0,last=performance.now(),nextFrame=0,frameLimit=null;
             canvas.addEventListener('pointerdown',e=>{drag=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId);});
             canvas.addEventListener('pointerup',()=>drag=false);canvas.addEventListener('pointercancel',()=>drag=false);
             canvas.addEventListener('pointermove',e=>{if(!drag)return;yaw+=(e.clientX-lastX)*.008;pitch=Math.max(-1.45,Math.min(1.45,pitch+(e.clientY-lastY)*.008));lastX=e.clientX;lastY=e.clientY;});
             canvas.addEventListener('wheel',e=>{distance=Math.max(1.4,Math.min(9,distance+e.deltaY*.003));e.preventDefault();},{passive:false});
-            function draw(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(!drag)yaw+=dt*.18;
+            function draw(now){const fps=window.liveDesk?.fps??0;if(fps!==frameLimit){frameLimit=fps;nextFrame=now;}
+              if(fps>0){const interval=1000/fps;if(now+.01<nextFrame){requestAnimationFrame(draw);return;}if(now-nextFrame>interval)nextFrame=now;nextFrame+=interval;}
+              const dt=Math.min(.1,(now-last)/1000);last=now;if(!drag)yaw+=dt*.18;
               const w=Math.max(1,Math.floor(canvas.clientWidth*Math.min(devicePixelRatio||1,2))),h=Math.max(1,Math.floor(canvas.clientHeight*Math.min(devicePixelRatio||1,2)));
               if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
               const f=1/Math.tan(Math.PI/8),aspect=w/h,near=.1,far=100;

@@ -455,6 +455,53 @@ try {
       await page.close();
     }
   }
+
+  // Drive the generated renderers with deterministic display timestamps.
+  for (const [name, file] of [
+    ['scene-json', path.join(fixtures, 'scene-json', 'index.html')],
+    ['gltf-static', path.join(fixtures, 'gltf-static.html')]
+  ]) {
+    const page = await browser.newPage({ viewport: viewports[0] });
+    const errors = [];
+    await collectErrors(page, errors);
+    await page.addInitScript(() => {
+      window.liveDesk = { fps: 120 };
+      window.__frames = [];
+      window.__draws = 0;
+      window.requestAnimationFrame = callback => { window.__frames.push(callback); return window.__frames.length; };
+      const clear = CanvasRenderingContext2D.prototype.clearRect;
+      CanvasRenderingContext2D.prototype.clearRect = function(...args) {
+        window.__draws++;
+        return clear.apply(this, args);
+      };
+      const draw = WebGL2RenderingContext.prototype.drawArrays;
+      WebGL2RenderingContext.prototype.drawArrays = function(...args) {
+        window.__draws++;
+        return draw.apply(this, args);
+      };
+      HTMLMediaElement.prototype.play = () => Promise.resolve();
+    });
+    await page.goto(pathToFileURL(file).href, { waitUntil: 'domcontentloaded' });
+    const counts = await page.evaluate(() => {
+      function advance(refresh, frames, start) {
+        const before = window.__draws;
+        for (let i = 0; i < frames; i++) {
+          const callbacks = window.__frames.splice(0);
+          for (const callback of callbacks) callback(start + i * 1000 / refresh);
+        }
+        return window.__draws - before;
+      }
+      const first = advance(144, 144, 1000);
+      window.liveDesk.fps = 30;
+      const second = advance(60, 60, 2000);
+      return { first, second };
+    });
+    assert.ok(Math.abs(counts.first - 120) <= 1 && Math.abs(counts.second - 30) <= 1,
+      name + ' did not honor simulated FPS limits: ' + JSON.stringify(counts));
+    assert.deepEqual(errors, [], name + ' FPS scheduling browser errors');
+    pass(name + ' honored FPS limits at simulated refresh rates');
+    await page.close();
+  }
 } catch (error) {
   report.push('FAIL ' + String(error?.stack || error));
   throw error;

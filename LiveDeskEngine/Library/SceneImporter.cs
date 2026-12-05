@@ -291,7 +291,7 @@ internal static class SceneImporter
         (() => {
           const canvas=document.getElementById('scene-fx'),ctx=canvas.getContext('2d',{alpha:true});
           const width=sceneConfig.width,height=sceneConfig.height;
-          let scaleX=1,scaleY=1,last=0,lightningAt=performance.now()+9000,flash=0,birdAt=performance.now()+12000,bird=null;
+          let scaleX=1,scaleY=1,last=0,nextFrame=0,frameLimit=null,lightningAt=performance.now()+9000,flash=0,birdAt=performance.now()+12000,bird=null;
           const systems=sceneConfig.particles.map(config=>({config,items:[],timer:0}));
           const birdSheet=new Image();if(sceneConfig.birdTexture)birdSheet.src=sceneConfig.birdTexture;
           const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -309,7 +309,9 @@ internal static class SceneImporter
           function drawLeaf(p,a,color){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.globalAlpha=a;ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,0,p.r*.65,p.r*.27,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e2d4a0';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-p.r*.5,0);ctx.lineTo(p.r*.5,0);ctx.stroke();ctx.restore();}
           function drawBird(x,y,now,alpha){ctx.save();ctx.globalAlpha=alpha;if(birdSheet.complete&&birdSheet.naturalWidth>0){const frame=Math.floor(now/85)%32,sw=birdSheet.naturalWidth/8,sh=birdSheet.naturalHeight/4;ctx.drawImage(birdSheet,(frame%8)*sw,Math.floor(frame/8)*sh,sw,sh,x-34,y-23,68,46);}else{ctx.translate(x,y);ctx.strokeStyle='#1b2830';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-18,0);ctx.quadraticCurveTo(-9,-12,0,-1);ctx.quadraticCurveTo(9,-12,18,0);ctx.stroke();}ctx.restore();}
           function drawLightning(){ctx.save();ctx.globalAlpha=flash*.5;ctx.fillStyle='#dceaff';ctx.fillRect(0,0,width,height);ctx.globalAlpha=flash;ctx.strokeStyle='#d9edff';ctx.lineWidth=7;ctx.shadowColor='#b8d9ff';ctx.shadowBlur=35;ctx.beginPath();let x=rand(width*.25,width*.8),y=0;ctx.moveTo(x,y);for(let i=0;i<8;i++){x+=rand(-90,90);y+=height/13;ctx.lineTo(x,y);}ctx.stroke();ctx.restore();}
-          function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;ctx.setTransform(scaleX,0,0,scaleY,0,0);ctx.clearRect(0,0,width,height);
+          function frame(now){const fps=window.liveDesk?.fps??0;if(fps!==frameLimit){frameLimit=fps;nextFrame=now;}
+            if(fps>0){const interval=1000/fps;if(now+.01<nextFrame){requestAnimationFrame(frame);return;}if(now-nextFrame>interval)nextFrame=now;nextFrame+=interval;}
+            const dt=Math.min(.1,(now-last)/1000||0);last=now;ctx.setTransform(scaleX,0,0,scaleY,0,0);ctx.clearRect(0,0,width,height);
             for(const s of systems){const c=s.config,k=c.kind;s.timer+=dt;
               if(k==='rain'||k==='leaves'||k==='fog'||k==='splash'){
                 const interval=k==='rain'?.025:k==='leaves'?.55:k==='fog'?0:0.15;
