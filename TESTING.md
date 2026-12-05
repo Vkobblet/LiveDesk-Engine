@@ -28,3 +28,23 @@ LibrarySmoke also rejects GLB chunk lengths of 2147483647 and 4294967295. `node 
 `tests/render.mjs` passed on Linux using Playwright Chromium 151 and SwiftShader, with importer-generated fixtures. The system Chromium initially blocked file URLs; the project-compatible Playwright browser completed the full run. This does not verify Windows desktop integration or hardware acceleration.
 
 LibrarySmoke verifies that an update download cannot delete a pre-existing destination and still cleans up a corrupted installer it created.
+
+LibrarySmoke also checks the OBJ triangulation work limit with a synthetic 6000-corner face and retains the concave polygon regression.
+
+LibrarySmoke verifies that repeated scene audio exports consume the shared resource budget and stop before writing beyond it.
+
+LibrarySmoke verifies that repeated glTF root hierarchies stop at the traversal budget.
+
+A second complete `tests/render.mjs` run passed after the OBJ and scene audio changes with regenerated importer fixtures.
+
+Windows regression pending: cause desktop-window restoration to fail until the retry limit is reached, verify no further automatic repair attempts, verify resuming from memory pause does not bypass the block, then use Apply or Restart and verify recovery resumes. Record the Explorer and WebView2 state and confirm a visible wallpaper frame. This was not executed on Linux.
+
+LibrarySmoke verifies rejection of excessive aggregate OBJ texture bytes and oversized previews with repeated textures.
+
+LibrarySmoke also checks the cumulative MTL read limit using repeated references to a synthetic material library.
+
+LibrarySmoke also rejects excessive MTL references, including references to missing files, while allowing repeated use of one texture within the unique-texture budget.
+
+A complete Playwright visual run passed again after OBJ texture allocation changes using regenerated fixtures.
+
+LibrarySmoke covers overflowing glTF index and vertex accessor offsets, invalid accessor indices and a uint32 index beyond the supported range. Debug and Release Windows-targeted builds passed on Linux.

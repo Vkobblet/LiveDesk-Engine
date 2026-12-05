@@ -7,28 +7,37 @@
     "Create hourly automation",
     "Add bounded stream and malformed ZIP manifest regression tests",
     "Reject GLB chunk lengths outside the source file without integer overflow",
-    "Preserve pre-existing update destination on failed download"
+    "Preserve pre-existing update destination on failed download",
+    "Bound total OBJ polygon triangulation work",
+    "Account scene audio exports against resource budget",
+    "Bound glTF scene-node traversal",
+    "Respect recovery retry blocking in desktop window checks",
+    "Respect recovery retry blocking when resuming from memory pause",
+    "Bound OBJ texture and preview allocations",
+    "Bound repeated MTL library reads",
+    "Bound MTL references and verify shared texture reuse",
+    "Validate glTF accessor offsets and indices"
   ],
   "unfinished_tasks": [
-    "Windows desktop acceptance",
-    "Audit next independent security or stability issue"
+    "Windows desktop acceptance including exhausted recovery retries",
+    "Audit next independent stability or security issue"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "3f5a10b",
+  "last_commit": "b67e884",
   "modified_files": [
-    "AGENTS.md",
+    "README.md",
+    "README_RU.md",
     "CHANGELOG.md",
     "PROGRESS.md",
     "TESTING.md",
-    "DEVELOPMENT_STATE.json",
-    "NEXT_STEPS.md"
+    "DEVELOPMENT_STATE.json"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted build passed on Linux with 0 warnings and 0 errors",
-    "automated_tests": "LibrarySmoke passed including malformed ZIP, GLB and existing update destination regressions",
-    "browser_visual": "Playwright render.mjs passed in headless Chromium with SwiftShader on Linux",
-    "windows_desktop": "unavailable on Linux",
+    "build": "Windows-targeted Debug and Release builds passed on Linux with 0 warnings and 0 errors",
+    "automated_tests": "LibrarySmoke passed including malformed ZIP, GLB and glTF, update and OBJ/scene resource regressions",
+    "browser_visual": "Playwright render.mjs passed after OBJ texture changes using headless Chromium and SwiftShader on Linux",
+    "windows_desktop": "not run; retry limit fix needs Windows regression",
     "javascript": "scene-runtime, editor-effects and playback-bridge passed"
   },
   "known_issues": [
@@ -36,5 +45,5 @@
     "Windows desktop acceptance pending"
   ],
   "stop_reason": "Active development",
-  "next_action": "Review changes and continue audit of remaining high-priority stability issues"
+  "next_action": "Continue priority stability and security audit; verify Windows recovery limit on target desktop"
 }

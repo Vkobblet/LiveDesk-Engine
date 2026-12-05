@@ -3,9 +3,9 @@
 Free, open-source animated wallpapers for Windows. The current preview release is **1.5.0 Beta 1**. Windows 11 25H2 desktop acceptance is pending. The app does not require Steam, Wallpaper Engine, Linux or WSL.
 
 - [Русская документация](README_RU.md)
-- [Downloads and release notes](https://github.com/kvn240911-source/LiveDesk-Engine/releases)
+- [Downloads and release notes](https://github.com/Vkobblet/LiveDesk-Engine/releases)
 - [Testing on a real Windows desktop](TESTING.md)
-- [Report an issue](https://github.com/kvn240911-source/LiveDesk-Engine/issues)
+- [Report an issue](https://github.com/Vkobblet/LiveDesk-Engine/issues)
 
 ## Install and test
 
@@ -17,7 +17,8 @@ On Windows 10 version 2004 or later or Windows 11 x64, extract the release ZIP a
 | AVI | Conversion through Windows media components where supported |
 | PNG, JPEG, GIF | Image playback |
 | HTML/CSS/JavaScript | Isolated local web wallpaper |
-| OBJ | Experimental WebGL 2 preview; geometry, normals, UV coordinates and one embedded MTL `map_Kd` texture (PNG/JPEG/WebP) per model. Skeletal animation and multi-texture materials are not supported |
+| OBJ | Experimental WebGL 2 preview; geometry, normals, UV coordinates and separate embedded MTL `map_Kd` textures (PNG/JPEG/WebP) for material groups. Triangulation has a per-model work limit; unique MTL textures are limited to 32 MiB, MTL references to 1,024 and total MTL reads to 64 MiB and the generated preview to 7 MiB. Skeletal animation and multi-texture materials are not supported |
+| glTF 2.0, GLB | Experimental static triangle preview with transforms, normals, UVs and base-color materials. Node traversal is limited to 100,000 visits and generated previews use the OBJ resource limits; animation, skinning, Draco and sparse accessors are unsupported |
 | ZIP/RAR/7Z, project.json, scene.pkg, scene.json | Import and inspection. Original scene playback is experimental and incomplete |
 | Built-in scene editor | 50 selectable layer types, including 45 animated visual effects; image/video/text/clock/GLSL layers, adjustable motion, parallax, audio response, glow and layer duplication |
 
