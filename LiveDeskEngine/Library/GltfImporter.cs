@@ -81,6 +81,7 @@ internal static class GltfImporter
             int positionBase = 0, uvBase = 0, normalBase = 0, materialCount = 0, primitiveCount = 0;
             long totalTriangles = 0, totalPositions = 0;
             var materialNames = new Dictionary<int, string>();
+            var writtenImages = new HashSet<int>();
             foreach (MeshInstance instance in GetMeshInstances(root, meshes.GetArrayLength()))
             {
                 JsonElement primitives = GetArray(meshes[instance.Mesh], "primitives");
@@ -123,7 +124,7 @@ internal static class GltfImporter
                     if (!materialNames.ContainsKey(materialIndex))
                     {
                         materialNames[materialIndex] = materialName;
-                        WriteMaterial(mtl, materialName, materialIndex, materials, textures, images, work);
+                        WriteMaterial(mtl, materialName, materialIndex, materials, textures, images, work, writtenImages);
                     }
                     else
                     {
@@ -374,7 +375,7 @@ internal static class GltfImporter
     }
 
     private static void WriteMaterial(StringBuilder output, string name, int index, JsonElement materials,
-        JsonElement textures, ImageData[] images, string directory)
+        JsonElement textures, ImageData[] images, string directory, HashSet<int> writtenImages)
     {
         output.Append("newmtl ").AppendLine(name);
         float r = 1, g = 1, b = 1;
@@ -400,7 +401,7 @@ internal static class GltfImporter
                         {
                             ImageData image = images[imageIndex];
                             string filename = "texture-" + imageIndex + image.Extension;
-                            File.WriteAllBytes(Path.Combine(directory, filename), image.Bytes);
+                            if (writtenImages.Add(imageIndex)) File.WriteAllBytes(Path.Combine(directory, filename), image.Bytes);
                             output.Append("map_Kd ").AppendLine(filename);
                         }
                     }

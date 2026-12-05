@@ -287,6 +287,27 @@ internal static class ObjSmoke
         await File.WriteAllTextAsync(gltfPath, gltfJson);
         Wallpaper gltfWallpaper = await importer.Import(gltfPath);
         ExportVisualFixture("gltf-static", gltfWallpaper);
+        JsonNode sharedImageGltf = JsonNode.Parse(gltfJson)!;
+        JsonArray sharedPrimitives = sharedImageGltf["meshes"]![0]!["primitives"]!.AsArray();
+        JsonNode secondPrimitive = sharedPrimitives[0]!.DeepClone();
+        secondPrimitive["material"] = 1;
+        sharedPrimitives.Add(secondPrimitive);
+        JsonArray gltfSharedMaterials = sharedImageGltf["materials"]!.AsArray();
+        gltfSharedMaterials.Add(gltfSharedMaterials[0]!.DeepClone());
+        string sharedImagePath = Path.Combine(directory, "shared-image.gltf");
+        await File.WriteAllTextAsync(sharedImagePath, sharedImageGltf.ToJsonString());
+        Wallpaper sharedImageWallpaper = await importer.Import(sharedImagePath);
+        string sharedImageHtml = await File.ReadAllTextAsync(sharedImageWallpaper.File);
+        int sharedGroupsStart = sharedImageHtml.IndexOf(",groups=", StringComparison.Ordinal) + ",groups=".Length;
+        int sharedGroupsEnd = sharedImageHtml.IndexOf(",canvas=", sharedGroupsStart, StringComparison.Ordinal);
+        using (JsonDocument sharedGroups = JsonDocument.Parse(sharedImageHtml[sharedGroupsStart..sharedGroupsEnd]))
+        {
+            JsonElement[] values = sharedGroups.RootElement.EnumerateArray().ToArray();
+            string? firstTexture = values[0].GetProperty("TextureData").GetString();
+            Check(values.Length == 2 && firstTexture?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true &&
+                values[1].GetProperty("TextureData").GetString() == firstTexture,
+                "glTF materials sharing an image preserve both textured groups");
+        }
         JsonNode oversizedOffset = JsonNode.Parse(gltfJson)!;
         oversizedOffset["accessors"]![1]!["byteOffset"] = int.MaxValue;
         string oversizedOffsetPath = Path.Combine(directory, "oversized-offset.gltf");
