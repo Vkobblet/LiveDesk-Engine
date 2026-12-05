@@ -326,6 +326,7 @@ internal sealed class WallpaperEngine : IDisposable
 
     private void CheckDesktopWindows()
     {
+        if (retryBlocked) return;
         foreach (var output in outputs.Values)
         {
             if (output.Surface.Failed || !Desktop.IsWindow(output.Handle))
@@ -347,7 +348,7 @@ internal sealed class WallpaperEngine : IDisposable
                 {
                     sceneLog.Write($"Слой Explorer изменился. HWND {Desktop.Handle(output.Handle)}: {restoreError.Message}");
                     restartDesktop = true;
-                    dirty = true;
+                    Invalidate();
                 }
             }
         }
