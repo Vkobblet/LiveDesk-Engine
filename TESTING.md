@@ -77,7 +77,7 @@ NuGet audit restore with `NuGetAuditMode=all` and NU1903/NU1904 as errors passed
 
 A focused Playwright test on the regenerated scene confirmed that the audio element has no autoplay, remains paused and starts once at volume zero after resume. This does not replace Windows audio acceptance.
 
-LibrarySmoke checks standalone and ZIP WebP imports. Playwright checks a visible synthetic lossless WebP through the actual wallpaper player and an editor image layer; lossy WebP was not separately tested. Animated WebP, WPF thumbnails and WebView2 on Windows remain untested.
+LibrarySmoke checks standalone and ZIP WebP imports. Focused Playwright checks verified visible synthetic lossless and lossy WebP through the wallpaper player and an editor image layer. Animated WebP, WPF thumbnails and WebView2 on Windows remain untested.
 
 The separately published Alpha 4 DesktopDiagnostic.exe was downloaded and its SHA-256 `47d3b8b659dcffc830e6282e3d2bf6e0ee95d289094dd19b9a315005519c6dca` matched GitHub release metadata. The executable was not run on Windows.
 
