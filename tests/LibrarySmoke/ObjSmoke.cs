@@ -158,7 +158,7 @@ internal static class ObjSmoke
         string textureBudgetDirectory = Path.Combine(directory, "texture-budget");
         Directory.CreateDirectory(textureBudgetDirectory);
         byte[] largeTexture = new byte[4 * 1024 * 1024];
-        new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }.CopyTo(largeTexture, 0);
+        File.ReadAllBytes(Path.Combine(directory, "first.png")).CopyTo(largeTexture, 0);
         var manyMaterials = new StringBuilder();
         for (int i = 0; i < 9; i++)
         {
@@ -178,6 +178,15 @@ internal static class ObjSmoke
         {
             Check(true, "Rejects OBJ materials exceeding the aggregate texture budget");
         }
+        var sharedMaterials = new StringBuilder();
+        for (int i = 0; i < 9; i++)
+            sharedMaterials.AppendLine($"newmtl shared-{i}").AppendLine("map_Kd texture-0.png");
+        await File.WriteAllTextAsync(Path.Combine(textureBudgetDirectory, "shared.mtl"), sharedMaterials.ToString());
+        string sharedModel = Path.Combine(textureBudgetDirectory, "shared.obj");
+        await File.WriteAllTextAsync(sharedModel,
+            "mtllib shared.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl shared-0\nf 1 2 3\n");
+        Wallpaper sharedWallpaper = await importer.Import(sharedModel);
+        Check(File.Exists(sharedWallpaper.File), "Repeated references to one OBJ texture use the shared texture budget");
         await File.WriteAllTextAsync(Path.Combine(textureBudgetDirectory, "repeated.mtl"), "newmtl shared\nmap_Kd texture-0.png\n");
         string repeatedTextureModel = Path.Combine(textureBudgetDirectory, "repeated.obj");
         await File.WriteAllTextAsync(repeatedTextureModel,
