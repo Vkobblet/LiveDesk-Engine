@@ -28,6 +28,9 @@ internal static class SceneSmoke
         long invalidAudioBudget = 11;
         Check(!SceneImporter.TryExportAudio(audioResources, "invalid.ogg", audioRoot, 0, ref invalidAudioBudget, out _) &&
             invalidAudioBudget == 0, "Invalid audio still consumes the resource read budget");
+        long lastTrackBudget = 11;
+        Check(SceneImporter.TryExportAudio(audioResources, "source.ogg", audioRoot, 63, ref lastTrackBudget, out _) &&
+            File.Exists(Path.Combine(audioRoot, "ambient-63.ogg")), "Scene audio accepts the last permitted track");
         long trackBudget = 11;
         try
         {
