@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "recorded_on": "2026-12-05",
+  "repository": "Vkobblet/LiveDesk-Engine",
+  "observed_main": "be41960e6e7fafdff305a56b3a81a5ad29ae3401",
+  "platform_priority": {
+    "primary": "Windows 11 25H2 and newer stable releases",
+    "compatibility": [
+      "Earlier Windows 11",
+      "Windows 10"
+    ]
+  },
+  "published_test_candidate": {
+    "name": "Beta 1 – Alpha 4",
+    "tag": "beta-1-alpha-4",
+    "tag_commit": "fe097d4c180c9c10315f8e5f4faa3986fb00627a",
+    "package_run": 47374944460,
+    "package_commit": "20b3a26139aba179e5e6cd12d5bcb4a43aa3884a",
+    "package_sha256": "63b8d45903fa77f0b3f1c186306ce8b4e34f0da529750e78c4d79afec9738653",
+    "package_verified": true,
+    "interactive_desktop": "not_run"
+  },
+  "work_in_review": [
+    {
+      "pr": 38,
+      "status": "draft",
+      "head": "65e6fee563ce616ce7ade16f0afd4716116910f0",
+      "run": 47548755978,
+      "windows_ci": "passed",
+      "release_job": "skipped"
+    },
+    {
+      "pr": 39,
+      "status": "draft",
+      "head": "08b72815823cd39cc108295380888ac6bbabffb5",
+      "run": 47555564127,
+      "windows_ci": "passed"
+    },
+    {
+      "pr": 37,
+      "status": "draft",
+      "head": "31ccb3b37fb7b4c777a00c81167fa8bcc008175e",
+      "run": 47536332328,
+      "windows_ci": "passed",
+      "package": "Alpha 13 integration candidate",
+      "interactive_desktop": "not_run"
+    },
+    {
+      "pr": 16,
+      "status": "draft",
+      "head": "5d4bac0add2af47821341238774a372abf09bd43",
+      "run": 47169801207,
+      "windows_ci": "passed",
+      "interactive_desktop": "not_run"
+    }
+  ],
+  "next": {
+    "priority": "P0",
+    "task": "Run the pinned Alpha 4 package on an interactive Windows 11 25H2 desktop; record clickable icons, Win+D, and Explorer recovery.",
+    "requires": "An interactive target Windows desktop; CI is not a substitute",
+    "runbook_pr": 39,
+    "follow_up": "Try the separately identified integration candidate, then repeat compatibility checks on earlier Windows 11 and Windows 10."
+  }
+}
