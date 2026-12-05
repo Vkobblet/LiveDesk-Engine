@@ -120,7 +120,7 @@ internal sealed class WallpaperEngine : IDisposable
         if (!value && memoryPaused)
         {
             memoryPaused = false;
-            dirty = true;
+            Invalidate();
         }
         StateChanged?.Invoke();
     }
