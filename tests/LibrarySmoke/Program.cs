@@ -69,16 +69,16 @@ try
         "Bounded copy rejects data beyond its limit");
     Check(!File.Exists(copyPath), "Failed bounded copy removes its partial output");
     using (var cancellation = new CancellationTokenSource())
+    using (var source = new CancelOnSecondReadStream(new byte[128 * 1024], cancellation))
     {
-        cancellation.Cancel();
         try
         {
-            await Importer.CopyBounded(new MemoryStream(new byte[1]), copyPath, 10, cancellation.Token);
+            await Importer.CopyBounded(source, copyPath, 128 * 1024, cancellation.Token);
             throw new Exception("Cancelled bounded copy completed.");
         }
         catch (OperationCanceledException)
         {
-            Check(!File.Exists(copyPath), "Cancelled bounded copy removes its partial output");
+            Check(!File.Exists(copyPath), "Cancelled bounded copy removes its partially written output");
         }
     }
     byte[] existingCopy = [1, 2, 3];
@@ -192,10 +192,22 @@ try
     var span = Rotation.Select(schedules.Append(new("Wall", "10:00", 20, Store.Span, ["w"])), now);
     Check(span.Count == 1 && span[0].Id == "w", "Newer spanning schedule takes precedence");
 }
+
 finally
 {
     Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     File.Delete(marker);
     Directory.Delete(sandbox, true);
     Directory.Delete(Path.Combine(AppContext.BaseDirectory, "Data"), true);
+}
+
+internal sealed class CancelOnSecondReadStream(byte[] data, CancellationTokenSource cancellation) : MemoryStream(data)
+{
+    private int reads;
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+    {
+        if (++reads == 2) cancellation.Cancel();
+        return base.ReadAsync(buffer, token);
+    }
 }
