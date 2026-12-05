@@ -52,3 +52,5 @@ LibrarySmoke covers overflowing glTF index and vertex accessor offsets, invalid 
 LibrarySmoke verifies that an oversized OBJ material line is rejected before resolving material paths.
 
 LibrarySmoke checks that ambiguously double-encoded VSTHEMES paths are rejected. Live VSTHEMES requests and its embedded browser were not tested in this session.
+
+LibrarySmoke rejects OBJ previews with 4,097 and 4,098 material groups. Hardware GPU usage has not been measured.

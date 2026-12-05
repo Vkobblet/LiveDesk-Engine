@@ -5,7 +5,7 @@
 - Bound preliminary archive project manifest reads by the declared entry size.
 - Reject malformed GLB chunk lengths without integer overflow.
 - Preserve an existing destination when an update download cannot create its output file.
-- Bound OBJ triangulation work and texture memory during import.
+- Bound OBJ triangulation work, material groups and texture memory during import.
 - Account exported scene audio against the decoded resource budget.
 - Limit scene-node traversal and validate accessor offsets and indices during glTF import.
 - Respect the recovery retry limit when checking desktop windows.
