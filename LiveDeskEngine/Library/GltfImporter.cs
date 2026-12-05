@@ -430,38 +430,47 @@ internal static class GltfImporter
 
     private static int[] ReadIndices(JsonElement root, byte[][] buffers, int accessor)
     {
-        if (accessor < 0) throw new InvalidDataException("Некорректный GLTF accessor.");
-        JsonElement a = GetArray(root, "accessors")[accessor];
+        JsonElement accessors = GetArray(root, "accessors");
+        if (accessor < 0 || accessor >= accessors.GetArrayLength()) throw new InvalidDataException("Некорректный GLTF accessor.");
+        JsonElement a = accessors[accessor];
         int component = GetInt(a, "componentType", -1);
         if (!a.TryGetProperty("type", out JsonElement type) || type.GetString() != "SCALAR")
             throw new InvalidDataException("GLTF indices должны иметь тип SCALAR.");
         int size = component switch { 5121 => 1, 5123 => 2, 5125 => 4, _ => 0 };
         if (size == 0) throw new InvalidDataException("Тип GLTF indices не поддерживается.");
         (byte[] data, int offset, int length) = GetBufferView(root, buffers, GetInt(a, "bufferView", -1));
-        int start = checked(offset + GetInt(a, "byteOffset", 0));
+        long startValue = offset + (long)GetInt(a, "byteOffset", 0);
         int count = GetInt(a, "count", -1);
-        if (count < 1 || count > 3_000_000 || start < offset || start + (long)count * size > offset + length)
+        if (count < 1 || count > 3_000_000 || startValue < offset || startValue + (long)count * size > offset + (long)length)
             throw new InvalidDataException("GLTF indices выходят за границы bufferView.");
+        int start = (int)startValue;
         var result = new int[count];
         for (int i = 0; i < count; i++)
-            result[i] = size switch { 1 => data[start + i], 2 => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(start + i * 2, 2)), _ => checked((int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(start + i * 4, 4))) };
+        {
+            uint value = size switch { 1 => data[start + i], 2 => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(start + i * 2, 2)), _ => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(start + i * 4, 4)) };
+            if (value > int.MaxValue) throw new InvalidDataException("GLTF index превышает допустимый диапазон.");
+            result[i] = (int)value;
+        }
         return result;
     }
 
     private static (JsonElement Accessor, byte[] Data, int Offset, int Stride) Accessor(
         JsonElement root, byte[][] buffers, int index, int components, int componentType)
     {
-        JsonElement a = GetArray(root, "accessors")[index];
+        JsonElement accessors = GetArray(root, "accessors");
+        if (index < 0 || index >= accessors.GetArrayLength()) throw new InvalidDataException("Некорректный GLTF accessor.");
+        JsonElement a = accessors[index];
         if (GetInt(a, "componentType", -1) != componentType || GetString(a, "type") != (components == 3 ? "VEC3" : "VEC2") ||
             a.TryGetProperty("sparse", out _))
             throw new InvalidDataException("Формат GLTF vertex accessor пока не поддерживается.");
         (byte[] data, int offset, int length) = GetBufferView(root, buffers, GetInt(a, "bufferView", -1));
         int stride = GetInt(GetArray(root, "bufferViews")[GetInt(a, "bufferView", -1)], "byteStride", components * 4);
-        int start = checked(offset + GetInt(a, "byteOffset", 0));
+        long startValue = offset + (long)GetInt(a, "byteOffset", 0);
         int count = GetInt(a, "count", -1);
         if (count < 1 || count > 1_000_000 || stride < components * 4 ||
-            start < offset || start + (long)(count - 1) * stride + components * 4 > offset + length)
+            startValue < offset || startValue + (long)(count - 1) * stride + components * 4 > offset + (long)length)
             throw new InvalidDataException("GLTF accessor выходит за границы bufferView.");
+        int start = (int)startValue;
         return (a, data, start, stride);
     }
 

@@ -261,6 +261,71 @@ internal static class ObjSmoke
         await File.WriteAllTextAsync(gltfPath, gltfJson);
         Wallpaper gltfWallpaper = await importer.Import(gltfPath);
         ExportVisualFixture("gltf-static", gltfWallpaper);
+        JsonNode oversizedOffset = JsonNode.Parse(gltfJson)!;
+        oversizedOffset["accessors"]![1]!["byteOffset"] = int.MaxValue;
+        string oversizedOffsetPath = Path.Combine(directory, "oversized-offset.gltf");
+        await File.WriteAllTextAsync(oversizedOffsetPath, oversizedOffset.ToJsonString());
+        try
+        {
+            await importer.Import(oversizedOffsetPath);
+            throw new Exception("Out-of-range glTF accessor offset was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "Rejects glTF accessor offsets outside the buffer view");
+        }
+        JsonNode oversizedVertexOffset = JsonNode.Parse(gltfJson)!;
+        oversizedVertexOffset["bufferViews"]![0]!["byteOffset"] = 1;
+        oversizedVertexOffset["bufferViews"]![0]!["byteLength"] = 35;
+        oversizedVertexOffset["accessors"]![0]!["byteOffset"] = int.MaxValue;
+        string oversizedVertexPath = Path.Combine(directory, "oversized-vertex-offset.gltf");
+        await File.WriteAllTextAsync(oversizedVertexPath, oversizedVertexOffset.ToJsonString());
+        try
+        {
+            await importer.Import(oversizedVertexPath);
+            throw new Exception("Out-of-range glTF vertex offset was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "Rejects glTF vertex offsets outside the buffer view");
+        }
+        byte[] oversizedIndexBuffer = new byte[48];
+        Array.Copy(gltfBuffer, oversizedIndexBuffer, 36);
+        BinaryPrimitives.WriteUInt32LittleEndian(oversizedIndexBuffer.AsSpan(36, 4), uint.MaxValue);
+        JsonNode oversizedIndex = JsonNode.Parse(gltfJson)!;
+        oversizedIndex["buffers"]![0]!["byteLength"] = oversizedIndexBuffer.Length;
+        oversizedIndex["buffers"]![0]!["uri"] = "data:application/octet-stream;base64," + Convert.ToBase64String(oversizedIndexBuffer);
+        oversizedIndex["bufferViews"]![1]!["byteLength"] = 12;
+        oversizedIndex["accessors"]![1]!["componentType"] = 5125;
+        string oversizedIndexPath = Path.Combine(directory, "oversized-index.gltf");
+        await File.WriteAllTextAsync(oversizedIndexPath, oversizedIndex.ToJsonString());
+        try
+        {
+            await importer.Import(oversizedIndexPath);
+            throw new Exception("Out-of-range glTF index was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "Rejects glTF indices larger than the supported range");
+        }
+        foreach (bool vertexAccessor in new[] { true, false })
+        {
+            JsonNode invalidAccessor = JsonNode.Parse(gltfJson)!;
+            JsonNode primitive = invalidAccessor["meshes"]![0]!["primitives"]![0]!;
+            if (vertexAccessor) primitive["attributes"]!["POSITION"] = int.MaxValue;
+            else primitive["indices"] = int.MaxValue;
+            string invalidAccessorPath = Path.Combine(directory, "invalid-accessor.gltf");
+            await File.WriteAllTextAsync(invalidAccessorPath, invalidAccessor.ToJsonString());
+            try
+            {
+                await importer.Import(invalidAccessorPath);
+                throw new Exception("Out-of-range glTF accessor was accepted.");
+            }
+            catch (InvalidDataException)
+            {
+                Check(true, "Rejects out-of-range glTF " + (vertexAccessor ? "vertex" : "index") + " accessor");
+            }
+        }
         JsonNode repeatedNodes = JsonNode.Parse(gltfJson)!;
         repeatedNodes["nodes"]!.AsArray().Add(new JsonObject { ["children"] = new JsonArray(2) });
         repeatedNodes["nodes"]!.AsArray().Add(new JsonObject());
