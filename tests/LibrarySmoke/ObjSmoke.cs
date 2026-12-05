@@ -230,6 +230,22 @@ internal static class ObjSmoke
         Check(glbHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
             glbHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) && glbNodeScaleApplied,
             "GLB v2 binary chunk imports with its node scale applied in the WebGL 2 renderer");
+        foreach (uint invalidLength in new[] { (uint)int.MaxValue, uint.MaxValue })
+        {
+            byte[] malformedGlb = (byte[])glbBytes.Clone();
+            BinaryPrimitives.WriteUInt32LittleEndian(malformedGlb.AsSpan(12, 4), invalidLength);
+            string malformedPath = Path.Combine(directory, "malformed.glb");
+            await File.WriteAllBytesAsync(malformedPath, malformedGlb);
+            try
+            {
+                await importer.Import(malformedPath);
+                throw new Exception("Malformed GLB was accepted.");
+            }
+            catch (InvalidDataException)
+            {
+                Check(true, "Rejects GLB chunk length " + invalidLength + " outside the file");
+            }
+        }
 
 
         string gltfArchive = Path.Combine(directory, "gltf-external.zip");

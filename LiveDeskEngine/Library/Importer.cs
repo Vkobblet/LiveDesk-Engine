@@ -314,6 +314,12 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         Action<long>? progress = null, uint? expectedCrc = null)
     {
         await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+        return await CopyBounded(source, output, limit, token, progress, expectedCrc);
+    }
+
+    internal static async Task<long> CopyBounded(Stream source, Stream output, long limit, CancellationToken token,
+        Action<long>? progress = null, uint? expectedCrc = null)
+    {
         var buffer = new byte[65536];
         long total = 0;
         long lastReport = 0;

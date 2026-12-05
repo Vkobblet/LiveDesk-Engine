@@ -2,6 +2,8 @@ using System.IO.Compression;
 using LiveDeskEngine.Library;
 using LiveDeskEngine.Engine;
 using System.Drawing;
+using System.Buffers.Binary;
+using System.Text;
 
 static void Check(bool condition, string description)
 {
@@ -42,6 +44,16 @@ Check(WallpaperPlayback.Covered(primary, primary, monitors, true, false) &&
     WallpaperPlayback.Covered(spanningBounds, spanningBounds, monitors, true, false), "Coverage respects separate monitors and partially visible spanning wallpaper");
 Check(WallpaperPlayback.Covered(monitors[0].Item2, primary, monitors, false, true) &&
     !WallpaperPlayback.Covered(monitors[0].Item2, primary, monitors, true, false), "Coverage distinguishes a maximized window from fullscreen");
+
+using (var oversizedManifest = new MemoryStream(new byte[4096]))
+{
+    Check(ArchiveFiles.ReadManifest(oversizedManifest, 12) is null && oversizedManifest.Position == 13,
+        "Manifest inspection rejects excess data after reading only one byte beyond the declared size");
+}
+using (var shortManifest = new MemoryStream(new byte[11]))
+    Check(ArchiveFiles.ReadManifest(shortManifest, 12) is null, "Manifest inspection rejects truncated data");
+using (var exactManifest = new MemoryStream(new byte[12]))
+    Check(ArchiveFiles.ReadManifest(exactManifest, 12) is not null, "Manifest inspection accepts the declared size");
 
 string marker = Path.Combine(AppContext.BaseDirectory, "portable.flag");
 if (File.Exists(marker)) throw new InvalidOperationException("Test marker already exists.");
@@ -89,6 +101,27 @@ try
             zip.CreateEntry("INDEX.HTML");
         }
         await Reject(() => importer.Import(duplicate), "Rejects duplicate case-insensitive paths");
+        string malformed = Path.Combine(sandbox, "malformed-manifest.zip");
+        using (var zip = ZipFile.Open(malformed, ZipArchiveMode.Create))
+        {
+            using var manifest = new StreamWriter(zip.CreateEntry("project.json").Open());
+            manifest.Write("{\"type\":\"web\",\"file\":\"index.html\",\"padding\":\"extra data\"}");
+        }
+        byte[] archiveBytes = File.ReadAllBytes(malformed);
+        bool patchedManifest = false;
+        for (int offset = 0; offset <= archiveBytes.Length - 46; offset++)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(archiveBytes.AsSpan(offset, 4)) != 0x02014b50) continue;
+            int nameLength = BinaryPrimitives.ReadUInt16LittleEndian(archiveBytes.AsSpan(offset + 28, 2));
+            if (offset + 46 + nameLength > archiveBytes.Length ||
+                Encoding.UTF8.GetString(archiveBytes, offset + 46, nameLength) != "project.json") continue;
+            BinaryPrimitives.WriteUInt32LittleEndian(archiveBytes.AsSpan(offset + 24, 4), 12);
+            patchedManifest = true;
+            break;
+        }
+        Check(patchedManifest, "Malformed ZIP fixture has a patched manifest size");
+        File.WriteAllBytes(malformed, archiveBytes);
+        await Reject(() => importer.Import(malformed), "Rejects an archive whose manifest exceeds its declared size");
         Check(store.List().Count == 10 && Directory.GetDirectories(store.Media).Length == 2, "Failed imports remove staged files");
         await SceneSmoke.Run(importer, store, sandbox);
         await ObjSmoke.Run(importer, store, sandbox);

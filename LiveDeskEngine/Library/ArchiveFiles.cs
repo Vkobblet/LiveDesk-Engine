@@ -99,7 +99,11 @@ internal static class ArchiveFiles
         try
         {
             using var stream = manifests[0].Open();
-            using var document = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 48 });
+            // Archive metadata is untrusted. Bound decompression even during this
+            // preliminary inspection, before the normal extraction checks run.
+            byte[]? content = ReadManifest(stream, (int)manifests[0].Length);
+            if (content is null) return false;
+            using var document = JsonDocument.Parse(content.AsMemory(0, (int)manifests[0].Length), new JsonDocumentOptions { MaxDepth = 48 });
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String ||
@@ -125,6 +129,19 @@ internal static class ArchiveFiles
         {
             return false;
         }
+    }
+
+    internal static byte[]? ReadManifest(Stream stream, int expectedLength)
+    {
+        byte[] content = new byte[checked(expectedLength + 1)];
+        int length = 0;
+        while (length < content.Length)
+        {
+            int read = stream.Read(content, length, content.Length - length);
+            if (read == 0) break;
+            length += read;
+        }
+        return length == expectedLength ? content : null;
     }
 
     internal static bool IsPreview(string kind) => new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp" }

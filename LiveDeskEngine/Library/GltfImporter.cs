@@ -34,11 +34,12 @@ internal static class GltfImporter
             jsonBytes = [];
             while (offset + 8 <= source.Length)
             {
-                int length = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(offset, 4)));
+                uint declaredLength = BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(offset, 4));
                 uint type = BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(offset + 4, 4));
                 offset += 8;
-                if (length < 0 || offset + length > source.Length)
+                if (declaredLength > source.Length - offset)
                     throw new InvalidDataException("Повреждённый блок GLB.");
+                int length = (int)declaredLength;
                 if (type == 0x4E4F534A)
                 {
                     if (jsonBytes.Length != 0) throw new InvalidDataException("В GLB несколько JSON-блоков.");
