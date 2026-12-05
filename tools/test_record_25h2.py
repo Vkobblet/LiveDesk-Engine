@@ -29,9 +29,17 @@ class RecordCommandTests(unittest.TestCase):
             command = [sys.executable, scripts / "record_25h2.py", fixture.path, output]
             subprocess.run(command, check=True)
             original = output.read_bytes()
-            checks = json.loads(original)["checks"]
-            self.assertEqual(len(checks), 40)
-            self.assertEqual({row["status"] for row in checks}, {"not run"})
+            platforms = json.loads(original)["platforms"]
+            self.assertEqual(set(platforms), {"Windows 11 25H2", "Windows 11 later stable",
+                                              "Windows 11 earlier", "Windows 10"})
+            for runs in platforms.values():
+                run, = runs
+                for category in ("compatibility", "stability", "performance"):
+                    self.assertEqual(run[category]["status"], "not run")
+                self.assertEqual(run["environment"]["selected API path"], "")
+                checks = run["compatibility"]["checks"]
+                self.assertEqual(len(checks), 41)
+                self.assertEqual({row["status"] for row in checks}, {"not run"})
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
             self.assertEqual(output.read_bytes(), original)
             output.unlink()

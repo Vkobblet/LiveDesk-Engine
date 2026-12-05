@@ -31,3 +31,27 @@ restarts. For the legally held local Asian Temple scene compare each effect to
 its reference at the same playback time in preview and on the desktop. Include
 timestamps in observations. Leave skipped rows as `not run` and give the reason.
 Keep media, screenshots, personal paths and raw diagnostics private.
+
+Windows 11 25H2 and later stable Windows 11 releases are the primary development
+and optimization targets for modern Windows and graphics APIs. Retain earlier
+Windows 11 and Windows 10. Aim for feature parity and exercise the same playback
+matrix on each. Removing Windows 10 support requires owner approval.
+
+The record has four platform groups. Use a fresh run entry for each OS version,
+full build and observed API path. Start normally and check that the application
+automatically identifies the OS and available capabilities, selects the modern
+path when available and falls back when a required API is absent. Record the
+actual path and its diagnostic evidence. If the path cannot be observed, mark
+that check unverified and describe the missing evidence.
+
+Evaluate each category independently on that configuration:
+
+- **Compatibility** — record API selection and the outcome of each playback row.
+- **Stability** — run the 100 minimize/reveal cycles from step 2, count completed
+  cycles, and record hangs, crashes and recovery after Explorer restarts.
+- **Performance** — record the workload, sample duration, resolution, CPU, RAM,
+  GPU, VRAM and frame time. Repeat with the same scene and display settings
+  when comparing API paths. Leave unavailable measurements blank.
+
+Keep each category at `not run` (не проверено) until exercised on that build.
+A successful CI run supplies no interactive result for any platform.

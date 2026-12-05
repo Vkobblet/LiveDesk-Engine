@@ -15,10 +15,27 @@ EFFECTS = (
 )
 
 
+PLATFORMS = ("Windows 11 25H2", "Windows 11 later stable", "Windows 11 earlier", "Windows 10")
+
+
+def manual_run(checks):
+    return {
+        "environment": dict.fromkeys(("edition", "version", "OS build", "GPU/driver", "display/DPI",
+                                      "detected capabilities", "selected API path", "selection evidence"), ""),
+        "compatibility": {"status": "not run", "checks": [
+            {"check": name, "status": "not run", "observation": ""} for name in checks
+        ]},
+        "stability": {"status": "not run", "cycles attempted/completed": "", "failures": ""},
+        "performance": {"status": "not run", "workload/duration": "", "CPU %": "",
+                        "RAM MiB": "", "GPU %": "", "VRAM MiB": "", "frame time ms": ""},
+    }
+
+
 def record(artifact, manifest):
     identity = verify(artifact, manifest["artifact_sha256"], manifest["checkout"],
                       manifest["version"], expected_ref=manifest["ref"])
-    checks = ["DesktopDiagnostic: color changes behind clickable icons (record method)"]
+    checks = ["Automatic OS and API capability detection and path selection",
+              "DesktopDiagnostic: color changes behind clickable icons (record method)"]
     for media in ("MP4", "GIF", "HTML"):
         for step in ("animated behind clickable icons", "Win+D", "restored after Explorer restart"):
             checks.append(f"{media}: {step}")
@@ -27,8 +44,7 @@ def record(artifact, manifest):
             checks.append(f"Asian Temple / {mode}: {effect}")
     return {
         "candidate": manifest, "verified": identity,
-        "environment": {"Windows edition/build": "", "GPU/driver": "", "display/DPI": ""},
-        "checks": [{"check": name, "status": "not run", "observation": ""} for name in checks],
+        "platforms": {platform: [manual_run(checks)] for platform in PLATFORMS},
     }
 
 
