@@ -137,8 +137,7 @@ internal static class VsThemes
             if (!Importer.IsWallpaperDownload(extension)) continue;
             bool downloadLabel = HtmlEntity.DeEntitize(link.InnerText).Contains("скачать", StringComparison.OrdinalIgnoreCase) ||
                 link.InnerText.Contains("download", StringComparison.OrdinalIgnoreCase);
-            bool imagesOrHtml = IsHtml(extension) ||
-                new[] { ".jpg", ".jpeg", ".png", ".gif" }.Contains(extension, StringComparer.OrdinalIgnoreCase);
+            bool imagesOrHtml = IsHtml(extension) || ArchiveFiles.IsPreview(extension);
             if (imagesOrHtml && !downloadAttribute && !downloadLabel) continue;
             int score = downloadAttribute ? 3 : downloadLabel ? 2 : 1;
             if (!links.TryGetValue(uri, out int former) || score > former) links[uri] = score;

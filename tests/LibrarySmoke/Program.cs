@@ -191,6 +191,21 @@ try
             Directory.CreateDirectory(visualFixtures);
             File.Copy(webp.File, Path.Combine(visualFixtures, "standalone.webp"), overwrite: true);
         }
+        byte[] bmpBytes = Convert.FromBase64String("Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAADEDgAAxA4AAAAAAAAAAAAAWr4jWr4jAABaviNaviMAAA==");
+        string bmpPath = Path.Combine(sandbox, "standalone.bmp");
+        await File.WriteAllBytesAsync(bmpPath, bmpBytes);
+        Wallpaper bmp = await importer.Import(bmpPath);
+        Check(bmp.Kind == "Image" && bmp.CanApply && File.ReadAllBytes(bmp.File).SequenceEqual(bmpBytes) &&
+            Importer.IsVisualAsset(bmp.File) && Importer.IsWallpaperDownload(".BMP"),
+            "Standalone BMP imports as an applicable image without changing its bytes");
+        string bmpArchive = Path.Combine(sandbox, "bmp.zip");
+        using (var zip = ZipFile.Open(bmpArchive, ZipArchiveMode.Create))
+        using (var output = zip.CreateEntry("image.bmp").Open()) output.Write(bmpBytes);
+        Wallpaper archivedBmp = await importer.Import(bmpArchive);
+        Check(archivedBmp.Kind == "Image" && File.ReadAllBytes(archivedBmp.File).SequenceEqual(bmpBytes),
+            "ZIP with a single BMP imports as an image");
+        if (!string.IsNullOrWhiteSpace(visualFixtures))
+            File.Copy(bmp.File, Path.Combine(visualFixtures, "standalone.bmp"), overwrite: true);
     }
     using (var restored = new Store())
     {

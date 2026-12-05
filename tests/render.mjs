@@ -511,64 +511,67 @@ try {
   const policySource = await readFile(path.join(root, 'LiveDeskEngine', 'Library', 'WallpaperPolicy.cs'), 'utf8');
   const policy = policySource.match(/ContentSecurityPolicy = """\r?\n([\s\S]*?)\r?\n\s*""";/);
   assert.ok(policy, 'Wallpaper content security policy is missing');
-  const webpBytes = await readFile(path.join(fixtures, 'standalone.webp'));
-  const webpPage = await browser.newPage({ viewport: viewports[0] });
-  const webpErrors = [];
-  await collectErrors(webpPage, webpErrors);
-  await webpPage.route('https://wall.local/**', async route => {
-    const requestPath = new URL(route.request().url()).pathname;
-    if (requestPath === '/player.html')
-      await route.fulfill({ contentType: 'text/html', body: player[1].replace('__POLICY__', policy[1]) });
-    else if (requestPath === '/standalone.webp')
-      await route.fulfill({ contentType: 'image/webp', body: webpBytes });
-    else await route.abort();
-  });
-  await webpPage.goto('https://wall.local/player.html?asset=standalone.webp');
-  await webpPage.waitForFunction(() => document.querySelector('img')?.complete && document.querySelector('img')?.naturalWidth > 0);
-  const webpPixel = await webpPage.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1; canvas.height = 1;
-    const context = canvas.getContext('2d');
-    context.drawImage(document.querySelector('img'), 0, 0, 1, 1);
-    return [...context.getImageData(0, 0, 1, 1).data];
-  });
-  assert.ok(webpPixel[3] > 0 && webpPixel[0] + webpPixel[1] + webpPixel[2] > 0, 'WebP player displayed a blank pixel');
-  assert.deepEqual(webpErrors, [], 'WebP player browser errors');
-  await save(webpPage, 'standalone-webp');
-  pass('Standalone WebP decoded and displayed through the wallpaper player');
-  await webpPage.close();
+  for (const [format, mime] of [['WebP', 'image/webp'], ['BMP', 'image/bmp']]) {
+    const imageName = 'standalone.' + format.toLowerCase();
+    const imageBytes = await readFile(path.join(fixtures, imageName));
+    const imagePage = await browser.newPage({ viewport: viewports[0] });
+    const imageErrors = [];
+    await collectErrors(imagePage, imageErrors);
+    await imagePage.route('https://wall.local/**', async route => {
+      const requestPath = new URL(route.request().url()).pathname;
+      if (requestPath === '/player.html')
+        await route.fulfill({ contentType: 'text/html', body: player[1].replace('__POLICY__', policy[1]) });
+      else if (requestPath === '/' + imageName)
+        await route.fulfill({ contentType: mime, body: imageBytes });
+      else await route.abort();
+    });
+    await imagePage.goto('https://wall.local/player.html?asset=' + imageName);
+    await imagePage.waitForFunction(() => document.querySelector('img')?.complete && document.querySelector('img')?.naturalWidth > 0);
+    const imagePixel = await imagePage.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1; canvas.height = 1;
+      const context = canvas.getContext('2d');
+      context.drawImage(document.querySelector('img'), 0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    });
+    assert.ok(imagePixel[3] > 0 && imagePixel[0] + imagePixel[1] + imagePixel[2] > 0, format + ' player displayed a blank pixel');
+    assert.deepEqual(imageErrors, [], format + ' player browser errors');
+    await save(imagePage, 'standalone-' + format.toLowerCase());
+    pass('Standalone ' + format + ' decoded and displayed through the wallpaper player');
+    await imagePage.close();
 
-  const editorWebpPage = await browser.newPage({ viewport: viewports[0] });
-  const editorWebpErrors = [];
-  await collectErrors(editorWebpPage, editorWebpErrors);
-  await editorWebpPage.route('https://wall.local/**', async route => {
-    const requestPath = new URL(route.request().url()).pathname;
-    if (requestPath === '/index.html')
-      await route.fulfill({ contentType: 'text/html', body: await readFile(path.join(base, 'editor', 'index.html')) });
-    else if (requestPath === '/scene.js')
-      await route.fulfill({ contentType: 'text/javascript', body: await readFile(path.join(base, 'editor', 'scene.js')) });
-    else if (requestPath === '/project.js')
-      await route.fulfill({ contentType: 'text/javascript', body: 'window.sceneProject=' + JSON.stringify({
-        background: '#000000', layers: [{ kind: 'Image', asset: 'standalone.webp', x: .5, y: .5,
-          scale: 1, opacity: 1, motion: 0, parallax: 0, audio: 0, glow: 0, color: '#ffffff' }]
-      }) });
-    else if (requestPath === '/standalone.webp')
-      await route.fulfill({ contentType: 'image/webp', body: webpBytes });
-    else await route.abort();
-  });
-  await editorWebpPage.goto('https://wall.local/index.html');
-  await editorWebpPage.waitForFunction(() => document.querySelector('#scene img')?.complete &&
-    document.querySelector('#scene img')?.naturalWidth > 0);
-  const editorWebpVisible = await editorWebpPage.evaluate(() => {
-    const image = document.querySelector('#scene img');
-    const bounds = image.getBoundingClientRect();
-    return bounds.width > 0 && bounds.height > 0 && getComputedStyle(image.parentElement).opacity !== '0';
-  });
-  assert.equal(editorWebpVisible, true, 'Editor WebP layer has no visible bounds');
-  assert.deepEqual(editorWebpErrors, [], 'Editor WebP browser errors');
-  await save(editorWebpPage, 'editor-webp');
-  pass('Editor displayed a WebP image layer');
-  await editorWebpPage.close();
+    const editorImagePage = await browser.newPage({ viewport: viewports[0] });
+    const editorImageErrors = [];
+    await collectErrors(editorImagePage, editorImageErrors);
+    await editorImagePage.route('https://wall.local/**', async route => {
+      const requestPath = new URL(route.request().url()).pathname;
+      if (requestPath === '/index.html')
+        await route.fulfill({ contentType: 'text/html', body: await readFile(path.join(base, 'editor', 'index.html')) });
+      else if (requestPath === '/scene.js')
+        await route.fulfill({ contentType: 'text/javascript', body: await readFile(path.join(base, 'editor', 'scene.js')) });
+      else if (requestPath === '/project.js')
+        await route.fulfill({ contentType: 'text/javascript', body: 'window.sceneProject=' + JSON.stringify({
+          background: '#000000', layers: [{ kind: 'Image', asset: imageName, x: .5, y: .5,
+            scale: 1, opacity: 1, motion: 0, parallax: 0, audio: 0, glow: 0, color: '#ffffff' }]
+        }) });
+      else if (requestPath === '/' + imageName)
+        await route.fulfill({ contentType: mime, body: imageBytes });
+      else await route.abort();
+    });
+    await editorImagePage.goto('https://wall.local/index.html');
+    await editorImagePage.waitForFunction(() => document.querySelector('#scene img')?.complete &&
+      document.querySelector('#scene img')?.naturalWidth > 0);
+    const editorImageVisible = await editorImagePage.evaluate(() => {
+      const image = document.querySelector('#scene img');
+      const bounds = image.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0 && getComputedStyle(image.parentElement).opacity !== '0';
+    });
+    assert.equal(editorImageVisible, true, 'Editor ' + format + ' layer has no visible bounds');
+    assert.deepEqual(editorImageErrors, [], 'Editor ' + format + ' browser errors');
+    await save(editorImagePage, 'editor-' + format.toLowerCase());
+    pass('Editor displayed a ' + format + ' image layer');
+    await editorImagePage.close();
+  }
 
   const audioPage = await browser.newPage({ viewport: viewports[0] });
   const audioErrors = [];

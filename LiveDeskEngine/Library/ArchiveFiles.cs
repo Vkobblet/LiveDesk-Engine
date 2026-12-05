@@ -9,7 +9,7 @@ internal static class ArchiveFiles
     private sealed record Entry(string Name, long Length, bool Directory, bool Unsafe, uint? Crc, Func<Stream> Open);
     private static readonly HashSet<string> Media = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".html", ".htm",
+        ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".bmp", ".html", ".htm",
         ".js", ".mjs", ".css", ".json", ".glsl", ".frag", ".vert", ".woff", ".woff2",
         ".wav", ".mp3", ".ogg", ".webp", ".avif", ".svg", ".wasm", ".obj", ".gltf", ".glb"
     };
@@ -144,7 +144,7 @@ internal static class ArchiveFiles
         return length == expectedLength ? content : null;
     }
 
-    internal static bool IsPreview(string kind) => new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp" }
+    internal static bool IsPreview(string kind) => new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp" }
         .Contains(kind, StringComparer.OrdinalIgnoreCase);
 
     internal static bool IsDeviceName(string segment)
