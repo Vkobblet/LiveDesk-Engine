@@ -9,6 +9,7 @@ internal static class ObjImporter
 {
     private const int FileLimit = 64 * 1024 * 1024;
     private const int MaterialLimit = 4 * 1024 * 1024;
+    private const long TotalMaterialReadLimit = 64L * 1024 * 1024;
     private const int TextureLimit = 4 * 1024 * 1024;
     private const long TotalTextureLimit = 32L * 1024 * 1024;
     private const int TriangleLimit = 500_000;
@@ -127,6 +128,7 @@ internal static class ObjImporter
         var materials = new Dictionary<string, Material>(StringComparer.Ordinal);
         var textures = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         long textureBytes = 0;
+        long materialBytes = 0;
         string directory = Path.GetDirectoryName(Path.GetFullPath(input))!;
         foreach (string line in File.ReadLines(input))
         {
@@ -141,8 +143,12 @@ internal static class ObjImporter
                 string path = Path.Combine(directory, name);
                 if (!File.Exists(path)) continue;
                 RejectReparsePoint(path, "MTL");
-                if (new FileInfo(path).Length > MaterialLimit)
+                long materialSize = new FileInfo(path).Length;
+                if (materialSize > MaterialLimit)
                     throw new InvalidDataException("MTL превышает 4 МиБ.");
+                materialBytes += materialSize;
+                if (materialBytes > TotalMaterialReadLimit)
+                    throw new InvalidDataException("Превышен лимит чтения файлов MTL для модели OBJ.");
 
                 string? current = null;
                 Vector3 color = new(.30f, .58f, .91f);

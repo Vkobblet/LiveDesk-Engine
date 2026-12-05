@@ -191,6 +191,20 @@ internal static class ObjSmoke
         {
             Check(true, "Rejects oversized OBJ previews before serializing repeated textures");
         }
+        string largeMaterial = Path.Combine(textureBudgetDirectory, "large.mtl");
+        await File.WriteAllTextAsync(largeMaterial, "#" + new string(' ', 4 * 1024 * 1024 - 1));
+        string repeatedMaterialModel = Path.Combine(textureBudgetDirectory, "repeated-material.obj");
+        await File.WriteAllTextAsync(repeatedMaterialModel,
+            string.Concat(Enumerable.Repeat("mtllib large.mtl\n", 17)) + "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        try
+        {
+            await importer.Import(repeatedMaterialModel);
+            throw new Exception("Excessive MTL reading was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("лимит чтения файлов MTL", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects repeated OBJ material libraries exceeding the read budget");
+        }
 
 
         byte[] gltfBuffer = new byte[42];
