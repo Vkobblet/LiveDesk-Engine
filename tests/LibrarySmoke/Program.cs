@@ -64,6 +64,34 @@ Directory.CreateDirectory(sandbox);
 
 try
 {
+    string copyPath = Path.Combine(sandbox, "partial-copy.bin");
+    await Reject(() => Importer.CopyBounded(new MemoryStream(new byte[11]), copyPath, 10, CancellationToken.None),
+        "Bounded copy rejects data beyond its limit");
+    Check(!File.Exists(copyPath), "Failed bounded copy removes its partial output");
+    using (var cancellation = new CancellationTokenSource())
+    {
+        cancellation.Cancel();
+        try
+        {
+            await Importer.CopyBounded(new MemoryStream(new byte[1]), copyPath, 10, cancellation.Token);
+            throw new Exception("Cancelled bounded copy completed.");
+        }
+        catch (OperationCanceledException)
+        {
+            Check(!File.Exists(copyPath), "Cancelled bounded copy removes its partial output");
+        }
+    }
+    byte[] existingCopy = [1, 2, 3];
+    File.WriteAllBytes(copyPath, existingCopy);
+    try
+    {
+        await Importer.CopyBounded(new MemoryStream(new byte[1]), copyPath, 10, CancellationToken.None);
+        throw new Exception("Bounded copy overwrote an existing file.");
+    }
+    catch (IOException)
+    {
+        Check(File.ReadAllBytes(copyPath).SequenceEqual(existingCopy), "Bounded copy preserves an existing destination");
+    }
     string id;
     using (var store = new Store())
     {

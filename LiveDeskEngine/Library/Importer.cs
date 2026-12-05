@@ -254,19 +254,22 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         string extension = Path.GetExtension(name).ToLowerInvariant();
         if (!IsWallpaperDownload(extension)) throw new InvalidDataException("Формат скачанного файла не поддерживается.");
         string temporary = Path.Combine(store.Root, Guid.NewGuid().ToString("N") + extension);
+        bool created = false;
         try
         {
             long? total = response.Content.Headers.ContentLength;
             if (total > Limit) throw new InvalidDataException("Файл превышает 512 МиБ.");
             await using (var source = await response.Content.ReadAsStreamAsync(token))
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
-                long copied = await CopyBounded(source, temporary, Limit, token,
+                created = true;
+                long copied = await CopyBounded(source, output, Limit, token,
                     progress is null ? null : received => progress.Report(new(received, total)));
                 if (total is long size && copied != size) throw new InvalidDataException("Файл скачан не полностью.");
             }
             return await ImportFile(temporary, Path.GetFileNameWithoutExtension(name), extension, move: true, sourceUrl, token);
         }
-        finally { File.Delete(temporary); }
+        finally { if (created) File.Delete(temporary); }
     }
 
     public Task<Wallpaper> Stage(string name, Func<string, Task<string>> write) =>
@@ -313,8 +316,18 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
     public static async Task<long> CopyBounded(Stream source, string destination, long limit, CancellationToken token,
         Action<long>? progress = null, uint? expectedCrc = null)
     {
-        await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
-        return await CopyBounded(source, output, limit, token, progress, expectedCrc);
+        bool created = false;
+        try
+        {
+            await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+            created = true;
+            return await CopyBounded(source, output, limit, token, progress, expectedCrc);
+        }
+        catch
+        {
+            if (created) File.Delete(destination);
+            throw;
+        }
     }
 
     internal static async Task<long> CopyBounded(Stream source, Stream output, long limit, CancellationToken token,
