@@ -504,6 +504,40 @@ try {
     pass(name + ' honored FPS limits at simulated refresh rates');
     await page.close();
   }
+
+  const audioPage = await browser.newPage({ viewport: viewports[0] });
+  const audioErrors = [];
+  audioPage.on('pageerror', error => audioErrors.push(String(error)));
+  audioPage.on('console', message => {
+    if (message.type() === 'error' && !/audio|decode/i.test(message.text())) audioErrors.push(message.text());
+  });
+  await audioPage.addInitScript(() => {
+    window.liveDesk = { volume: 0, paused: true };
+    window.__sceneAudioPlays = [];
+    HTMLMediaElement.prototype.play = function() {
+      window.__sceneAudioPlays.push(this.volume);
+      return Promise.resolve();
+    };
+  });
+  await audioPage.goto(pathToFileURL(path.join(fixtures, 'scene-workshop', 'index.html')).href,
+    { waitUntil: 'domcontentloaded' });
+  const audioState = await audioPage.evaluate(() => {
+    const elements = [...document.querySelectorAll('.scene-audio')];
+    const tracks = elements.length;
+    const before = window.__sceneAudioPlays.length;
+    window.liveDesk.paused = false;
+    window.dispatchEvent(new Event('livedesk'));
+    window.dispatchEvent(new Event('livedesk'));
+    return { tracks, before, autoplay: elements.some(audio => audio.autoplay), volumes: window.__sceneAudioPlays };
+  });
+  assert.ok(audioState.tracks > 0, 'Scene audio fixture has no tracks');
+  assert.equal(audioState.autoplay, false, 'Scene audio bypasses the initial pause via autoplay');
+  assert.equal(audioState.before, 0, 'Scene audio started while initially paused');
+  assert.equal(audioState.volumes.length, audioState.tracks, 'Scene audio did not start exactly once after resuming');
+  assert.ok(audioState.volumes.every(volume => volume === 0), 'Scene audio ignored the initial muted volume');
+  assert.deepEqual(audioErrors, [], 'Scene audio browser errors');
+  pass('Scene audio honored initial mute and paused start');
+  await audioPage.close();
 } catch (error) {
   report.push('FAIL ' + String(error?.stack || error));
   throw error;

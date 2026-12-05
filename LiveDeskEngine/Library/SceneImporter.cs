@@ -281,7 +281,7 @@ internal static class SceneImporter
                 $"<div id='scene-clock' data-format24='{time.Use24Hour.ToString().ToLowerInvariant()}' data-seconds='{time.ShowSeconds.ToString().ToLowerInvariant()}' data-delimiter='{System.Net.WebUtility.HtmlEncode(time.Delimiter)}' style='left:{clockX / viewWidth * 100:F4}%;top:{clockY / viewHeight * 100:F4}%;width:{Math.Clamp(time.Width * time.ScaleX / viewWidth * 100, 16, 30):F4}%;height:auto;min-height:1.5em;max-width:640px;padding:.3em .6em;opacity:{time.Alpha:F3};font-size:{time.FontSize / viewWidth * 100:F4}vw;color:{SafeColor(time.Color, "#e6edf5")}'></div>");
         }
         foreach (string audio in audioFiles)
-            html.Append("<audio class='scene-audio' src='").Append(audio).Append("' autoplay loop></audio>");
+            html.Append("<audio class='scene-audio' src='").Append(audio).Append("' loop></audio>");
         html.Append("<script>const sceneConfig=").Append(JsonSerializer.Serialize(new { width = viewWidth, height = viewHeight, particles, birdTexture, cameraParallax = Bool(Get(settings, "cameraparallax")) }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })).Append(";</script>");
         html.Append(RuntimeScript);
         html.Append("</body></html>");

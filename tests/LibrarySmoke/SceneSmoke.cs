@@ -186,6 +186,8 @@ internal static class SceneSmoke
         ExportVisualFixture("scene-workshop", animated);
         string animatedHtml = File.ReadAllText(animated.File);
         Check(animated.CanApply && !animated.PartialScene, "Recognized workshop scene features are installable");
+        Check(animatedHtml.Contains("class='scene-audio'") && !animatedHtml.Contains(" autoplay loop", StringComparison.Ordinal),
+            "Scene audio markup does not bypass runtime pause with autoplay");
         Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
             animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
             animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
