@@ -16,14 +16,16 @@
     "Bound OBJ texture and preview allocations",
     "Bound repeated MTL library reads",
     "Bound MTL references and verify shared texture reuse",
-    "Validate glTF accessor offsets and indices"
+    "Validate glTF accessor offsets and indices",
+    "Check OBJ line length before material scanning",
+    "Reject ambiguous encoded VSTHEMES paths"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
     "Audit next independent stability or security issue"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "b67e884",
+  "last_commit": "594849c",
   "modified_files": [
     "README.md",
     "README_RU.md",
@@ -35,7 +37,7 @@
   "test_results": {
     "git_diff_check": "passed",
     "build": "Windows-targeted Debug and Release builds passed on Linux with 0 warnings and 0 errors",
-    "automated_tests": "LibrarySmoke passed including malformed ZIP, GLB and glTF, update and OBJ/scene resource regressions",
+    "automated_tests": "LibrarySmoke passed including encoded VSTHEMES paths, archive, GLB/glTF, updater and resource-budget regressions",
     "browser_visual": "Playwright render.mjs passed after OBJ texture changes using headless Chromium and SwiftShader on Linux",
     "windows_desktop": "not run; retry limit fix needs Windows regression",
     "javascript": "scene-runtime, editor-effects and playback-bridge passed"

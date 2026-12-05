@@ -9,6 +9,7 @@
 - Account exported scene audio against the decoded resource budget.
 - Limit scene-node traversal and validate accessor offsets and indices during glTF import.
 - Respect the recovery retry limit when checking desktop windows.
+- Reject ambiguously encoded VSTHEMES paths before requesting them.
 
 ## Beta 1 – Alpha 3 (выпущена)
 

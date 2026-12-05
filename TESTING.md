@@ -48,3 +48,7 @@ LibrarySmoke also rejects excessive MTL references, including references to miss
 A complete Playwright visual run passed again after OBJ texture allocation changes using regenerated fixtures.
 
 LibrarySmoke covers overflowing glTF index and vertex accessor offsets, invalid accessor indices and a uint32 index beyond the supported range. Debug and Release Windows-targeted builds passed on Linux.
+
+LibrarySmoke verifies that an oversized OBJ material line is rejected before resolving material paths.
+
+LibrarySmoke checks that ambiguously double-encoded VSTHEMES paths are rejected. Live VSTHEMES requests and its embedded browser were not tested in this session.
