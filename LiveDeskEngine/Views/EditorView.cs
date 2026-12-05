@@ -61,6 +61,7 @@ internal sealed class EditorView : StackPanel, IDisposable
     private string? lastProject;
     private bool disposed;
     private bool editing;
+    private CancellationTokenSource? activeCopy;
 
     public EditorView(MainWindow owner, Store store, Importer importer, WallpaperEngine engine)
     {
@@ -199,15 +200,26 @@ internal sealed class EditorView : StackPanel, IDisposable
                 if (!AssetAllowed(kind, ext)) throw new InvalidDataException(T("Неверный формат слоя.", "Unsupported layer format."));
                 layer.Asset = "asset-" + Guid.NewGuid().ToString("N") + ext;
                 await using var source = File.OpenRead(picker.FileName);
-                await Importer.CopyBounded(source, Path.Combine(projectFolder, layer.Asset),
-                    kind == "GLSL" ? 128 * 1024 : AssetLimit, CancellationToken.None);
+                using var cancellation = new CancellationTokenSource();
+                activeCopy = cancellation;
+                try
+                {
+                    await Importer.CopyBounded(source, Path.Combine(projectFolder, layer.Asset),
+                        kind == "GLSL" ? 128 * 1024 : AssetLimit, cancellation.Token);
+                }
+                finally { activeCopy = null; }
             }
             if (disposed) return;
             model.Add(layer);
             layers.SelectedItem = layer;
             modified = true;
         }
-        finally { editing = false; }
+        catch (OperationCanceledException) when (disposed) { }
+        finally
+        {
+            editing = false;
+            if (disposed) RemoveWorkspace();
+        }
     }
 
     private void Move(int step)
@@ -477,9 +489,18 @@ internal sealed class EditorView : StackPanel, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        activeCopy?.Cancel();
         StopPreview();
+        if (activeCopy is null) RemoveWorkspace();
+    }
+
+    private void RemoveWorkspace()
+    {
         try { Directory.Delete(workspace, true); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            engine.LogDiagnostic("Не удалось удалить временные файлы редактора: " + error.Message);
+        }
     }
 }
