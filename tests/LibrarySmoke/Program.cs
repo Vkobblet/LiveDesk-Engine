@@ -44,6 +44,7 @@ Check(WallpaperPlayback.Covered(primary, primary, monitors, true, false) &&
     WallpaperPlayback.Covered(spanningBounds, spanningBounds, monitors, true, false), "Coverage respects separate monitors and partially visible spanning wallpaper");
 Check(WallpaperPlayback.Covered(monitors[0].Item2, primary, monitors, false, true) &&
     !WallpaperPlayback.Covered(monitors[0].Item2, primary, monitors, true, false), "Coverage distinguishes a maximized window from fullscreen");
+Check(~Crc32.Append(uint.MaxValue, "123456789"u8) == 0xcbf43926u, "Archive CRC-32 matches the standard check vector");
 
 using (var oversizedManifest = new MemoryStream(new byte[4096]))
 {
@@ -122,6 +123,22 @@ try
         Check(patchedManifest, "Malformed ZIP fixture has a patched manifest size");
         File.WriteAllBytes(malformed, archiveBytes);
         await Reject(() => importer.Import(malformed), "Rejects an archive whose manifest exceeds its declared size");
+        string corruptCrc = Path.Combine(sandbox, "corrupt-crc.zip");
+        byte[] crcArchive = File.ReadAllBytes(good);
+        bool patchedCrc = false;
+        for (int offset = 0; offset <= crcArchive.Length - 46; offset++)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(crcArchive.AsSpan(offset, 4)) != 0x02014b50) continue;
+            int nameLength = BinaryPrimitives.ReadUInt16LittleEndian(crcArchive.AsSpan(offset + 28, 2));
+            if (offset + 46 + nameLength > crcArchive.Length ||
+                Encoding.UTF8.GetString(crcArchive, offset + 46, nameLength) != "index.html") continue;
+            crcArchive[offset + 16] ^= 0xff;
+            patchedCrc = true;
+            break;
+        }
+        Check(patchedCrc, "Corrupt ZIP fixture has a patched CRC");
+        File.WriteAllBytes(corruptCrc, crcArchive);
+        await Reject(() => importer.Import(corruptCrc), "Rejects an archive entry with an incorrect CRC");
         Check(store.List().Count == 10 && Directory.GetDirectories(store.Media).Length == 2, "Failed imports remove staged files");
         await SceneSmoke.Run(importer, store, sandbox);
         await ObjSmoke.Run(importer, store, sandbox);
