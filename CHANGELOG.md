@@ -5,6 +5,7 @@
 - Bound preliminary archive project manifest reads by the declared entry size.
 - Reject malformed GLB chunk lengths without integer overflow.
 - Preserve existing destinations and remove partial files after failed or cancelled bounded copies and update downloads.
+- Cancel active editor asset copies when the editor closes and clean up its workspace.
 - Bound OBJ triangulation work, material groups and texture memory during import.
 - Account exported scene audio against the decoded resource budget.
 - Limit scene-node traversal and validate accessor offsets and indices during glTF import.

@@ -22,15 +22,16 @@
     "Bound the number of OBJ preview material groups",
     "Stop OBJ processing early when material group limit is exceeded",
     "Cover CRC-32 check vector and corrupt ZIP cleanup",
-    "Clean up failed bounded file copies while preserving existing destinations"
+    "Clean up failed bounded file copies while preserving existing destinations",
+    "Cancel active editor asset copy on close and retry workspace cleanup"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
-    "Editor close during successful copy, coordinate with PR 21 and 22",
+    "Windows editor-close-during-copy regression and integration with PR 21 and 22",
     "Continue priority stability/security audit"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "252a3d6",
+  "last_commit": "5ce1a3a",
   "modified_files": [
     "DEVELOPMENT_STATE.json",
     "NEXT_STEPS.md",
@@ -42,7 +43,7 @@
     "build": "Windows-targeted Debug and Release builds passed on Linux with 0 warnings and 0 errors",
     "automated_tests": "LibrarySmoke passed including cancellation after a partial write and existing destination preservation",
     "browser_visual": "Playwright render.mjs passed after OBJ texture changes using headless Chromium and SwiftShader on Linux",
-    "windows_desktop": "not run; retry limit fix needs Windows regression",
+    "windows_desktop": "not run; retry limit and editor copy cancellation need Windows regression",
     "javascript": "scene-runtime, editor-effects and playback-bridge passed"
   },
   "known_issues": [
@@ -50,5 +51,5 @@
     "Windows desktop acceptance pending"
   ],
   "stop_reason": "Active development",
-  "next_action": "Continue priority stability/security audit; Windows recovery regression remains pending"
+  "next_action": "Continue priority tasks; verify desktop recovery and editor close on Windows and reconcile PR 21/22"
 }

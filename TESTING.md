@@ -58,3 +58,5 @@ LibrarySmoke rejects OBJ previews with 4,097 and 4,098 material groups. Hardware
 LibrarySmoke checks the standard CRC-32 vector, rejects a ZIP entry with a forged CRC and confirms failed-import cleanup.
 
 LibrarySmoke verifies bounded-copy cleanup on size errors and cancellation after a partial write, and preserves a pre-existing destination. Closing the editor during a successful copy remains untested on Windows.
+
+Windows regression pending: start copying a large editor asset, close the editor before it completes, and verify that the copy is cancelled, the workspace is removed, and reopening the editor works. Reconcile EditorView with PR #21 and #22.
