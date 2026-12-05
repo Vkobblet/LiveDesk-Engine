@@ -214,6 +214,18 @@ internal static class ObjSmoke
         {
             Check(true, "Rejects repeated OBJ material libraries exceeding the read budget");
         }
+        string missingLibrariesModel = Path.Combine(textureBudgetDirectory, "missing-libraries.obj");
+        await File.WriteAllTextAsync(missingLibrariesModel,
+            string.Concat(Enumerable.Repeat("mtllib missing.mtl\n", 1025)) + "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        try
+        {
+            await importer.Import(missingLibrariesModel);
+            throw new Exception("Excessive MTL references were accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("число библиотек MTL", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects excessive missing OBJ material library references");
+        }
 
 
         byte[] gltfBuffer = new byte[42];
