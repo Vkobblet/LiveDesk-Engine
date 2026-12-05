@@ -331,7 +331,7 @@ internal static class SceneImporter
           requestAnimationFrame(frame);
           const clock=document.getElementById('scene-clock');
           if(clock){function tick(){const d=new Date();let h=d.getHours();const use24=clock.dataset.format24==='true';const suffix='';if(!use24){h%=12;if(h===0)h=12;}let value=String(h).padStart(2,'0')+clock.dataset.delimiter+String(d.getMinutes()).padStart(2,'0');if(clock.dataset.seconds==='true')value+=clock.dataset.delimiter+String(d.getSeconds()).padStart(2,'0');clock.textContent=value+suffix;};tick();setInterval(tick,500);}
-          document.querySelectorAll('.scene-audio').forEach(audio=>{audio.volume=.18;audio.play().catch(()=>{});});
+          document.querySelectorAll('.scene-audio').forEach(audio=>{audio.volume=Math.max(0,Math.min(1,window.liveDesk?.volume??.18));audio.play().catch(()=>{});});
           const root=document.getElementById('scene-root');if(root&&sceneConfig.cameraParallax){addEventListener('pointermove',e=>{const x=(e.clientX/innerWidth-.5)*8,y=(e.clientY/innerHeight-.5)*8;root.style.transform='translate('+x+'px,'+y+'px) scale(1.004)';},{passive:true});}
         })();
         </script>
