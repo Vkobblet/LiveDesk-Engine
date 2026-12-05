@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-05T20:34:00Z",
+  "updated_at": "2026-12-05T20:50:42.056692+00:00",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Select next priority task",
+  "active_task": "Select next independent priority task",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -32,7 +32,10 @@
     "Add FPS limits to imported Canvas and WebGL renderers",
     "Bound scene audio references and tracks and respect initial pause",
     "Verify published Alpha 4 ZIP SHA-256 and compressed entries",
-    "Verify imported scene FPS and audio behavior with synthetic tests"
+    "Verify imported scene FPS and audio behavior with synthetic tests",
+    "Remove native autoplay from imported scene audio",
+    "Verify scene audio element stays paused without autoplay",
+    "Add static WebP import and verify player/editor frames in Chromium"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -41,11 +44,10 @@
     "Continue priority stability/security audit"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "5eec7f9",
+  "last_commit": "7292873",
   "modified_files": [
     "CHANGELOG.md",
     "DEVELOPMENT_STATE.json",
-    "NEXT_STEPS.md",
     "PROGRESS.md",
     "README.md",
     "README_RU.md",
@@ -54,19 +56,22 @@
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Release Windows-targeted build passed on Linux",
-    "automated_tests": "LibrarySmoke passed including scene audio boundary, references and resource limits",
-    "browser_visual": "Full Playwright run passed after imported scene FPS and audio changes; simulated 120/30/15 FPS tested",
+    "build": "Windows-targeted Release build passed on Linux after WebP changes",
+    "automated_tests": "LibrarySmoke passed including standalone and ZIP WebP imports",
+    "browser_visual": "Full Playwright visual run passed including actual WebP player and editor image layer, FPS and audio checks",
     "windows_desktop": "not run; retry limit and editor copy cancellation need Windows regression",
-    "javascript": "Scene runtime audio pause and volume tests and built-in FPS simulations passed"
+    "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
+    "nuget_audit": "2026-12-05: win-x64 restore with NuGetAuditMode=all passed without warnings",
+    "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume"
   },
   "known_issues": [
     "Scheduled run access to the same working copy is unverified",
     "Windows desktop acceptance pending",
-    "Checkpoint files overlap with open PR 40; reported candidate details incorporated with attribution, Git conflict resolution remains"
+    "Checkpoint files overlap with open PR 40; reported candidate details incorporated with attribution, Git conflict resolution remains",
+    "Static WebP playback, editor selection and WPF thumbnails need Windows/WebView2 acceptance"
   ],
-  "stop_reason": "Checkpoint after validation",
-  "next_action": "Select the next independent priority task; verify desktop recovery and editor close on Windows when available",
+  "stop_reason": "Checkpoint after static WebP validation",
+  "next_action": "Select next priority task; verify Windows desktop, editor and WebP acceptance when available",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

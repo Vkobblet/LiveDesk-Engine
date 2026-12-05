@@ -72,3 +72,13 @@ Playwright drives generated scene and glTF renderers with simulated timestamps t
 LibrarySmoke checks scene audio track and reference limits and accounts for invalid audio reads. The JavaScript scene runtime test checks initial mute, volume bounds and paused-start/resume behavior.
 
 The published `beta-1-alpha-4` ZIP was downloaded on 2026-12-05. SHA-256 was `63b8d45903fa77f0b3f1c186306ce8b4e34f0da529750e78c4d79afec9738653`, matching GitHub release metadata and PR #40. `unzip -t` passed. Windows installation and desktop acceptance were not run.
+
+NuGet audit restore with `NuGetAuditMode=all` and NU1903/NU1904 as errors passed for win-x64 on 2026-12-05 with no warnings reported.
+
+A focused Playwright test on the regenerated scene confirmed that the audio element has no autoplay, remains paused and starts once at volume zero after resume. This does not replace Windows audio acceptance.
+
+LibrarySmoke checks standalone and ZIP WebP imports. Playwright checks a visible synthetic WebP through the actual wallpaper player and an editor image layer. Animated WebP, WPF thumbnails and WebView2 on Windows remain untested.
+
+The separately published Alpha 4 DesktopDiagnostic.exe was downloaded and its SHA-256 `47d3b8b659dcffc830e6282e3d2bf6e0ee95d289094dd19b9a315005519c6dca` matched GitHub release metadata. The executable was not run on Windows.
+
+The full Playwright visual suite passed with the static WebP player and editor fixtures. Windows file-picker, WebView2 and WPF thumbnail behavior remain pending.

@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+- Add experimental static WebP import and playback, including editor image layers. Expose glTF and GLB in the file picker.
+
 - Add 144, 165 and 240 FPS limits, correct built-in scene scheduling for non-divisible display refresh rates, and apply limits to imported Canvas and WebGL render loops.
-- Honor initial volume and pause before imported scene audio starts, and bound scene audio references and tracks.
+- Honor initial volume and pause before imported scene audio starts, prevent native autoplay from bypassing them, and bound scene audio references and tracks.
 
 - Bound preliminary archive project manifest reads by the declared entry size.
 - Reject malformed GLB chunk lengths without integer overflow.
