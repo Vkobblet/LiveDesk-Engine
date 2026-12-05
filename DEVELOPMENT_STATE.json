@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-05T20:50:42.056692+00:00",
+  "updated_at": "2026-12-05T20:57:07.499099+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Select next independent priority task",
   "completed_tasks": [
@@ -35,30 +35,34 @@
     "Verify imported scene FPS and audio behavior with synthetic tests",
     "Remove native autoplay from imported scene audio",
     "Verify scene audio element stays paused without autoplay",
-    "Add static WebP import and verify player/editor frames in Chromium"
+    "Add static WebP import and verify player/editor frames in Chromium",
+    "Add static BMP import and verify player/editor frames in Chromium",
+    "Prevent unlabelled BMP and WebP previews from being selected as VSTHEMES downloads"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
     "Windows editor-close-during-copy regression and integration with PR 21 and 22",
     "Reconcile local checkpoint files with open PR 40 before integration",
-    "Continue priority stability/security audit"
+    "Continue priority stability/security audit",
+    "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "7292873",
+  "last_commit": "fa6eb3f",
   "modified_files": [
     "CHANGELOG.md",
     "DEVELOPMENT_STATE.json",
-    "PROGRESS.md",
     "README.md",
     "README_RU.md",
     "TESTING.md",
-    "docs/COMPATIBILITY.md"
+    "TODO.md",
+    "docs/COMPATIBILITY.md",
+    "PROGRESS.md"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux after WebP changes",
-    "automated_tests": "LibrarySmoke passed including standalone and ZIP WebP imports",
-    "browser_visual": "Full Playwright visual run passed including actual WebP player and editor image layer, FPS and audio checks",
+    "build": "Windows-targeted Release build passed on Linux with BMP changes",
+    "automated_tests": "LibrarySmoke passed including static BMP/WebP imports and VSTHEMES labelled and unlabelled links",
+    "browser_visual": "Full Playwright visual suite passed with BMP and WebP player/editor fixtures, imported FPS and audio checks",
     "windows_desktop": "not run; retry limit and editor copy cancellation need Windows regression",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-05: win-x64 restore with NuGetAuditMode=all passed without warnings",
@@ -68,10 +72,11 @@
     "Scheduled run access to the same working copy is unverified",
     "Windows desktop acceptance pending",
     "Checkpoint files overlap with open PR 40; reported candidate details incorporated with attribution, Git conflict resolution remains",
-    "Static WebP playback, editor selection and WPF thumbnails need Windows/WebView2 acceptance"
+    "Static WebP playback, editor selection and WPF thumbnails need Windows/WebView2 acceptance",
+    "BMP and WebP playback, editor selection and thumbnails require Windows acceptance; other BMP and lossy/animated WebP variants are untested"
   ],
-  "stop_reason": "Checkpoint after static WebP validation",
-  "next_action": "Select next priority task; verify Windows desktop, editor and WebP acceptance when available",
+  "stop_reason": "Checkpoint after BMP validation",
+  "next_action": "Choose next independent priority task; Windows desktop, editor and image-format acceptance remain pending",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",
