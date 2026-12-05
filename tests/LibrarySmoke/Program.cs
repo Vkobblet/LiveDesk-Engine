@@ -191,6 +191,14 @@ try
             Directory.CreateDirectory(visualFixtures);
             File.Copy(webp.File, Path.Combine(visualFixtures, "standalone.webp"), overwrite: true);
         }
+        byte[] lossyWebpBytes = Convert.FromBase64String("UklGRjoAAABXRUJQVlA4IC4AAADQAQCdASoCAAIAAUAmJaACdLoB+AADsAD+2O7/6gz5BnyDP1Uv/mwIGaHzoAAA");
+        string lossyWebpPath = Path.Combine(sandbox, "standalone-lossy.webp");
+        await File.WriteAllBytesAsync(lossyWebpPath, lossyWebpBytes);
+        Wallpaper lossyWebp = await importer.Import(lossyWebpPath);
+        Check(lossyWebp.Kind == "Image" && lossyWebp.CanApply && File.ReadAllBytes(lossyWebp.File).SequenceEqual(lossyWebpBytes),
+            "Lossy WebP imports as an applicable image without changing its bytes");
+        if (!string.IsNullOrWhiteSpace(visualFixtures))
+            File.Copy(lossyWebp.File, Path.Combine(visualFixtures, "standalone-lossy.webp"), overwrite: true);
         byte[] bmpBytes = Convert.FromBase64String("Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAADEDgAAxA4AAAAAAAAAAAAAWr4jWr4jAABaviNaviMAAA==");
         string bmpPath = Path.Combine(sandbox, "standalone.bmp");
         await File.WriteAllBytesAsync(bmpPath, bmpBytes);

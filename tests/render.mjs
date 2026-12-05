@@ -511,8 +511,11 @@ try {
   const policySource = await readFile(path.join(root, 'LiveDeskEngine', 'Library', 'WallpaperPolicy.cs'), 'utf8');
   const policy = policySource.match(/ContentSecurityPolicy = """\r?\n([\s\S]*?)\r?\n\s*""";/);
   assert.ok(policy, 'Wallpaper content security policy is missing');
-  for (const [format, mime] of [['WebP', 'image/webp'], ['BMP', 'image/bmp']]) {
-    const imageName = 'standalone.' + format.toLowerCase();
+  for (const [format, imageName, mime] of [
+    ['Lossless WebP', 'standalone.webp', 'image/webp'],
+    ['Lossy WebP', 'standalone-lossy.webp', 'image/webp'],
+    ['BMP', 'standalone.bmp', 'image/bmp']
+  ]) {
     const imageBytes = await readFile(path.join(fixtures, imageName));
     const imagePage = await browser.newPage({ viewport: viewports[0] });
     const imageErrors = [];
@@ -536,7 +539,7 @@ try {
     });
     assert.ok(imagePixel[3] > 0 && imagePixel[0] + imagePixel[1] + imagePixel[2] > 0, format + ' player displayed a blank pixel');
     assert.deepEqual(imageErrors, [], format + ' player browser errors');
-    await save(imagePage, 'standalone-' + format.toLowerCase());
+    await save(imagePage, imageName.replace('.', '-'));
     pass('Standalone ' + format + ' decoded and displayed through the wallpaper player');
     await imagePage.close();
 
@@ -568,7 +571,7 @@ try {
     });
     assert.equal(editorImageVisible, true, 'Editor ' + format + ' layer has no visible bounds');
     assert.deepEqual(editorImageErrors, [], 'Editor ' + format + ' browser errors');
-    await save(editorImagePage, 'editor-' + format.toLowerCase());
+    await save(editorImagePage, 'editor-' + imageName.replace('.', '-'));
     pass('Editor displayed a ' + format + ' image layer');
     await editorImagePage.close();
   }
