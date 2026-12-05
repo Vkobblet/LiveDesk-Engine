@@ -53,7 +53,7 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def verify(path, platform_digest, commit, version):
+def verify(path, platform_digest, commit, version, *, expected_ref="refs/heads/develop"):
     digest = platform_digest.removeprefix("sha256:").lower()
     require(bool(re.fullmatch(r"[a-f0-9]{64}", digest)), "invalid platform SHA-256")
     require(bool(re.fullmatch(r"[a-f0-9]{40}", commit)), "invalid full commit SHA")
@@ -84,8 +84,8 @@ def verify(path, platform_digest, commit, version):
     with zipfile.ZipFile(io.BytesIO(package)) as archive:
         names = archive_members(archive)
         info = json.loads(small_file(archive, "BUILD_INFO.json").decode("utf-8-sig"))
-        require(info == {"version": version, "commit": commit, "ref": "refs/heads/develop"},
-                "build metadata does not identify the expected develop checkout")
+        require(info == {"version": version, "commit": commit, "ref": expected_ref},
+                f"build metadata does not identify the expected {expected_ref} checkout")
         require(all(f"Source/{name}" in names for name in DOCS), "source documentation is incomplete")
         require(b"/PORTABLE" in small_file(archive, "Portable.cmd"), "portable launcher is missing")
         setup = archive.read("Setup.exe")

@@ -8,3 +8,26 @@ The Linux build verifies compilation, logic and packaging. Behind-icons presenta
 4. Test Mei Mei locally and report unsupported original effects. Omit third-party wallpaper files from reports. Verify VSTHEMES with an allowed download and a browser-assisted download.
 
 Приложите экспорт диагностики и журнал из %TEMP% после удаления личных путей. Признак успешной приёмки — анимация за значками на реальном рабочем столе.
+
+### Start a Windows 11 Pro 25H2 candidate record
+
+Use Python 3.11+ and the reviewed checkout containing
+`docs/windows-25h2-candidate.json`. This pin uses the GitHub Actions artifact
+digest for run 47169801207, the version from build.ps1, and the expected PR
+merge checkout (parents develop and PR #16 head). Download the **outer**
+LiveDeskEngine-preview ZIP from [that run](https://github.com/Vkobblet/LiveDesk-Engine/actions/runs/47169801207).
+Keep the output outside the repository.
+
+```sh
+python tools/record_25h2.py LiveDeskEngine-preview.zip ../private-25h2.json
+```
+
+Use the diagnostic and package from that verified ZIP. The command creates a
+fresh record only after verification. Fill in the actual Windows build, GPU,
+driver and display settings. Perform the rows in order. For each observed row
+replace `not run` with `pass` or `fail` and describe the visible or audible
+result. Check icon clicks and continued motion after Win+D and after Explorer
+restarts. For the legally held local Asian Temple scene compare each effect to
+its reference at the same playback time in preview and on the desktop. Include
+timestamps in observations. Leave skipped rows as `not run` and give the reason.
+Keep media, screenshots, personal paths and raw diagnostics private.
