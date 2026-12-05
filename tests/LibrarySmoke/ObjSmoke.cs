@@ -226,6 +226,17 @@ internal static class ObjSmoke
         {
             Check(true, "Rejects excessive missing OBJ material library references");
         }
+        string oversizedMaterialLine = Path.Combine(textureBudgetDirectory, "oversized-material-line.obj");
+        await File.WriteAllTextAsync(oversizedMaterialLine, "mtllib " + new string('a', 1_000_000));
+        try
+        {
+            await importer.Import(oversizedMaterialLine);
+            throw new Exception("Oversized OBJ material line was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("Слишком длинная строка OBJ", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects oversized OBJ material lines before resolving library paths");
+        }
 
 
         byte[] gltfBuffer = new byte[42];

@@ -132,8 +132,11 @@ internal static class ObjImporter
         long materialBytes = 0;
         int materialReads = 0;
         string directory = Path.GetDirectoryName(Path.GetFullPath(input))!;
+        int lineNumber = 0;
         foreach (string line in File.ReadLines(input))
         {
+            lineNumber++;
+            if (line.Length > 1_000_000) throw new InvalidDataException($"Слишком длинная строка OBJ: {lineNumber}.");
             string trimmed = line.Trim();
             if (!trimmed.StartsWith("mtllib ", StringComparison.Ordinal)) continue;
             string[] libraries = trimmed[7..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
