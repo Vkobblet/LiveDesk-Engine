@@ -10,6 +10,7 @@ internal static class ObjImporter
     private const int FileLimit = 64 * 1024 * 1024;
     private const int MaterialLimit = 4 * 1024 * 1024;
     private const int TextureLimit = 4 * 1024 * 1024;
+    private const long TotalTextureLimit = 32L * 1024 * 1024;
     private const int TriangleLimit = 500_000;
     private const long TriangulationWorkLimit = 10_000_000;
     private readonly record struct Corner(int Position, int TexCoord, int Normal);
@@ -103,6 +104,12 @@ internal static class ObjImporter
             throw new InvalidDataException("В OBJ не найдена геометрия с гранями.");
         if (vertices.Count > groupStart)
             groups.Add(new(groupStart / 11, vertices.Count / 11 - groupStart / 11, currentTexture));
+        // Each numeric vertex value needs at least one character and a separator.
+        // Texture data is ASCII, so these lower bounds cannot reject a preview
+        // that would fit the final UTF-8 size limit.
+        long minimumSize = (long)vertices.Count * 2 - 1 + groups.Sum(group => (long)(group.TextureData?.Length ?? 0));
+        if (minimumSize > 7 * 1024 * 1024)
+            throw new InvalidDataException("Предпросмотр OBJ превышает 7 МиБ. Уменьшите модель или размер текстуры.");
         Normalize(vertices);
         string html = Html
             .Replace("__MESH_DATA__", JsonSerializer.Serialize(vertices), StringComparison.Ordinal)
@@ -118,6 +125,8 @@ internal static class ObjImporter
     private static Dictionary<string, Material> LoadMaterials(string input)
     {
         var materials = new Dictionary<string, Material>(StringComparer.Ordinal);
+        var textures = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        long textureBytes = 0;
         string directory = Path.GetDirectoryName(Path.GetFullPath(input))!;
         foreach (string line in File.ReadLines(input))
         {
@@ -164,7 +173,14 @@ internal static class ObjImporter
                     {
                         string mapName = ParseMapPath(value[7..].Trim());
                         string mapPath = ResolveSafeTexture(directory, mapName);
-                        currentTexture = ReadTextureDataUri(mapPath);
+                        if (!textures.TryGetValue(mapPath, out currentTexture))
+                        {
+                            textureBytes += new FileInfo(mapPath).Length;
+                            if (textureBytes > TotalTextureLimit)
+                                throw new InvalidDataException("Суммарный размер текстур OBJ превышает 32 МиБ.");
+                            currentTexture = ReadTextureDataUri(mapPath);
+                            textures.Add(mapPath, currentTexture);
+                        }
                     }
                 }
                 if (current is not null) materials[current] = new(color, currentTexture);

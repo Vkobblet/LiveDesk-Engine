@@ -155,6 +155,43 @@ internal static class ObjSmoke
                 "OBJ renders separate material groups with independent MTL diffuse textures");
         }
 
+        string textureBudgetDirectory = Path.Combine(directory, "texture-budget");
+        Directory.CreateDirectory(textureBudgetDirectory);
+        byte[] largeTexture = new byte[4 * 1024 * 1024];
+        new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }.CopyTo(largeTexture, 0);
+        var manyMaterials = new StringBuilder();
+        for (int i = 0; i < 9; i++)
+        {
+            string textureName = $"texture-{i}.png";
+            await File.WriteAllBytesAsync(Path.Combine(textureBudgetDirectory, textureName), largeTexture);
+            manyMaterials.AppendLine($"newmtl material-{i}").AppendLine($"map_Kd {textureName}");
+        }
+        await File.WriteAllTextAsync(Path.Combine(textureBudgetDirectory, "materials.mtl"), manyMaterials.ToString());
+        string textureBudgetModel = Path.Combine(textureBudgetDirectory, "model.obj");
+        await File.WriteAllTextAsync(textureBudgetModel, "mtllib materials.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        try
+        {
+            await importer.Import(textureBudgetModel);
+            throw new Exception("Excessive OBJ texture data was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("текстур OBJ", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects OBJ materials exceeding the aggregate texture budget");
+        }
+        await File.WriteAllTextAsync(Path.Combine(textureBudgetDirectory, "repeated.mtl"), "newmtl shared\nmap_Kd texture-0.png\n");
+        string repeatedTextureModel = Path.Combine(textureBudgetDirectory, "repeated.obj");
+        await File.WriteAllTextAsync(repeatedTextureModel,
+            "mtllib repeated.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl shared\nf 1 2 3\nusemtl shared\nf 1 2 3\n");
+        try
+        {
+            await importer.Import(repeatedTextureModel);
+            throw new Exception("Excessive repeated OBJ texture data was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("превышает 7 МиБ", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects oversized OBJ previews before serializing repeated textures");
+        }
+
 
         byte[] gltfBuffer = new byte[42];
         float[] gltfPositions = [0, 0, 0, 1, 0, 0, 0, 1, 0];
