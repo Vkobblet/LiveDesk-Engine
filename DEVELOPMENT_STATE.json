@@ -27,7 +27,8 @@
     "Document compatibility and validation limits",
     "Reuse glTF image files across materials",
     "Visually test glTF shared-image materials",
-    "Correct built-in scene frame scheduling and add higher FPS limits"
+    "Correct built-in scene frame scheduling and add higher FPS limits",
+    "Honor initial volume for imported scene audio"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -35,7 +36,7 @@
     "Continue priority stability/security audit"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "4d942d8",
+  "last_commit": "a053f41",
   "modified_files": [
     "DEVELOPMENT_STATE.json"
   ],
@@ -45,12 +46,12 @@
     "automated_tests": "LibrarySmoke and JavaScript scheduling tests passed",
     "browser_visual": "Full Playwright run for imported renderer FPS changes in progress, see /tmp/livedesk-generated-fps.log",
     "windows_desktop": "not run; retry limit and editor copy cancellation need Windows regression",
-    "javascript": "FPS simulations and playback, editor and scene JavaScript tests passed"
+    "javascript": "Scene runtime initial-volume tests, built-in FPS simulations and other JavaScript tests passed"
   },
   "known_issues": [
     "Scheduled run access to the same working copy is unverified",
     "Windows desktop acceptance pending"
   ],
   "stop_reason": "Visual validation in progress",
-  "next_action": "Inspect Playwright result, fix any failure, then document imported FPS limitations"
+  "next_action": "Finish imported FPS Playwright run; regenerate fixtures to visually check the later audio change"
 }
