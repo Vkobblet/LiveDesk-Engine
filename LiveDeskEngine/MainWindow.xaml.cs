@@ -375,7 +375,7 @@ public partial class MainWindow : Window
                 Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill }
             };
         }
-        catch (Exception error) when (error is IOException or NotSupportedException or ArgumentException or FormatException) { return null; }
+        catch (Exception error) when (error is IOException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.COMException) { return null; }
     }
 
     private async Task PreviewSelected()
@@ -419,7 +419,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Multiselect = true, Filter = "Файлы обоев|*.mp4;*.webm;*.mov;*.avi;*.gif;*.png;*.jpg;*.jpeg;*.html;*.htm;*.zip;*.rar;*.7z;*.pkg;*.json;*.obj"
+            Multiselect = true, Filter = "Файлы обоев|*.mp4;*.webm;*.mov;*.avi;*.gif;*.png;*.jpg;*.jpeg;*.webp;*.html;*.htm;*.zip;*.rar;*.7z;*.pkg;*.json;*.obj;*.gltf;*.glb"
         };
         if (dialog.ShowDialog(this) == true) await Import(dialog.FileNames);
     }

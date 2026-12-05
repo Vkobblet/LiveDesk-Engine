@@ -122,7 +122,7 @@ internal static class ObjSmoke
         await File.WriteAllBytesAsync(Path.Combine(directory, "first.png"), Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8ryHyn4GBgYGJAQoAIsMCPoVXKDMAAAAASUVORK5CYII="));
         await File.WriteAllBytesAsync(Path.Combine(directory, "second.webp"), Convert.FromBase64String(
-            "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA=="));
+            "UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAAAdQmZrXqP+BiOh/AAA="));
         await File.WriteAllTextAsync(multiMaterialFile,
             "newmtl painted metal\nKd 1 1 1\nmap_Kd first.png\nnewmtl second\nKd 1 1 1\nmap_Kd second.webp\n");
         await File.WriteAllTextAsync(multiMaterialModel, """

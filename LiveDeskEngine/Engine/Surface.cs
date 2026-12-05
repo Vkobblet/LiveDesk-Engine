@@ -153,7 +153,7 @@ internal sealed class Surface : IDisposable
           } catch { decoder.close(); return false; }
         }
         async function load() {
-          if (!/^[^/\\]+\.(mp4|mov|webm|png|jpe?g|gif)$/i.test(source || '')) return;
+          if (!/^[^/\\]+\.(mp4|mov|webm|png|jpe?g|webp|gif)$/i.test(source || '')) return;
           if (/\.gif$/i.test(source)) {
             try { if (await addGif()) return; } catch {}
           }
@@ -226,7 +226,8 @@ internal sealed class Surface : IDisposable
         string entry = Uri.EscapeDataString(Path.GetFileName(item.File));
         if (usePlayer)
         {
-            const string player = "__livedesk_player_141.html";
+            string player = Path.GetExtension(item.File).Equals(".webp", StringComparison.OrdinalIgnoreCase)
+                ? "__livedesk_player_142.html" : "__livedesk_player_141.html";
             string playerPath = Path.Combine(folder, player);
             if (!File.Exists(playerPath))
                 File.WriteAllText(playerPath, Player.Replace("__POLICY__", WallpaperPolicy.ContentSecurityPolicy));

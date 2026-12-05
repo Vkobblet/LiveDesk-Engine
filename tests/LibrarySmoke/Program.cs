@@ -172,6 +172,25 @@ try
         await ObjSmoke.Run(importer, store, sandbox);
         await VsThemesSmoke.Run();
         await UpdateSmoke.Run(sandbox);
+        byte[] webpBytes = Convert.FromBase64String("UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAAAdQmZrXqP+BiOh/AAA=");
+        string webpPath = Path.Combine(sandbox, "standalone.webp");
+        await File.WriteAllBytesAsync(webpPath, webpBytes);
+        Wallpaper webp = await importer.Import(webpPath);
+        Check(webp.Kind == "Image" && webp.CanApply && File.ReadAllBytes(webp.File).SequenceEqual(webpBytes) &&
+            Importer.IsVisualAsset(webp.File) && Importer.IsWallpaperDownload(".WEBP"),
+            "Standalone WebP imports as an applicable image without changing its bytes");
+        string webpArchive = Path.Combine(sandbox, "webp.zip");
+        using (var zip = ZipFile.Open(webpArchive, ZipArchiveMode.Create))
+        using (var output = zip.CreateEntry("image.webp").Open()) output.Write(webpBytes);
+        Wallpaper archivedWebp = await importer.Import(webpArchive);
+        Check(archivedWebp.Kind == "Image" && File.ReadAllBytes(archivedWebp.File).SequenceEqual(webpBytes),
+            "ZIP with a single WebP imports as an image");
+        string? visualFixtures = Environment.GetEnvironmentVariable("LIVEDESK_VISUAL_FIXTURES");
+        if (!string.IsNullOrWhiteSpace(visualFixtures))
+        {
+            Directory.CreateDirectory(visualFixtures);
+            File.Copy(webp.File, Path.Combine(visualFixtures, "standalone.webp"), overwrite: true);
+        }
     }
     using (var restored = new Store())
     {

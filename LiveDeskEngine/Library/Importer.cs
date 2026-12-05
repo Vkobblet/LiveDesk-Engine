@@ -12,7 +12,7 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
 {
     internal const long Limit = 512L * 1024 * 1024;
     private static readonly HashSet<string> MediaTypes = new(StringComparer.OrdinalIgnoreCase)
-        { ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".html", ".htm" };
+        { ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".webp", ".html", ".htm" };
     private static readonly HashSet<string> ArchiveTypes = new(StringComparer.OrdinalIgnoreCase) { ".zip", ".rar", ".7z" };
     private static readonly HashSet<string> ModelTypes = new(StringComparer.OrdinalIgnoreCase) { ".obj", ".gltf", ".glb" };
     private static readonly HttpClient Http = new(new HttpClientHandler

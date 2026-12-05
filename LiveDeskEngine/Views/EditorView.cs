@@ -190,7 +190,7 @@ internal sealed class EditorView : StackPanel, IDisposable
                 {
                     Filter = kind switch
                     {
-                        "Image" => "Image|*.jpg;*.jpeg;*.png;*.gif",
+                        "Image" => "Image|*.jpg;*.jpeg;*.png;*.gif;*.webp",
                         "Video" => "Video|*.mp4;*.webm;*.mov",
                         _ => "Fragment shader|*.glsl;*.frag"
                     }
@@ -323,7 +323,7 @@ internal sealed class EditorView : StackPanel, IDisposable
     private static bool ValidColor(string? value) => value is not null && Regex.IsMatch(value, "^#[a-f0-9]{6}$", RegexOptions.IgnoreCase);
     private static bool AssetAllowed(string kind, string ext) => kind switch
     {
-        "Image" => ext is ".jpg" or ".jpeg" or ".png" or ".gif",
+        "Image" => ext is ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp",
         "Video" => ext is ".mp4" or ".webm" or ".mov",
         "GLSL" => ext is ".glsl" or ".frag",
         _ => false
