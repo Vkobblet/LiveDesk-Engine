@@ -5,6 +5,7 @@ Free, open-source animated wallpapers for Windows. The current preview release i
 - [Русская документация](README_RU.md)
 - [Downloads and release notes](https://github.com/Vkobblet/LiveDesk-Engine/releases)
 - [Testing on a real Windows desktop](TESTING.md)
+- [Compatibility matrix (Russian)](docs/COMPATIBILITY.md)
 - [Report an issue](https://github.com/Vkobblet/LiveDesk-Engine/issues)
 
 ## Install and test
