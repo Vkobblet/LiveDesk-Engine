@@ -237,6 +237,11 @@ internal static class ObjSmoke
         {
             Check(true, "Rejects oversized OBJ material lines before resolving library paths");
         }
+        string boundaryGroupsPath = Path.Combine(directory, "boundary-groups.obj");
+        await File.WriteAllTextAsync(boundaryGroupsPath, "v 0 0 0\nv 1 0 0\nv 0 1 0\n" +
+            string.Concat(Enumerable.Repeat("usemtl missing\nf 1 2 3\n", 4096)));
+        Wallpaper boundaryGroups = await importer.Import(boundaryGroupsPath);
+        Check(File.Exists(boundaryGroups.File), "Accepts an OBJ preview at the material group limit");
         foreach (int groupCount in new[] { 4097, 4098 })
         {
             string manyGroupsPath = Path.Combine(directory, "many-groups.obj");
