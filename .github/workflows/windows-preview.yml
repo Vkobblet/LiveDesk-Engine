@@ -34,6 +34,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/playback-bridge.mjs | Tee-Object -FilePath tests-report.txt -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/fps-scheduling.mjs | Tee-Object -FilePath tests-report.txt -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --check LiveDeskEngine/Wallpapers/editor/scene.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/editor-effects.mjs | Tee-Object -FilePath tests-report.txt -Append

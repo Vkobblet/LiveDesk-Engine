@@ -664,8 +664,8 @@ public partial class MainWindow : Window
         panel.Children.Add(Check(T("Пауза при перекрытии рабочей области активным окном", "Pause when the active window covers a display work area"),
             settings.PauseCovered, value => settings.PauseCovered = value));
         panel.Children.Add(Check(T("Пауза при работе от батареи", "Pause on battery"), settings.PauseBattery, value => settings.PauseBattery = value));
-        var fpsValues = new[] { 15, 30, 60, 120, 0 };
-        var fps = Choice(new[] { "15 FPS", "30 FPS", "60 FPS", "120 FPS", T("Без ограничения", "Unlimited") });
+        var fpsValues = new[] { 15, 30, 60, 120, 144, 165, 240, 0 };
+        var fps = Choice(new[] { "15 FPS", "30 FPS", "60 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", T("Без ограничения", "Unlimited") });
         fps.SelectedIndex = Math.Max(0, Array.IndexOf(fpsValues, settings.Fps));
         fps.SelectionChanged += (_, _) => { settings.Fps = fpsValues[fps.SelectedIndex]; store.Save(); };
         panel.Children.Add(Field(T("Частота кадров сцен LiveDesk", "LiveDesk scene frame rate"), fps));
