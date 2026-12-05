@@ -14,6 +14,7 @@ internal static class ObjImporter
     private const int TextureLimit = 4 * 1024 * 1024;
     private const long TotalTextureLimit = 32L * 1024 * 1024;
     private const int TriangleLimit = 500_000;
+    private const int GroupLimit = 4096;
     private const long TriangulationWorkLimit = 10_000_000;
     private readonly record struct Corner(int Position, int TexCoord, int Normal);
     private sealed record Material(Vector3 Color, string? TextureData);
@@ -106,6 +107,8 @@ internal static class ObjImporter
             throw new InvalidDataException("В OBJ не найдена геометрия с гранями.");
         if (vertices.Count > groupStart)
             groups.Add(new(groupStart / 11, vertices.Count / 11 - groupStart / 11, currentTexture));
+        if (groups.Count > GroupLimit)
+            throw new InvalidDataException("В OBJ слишком много групп материалов для предпросмотра.");
         // Each numeric vertex value needs at least one character and a separator.
         // Texture data is ASCII, so these lower bounds cannot reject a preview
         // that would fit the final UTF-8 size limit.

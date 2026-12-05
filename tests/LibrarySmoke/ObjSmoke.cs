@@ -237,6 +237,18 @@ internal static class ObjSmoke
         {
             Check(true, "Rejects oversized OBJ material lines before resolving library paths");
         }
+        string manyGroupsPath = Path.Combine(directory, "many-groups.obj");
+        await File.WriteAllTextAsync(manyGroupsPath, "v 0 0 0\nv 1 0 0\nv 0 1 0\n" +
+            string.Concat(Enumerable.Repeat("usemtl missing\nf 1 2 3\n", 4097)));
+        try
+        {
+            await importer.Import(manyGroupsPath);
+            throw new Exception("Excessive OBJ material groups were accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("слишком много групп материалов", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects OBJ previews with excessive material groups");
+        }
 
 
         byte[] gltfBuffer = new byte[42];
