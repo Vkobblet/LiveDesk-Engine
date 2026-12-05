@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-05T20:21:00Z",
+  "updated_at": "2026-12-05T20:23:00Z",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Select next independent priority task",
+  "active_task": "Verify FPS limits in imported scene renderers",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -35,20 +35,15 @@
     "Continue priority stability/security audit"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "fe0d30d",
+  "last_commit": "4d942d8",
   "modified_files": [
-    "CHANGELOG.md",
-    "DEVELOPMENT_STATE.json",
-    "PROGRESS.md",
-    "README.md",
-    "README_RU.md",
-    "TESTING.md"
+    "DEVELOPMENT_STATE.json"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux with 0 warnings and errors",
-    "automated_tests": "LibrarySmoke passed, including OBJ group boundary, cancellation and import regressions",
-    "browser_visual": "Full Playwright render run passed after frame scheduling changes using headless Chromium and SwiftShader on Linux",
+    "build": "Release Windows-targeted build passed on Linux",
+    "automated_tests": "LibrarySmoke and JavaScript scheduling tests passed",
+    "browser_visual": "Full Playwright run for imported renderer FPS changes in progress, see /tmp/livedesk-generated-fps.log",
     "windows_desktop": "not run; retry limit and editor copy cancellation need Windows regression",
     "javascript": "FPS simulations and playback, editor and scene JavaScript tests passed"
   },
@@ -56,6 +51,6 @@
     "Scheduled run access to the same working copy is unverified",
     "Windows desktop acceptance pending"
   ],
-  "stop_reason": "Scheduled continuation checkpoint",
-  "next_action": "Select next independent priority task; Windows recovery and editor-close regressions remain pending"
+  "stop_reason": "Visual validation in progress",
+  "next_action": "Inspect Playwright result, fix any failure, then document imported FPS limitations"
 }
