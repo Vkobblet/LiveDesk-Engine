@@ -60,3 +60,9 @@ LibrarySmoke checks the standard CRC-32 vector, rejects a ZIP entry with a forge
 LibrarySmoke verifies bounded-copy cleanup on size errors and cancellation after a partial write, and preserves a pre-existing destination. Closing the editor during a successful copy remains untested on Windows.
 
 Windows regression pending: start copying a large editor asset, close the editor before it completes, and verify that the copy is cancelled, the workspace is removed, and reopening the editor works. Reconcile EditorView with PR #21 and #22.
+
+LibrarySmoke checks that two glTF materials sharing an image retain both textured groups. Disk I/O and timing were not benchmarked.
+
+`node tests/fps-scheduling.mjs` simulates display callbacks at 60, 144, 165 and 240 Hz and checks frame limits, a runtime limit change and resumption after a callback gap. These results do not measure physical display refresh, GPU load or power use.
+
+After the frame scheduling change, the full `tests/render.mjs` run passed in headless Chromium with SwiftShader on Linux, including the shared-image glTF fixture. Physical display refresh and the Windows desktop were not tested.

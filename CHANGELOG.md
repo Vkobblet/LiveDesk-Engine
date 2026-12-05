@@ -2,13 +2,15 @@
 
 ## Unreleased
 
+- Add 144, 165 and 240 FPS limits and correct built-in scene frame scheduling for non-divisible display refresh rates.
+
 - Bound preliminary archive project manifest reads by the declared entry size.
 - Reject malformed GLB chunk lengths without integer overflow.
 - Preserve existing destinations and remove partial files after failed or cancelled bounded copies and update downloads.
 - Cancel active editor asset copies when the editor closes and clean up its workspace.
 - Bound OBJ triangulation work, material groups and texture memory during import.
 - Account exported scene audio against the decoded resource budget.
-- Limit scene-node traversal and validate accessor offsets and indices during glTF import.
+- Limit scene-node traversal, validate accessor offsets and indices, and reuse image files during glTF import.
 - Respect the recovery retry limit when checking desktop windows.
 - Reject ambiguously encoded VSTHEMES paths before requesting them.
 

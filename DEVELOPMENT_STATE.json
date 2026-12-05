@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-05",
+  "updated_at": "2026-12-05T20:21:00Z",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Audit next independent stability or security issue",
+  "active_task": "Select next independent priority task",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -23,7 +23,11 @@
     "Stop OBJ processing early when material group limit is exceeded",
     "Cover CRC-32 check vector and corrupt ZIP cleanup",
     "Clean up failed bounded file copies while preserving existing destinations",
-    "Cancel active editor asset copy on close and retry workspace cleanup"
+    "Cancel active editor asset copy on close and retry workspace cleanup",
+    "Document compatibility and validation limits",
+    "Reuse glTF image files across materials",
+    "Visually test glTF shared-image materials",
+    "Correct built-in scene frame scheduling and add higher FPS limits"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -31,25 +35,27 @@
     "Continue priority stability/security audit"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "5ce1a3a",
+  "last_commit": "fe0d30d",
   "modified_files": [
+    "CHANGELOG.md",
     "DEVELOPMENT_STATE.json",
-    "NEXT_STEPS.md",
-    "TODO.md",
+    "PROGRESS.md",
+    "README.md",
+    "README_RU.md",
     "TESTING.md"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Debug and Release builds passed on Linux with 0 warnings and 0 errors",
-    "automated_tests": "LibrarySmoke passed including cancellation after a partial write and existing destination preservation",
-    "browser_visual": "Playwright render.mjs passed after OBJ texture changes using headless Chromium and SwiftShader on Linux",
+    "build": "Windows-targeted Release build passed on Linux with 0 warnings and errors",
+    "automated_tests": "LibrarySmoke passed, including OBJ group boundary, cancellation and import regressions",
+    "browser_visual": "Full Playwright render run passed after frame scheduling changes using headless Chromium and SwiftShader on Linux",
     "windows_desktop": "not run; retry limit and editor copy cancellation need Windows regression",
-    "javascript": "scene-runtime, editor-effects and playback-bridge passed"
+    "javascript": "FPS simulations and playback, editor and scene JavaScript tests passed"
   },
   "known_issues": [
     "Scheduled run access to the same working copy is unverified",
     "Windows desktop acceptance pending"
   ],
-  "stop_reason": "Active development",
-  "next_action": "Continue priority tasks; verify desktop recovery and editor close on Windows and reconcile PR 21/22"
+  "stop_reason": "Scheduled continuation checkpoint",
+  "next_action": "Select next independent priority task; Windows recovery and editor-close regressions remain pending"
 }
