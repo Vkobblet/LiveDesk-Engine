@@ -18,3 +18,13 @@ The Linux build verifies compilation, logic and packaging. Behind-icons presenta
 4. Test Mei Mei locally and report unsupported original effects. Omit third-party wallpaper files from reports. Verify VSTHEMES with an allowed download and a browser-assisted download.
 
 Приложите экспорт диагностики и журнал из %TEMP% после удаления личных путей. Признак успешной приёмки — анимация за значками на реальном рабочем столе.
+
+## 2026-12-05 Linux checkpoint
+
+.NET SDK 10.0.404: Windows-targeted application build succeeded with zero warnings and errors. `dotnet run --project tests/LibrarySmoke/LibrarySmoke.csproj` passed. LibrarySmoke additionally verifies exact, truncated and oversized manifest streams and rejects a ZIP with a forged manifest size. Browser, visual and real Windows desktop tests were not run in this session.
+
+LibrarySmoke also rejects GLB chunk lengths of 2147483647 and 4294967295. `node tests/scene-runtime.mjs`, `node tests/editor-effects.mjs` and `node tests/playback-bridge.mjs` passed on Linux.
+
+`tests/render.mjs` passed on Linux using Playwright Chromium 151 and SwiftShader, with importer-generated fixtures. The system Chromium initially blocked file URLs; the project-compatible Playwright browser completed the full run. This does not verify Windows desktop integration or hardware acceleration.
+
+LibrarySmoke verifies that an update download cannot delete a pre-existing destination and still cleans up a corrupted installer it created.

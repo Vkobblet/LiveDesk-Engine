@@ -1,0 +1,40 @@
+{
+  "updated_at": "2026-12-05",
+  "stage": "P0 Windows acceptance and import security",
+  "active_task": "Audit next independent stability or security issue",
+  "completed_tasks": [
+    "Bound preliminary manifest reads",
+    "Create hourly automation",
+    "Add bounded stream and malformed ZIP manifest regression tests",
+    "Reject GLB chunk lengths outside the source file without integer overflow",
+    "Preserve pre-existing update destination on failed download"
+  ],
+  "unfinished_tasks": [
+    "Windows desktop acceptance",
+    "Audit next independent security or stability issue"
+  ],
+  "branch": "fix/import-validation",
+  "last_commit": "3f5a10b",
+  "modified_files": [
+    "AGENTS.md",
+    "CHANGELOG.md",
+    "PROGRESS.md",
+    "TESTING.md",
+    "DEVELOPMENT_STATE.json",
+    "NEXT_STEPS.md"
+  ],
+  "test_results": {
+    "git_diff_check": "passed",
+    "build": "Windows-targeted build passed on Linux with 0 warnings and 0 errors",
+    "automated_tests": "LibrarySmoke passed including malformed ZIP, GLB and existing update destination regressions",
+    "browser_visual": "Playwright render.mjs passed in headless Chromium with SwiftShader on Linux",
+    "windows_desktop": "unavailable on Linux",
+    "javascript": "scene-runtime, editor-effects and playback-bridge passed"
+  },
+  "known_issues": [
+    "Scheduled run access to the same working copy is unverified",
+    "Windows desktop acceptance pending"
+  ],
+  "stop_reason": "Active development",
+  "next_action": "Review changes and continue audit of remaining high-priority stability issues"
+}

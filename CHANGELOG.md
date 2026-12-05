@@ -1,5 +1,11 @@
 # История изменений
 
+## Unreleased
+
+- Bound preliminary archive project manifest reads by the declared entry size.
+- Reject malformed GLB chunk lengths without integer overflow.
+- Preserve an existing destination when an update download cannot create its output file.
+
 ## Beta 1 – Alpha 3 (выпущена)
 
 - Добавлена первая автоматическая браузерная визуальная приёмка PNG/GIF/MP4/HTML и WebGL-сцен; расширение проверок импорта glTF/GLB и OBJ находится в работе для Alpha 4.
