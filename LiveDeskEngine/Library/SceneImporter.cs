@@ -99,7 +99,7 @@ internal static class SceneImporter
                     foreach (var source in sound.EnumerateArray())
                     {
                         if (source.ValueKind != JsonValueKind.String || source.GetString() is not { } soundName) continue;
-                        if (TryExportAudio(package, soundName, destination, audioFiles.Count, out string audio))
+                        if (TryExportAudio(package, soundName, destination, audioFiles.Count, ref remaining, out string audio))
                             audioFiles.Add(audio);
                         else unsupported.Add("Аудиофайл сцены");
                     }
@@ -422,28 +422,34 @@ internal static class SceneImporter
             StringValue(Get(item, "color")) ?? "#e6edf5", use24, seconds, delimiter);
     }
 
-    private static bool TryExportAudio(ISceneResources package, string path, string destination, int index, out string outputName)
+    internal static bool TryExportAudio(ISceneResources package, string path, string destination, int index, ref long remaining, out string outputName)
     {
         outputName = "";
+        byte[] data;
+        string extension;
         try
         {
             string safe = ScenePackage.Normalize(path);
             if (!package.Contains(safe)) return false;
-            string extension = Path.GetExtension(safe).ToLowerInvariant();
+            extension = Path.GetExtension(safe).ToLowerInvariant();
             if (extension is not (".wav" or ".mp3" or ".ogg")) return false;
-            byte[] data = package.Read(safe, 32 * 1024 * 1024);
+            data = package.Read(safe, 32 * 1024 * 1024);
             bool valid = extension == ".wav" ? data.AsSpan().StartsWith("RIFF"u8) && data.AsSpan(8).StartsWith("WAVE"u8)
                 : extension == ".mp3" ? data.AsSpan().StartsWith("ID3"u8) || data.Length > 2 && data[0] == 0xff && (data[1] & 0xe0) == 0xe0
                 : data.AsSpan().StartsWith("OggS"u8);
             if (!valid) return false;
-            outputName = "ambient-" + index.ToString(CultureInfo.InvariantCulture) + extension;
-            File.WriteAllBytes(Path.Combine(destination, outputName), data);
-            return true;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
         {
             return false;
         }
+        if (data.Length > remaining)
+            throw new InvalidDataException("Аудиоресурсы сцены превышают допустимый размер.");
+        outputName = "ambient-" + index.ToString(CultureInfo.InvariantCulture) + extension;
+        try { File.WriteAllBytes(Path.Combine(destination, outputName), data); }
+        catch (Exception error) when (error is IOException or ArgumentException) { return false; }
+        remaining -= data.Length;
+        return true;
     }
 
     private static string? ExportFont(ISceneResources package, string? font, string destination)

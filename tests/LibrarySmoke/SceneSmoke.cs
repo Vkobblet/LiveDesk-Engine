@@ -8,6 +8,22 @@ internal static class SceneSmoke
 {
     public static async Task Run(Importer importer, Store store, string directory)
     {
+        string audioRoot = Path.Combine(directory, "audio-budget");
+        Directory.CreateDirectory(audioRoot);
+        File.WriteAllBytes(Path.Combine(audioRoot, "source.ogg"), "OggSfixture"u8.ToArray());
+        var audioResources = new LooseScene(audioRoot);
+        long audioBudget = 11;
+        Check(SceneImporter.TryExportAudio(audioResources, "source.ogg", audioRoot, 0, ref audioBudget, out _) && audioBudget == 0,
+            "Scene audio export accounts for bytes against the resource budget");
+        try
+        {
+            SceneImporter.TryExportAudio(audioResources, "source.ogg", audioRoot, 1, ref audioBudget, out _);
+            throw new Exception("Scene audio exceeded its resource budget.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(!File.Exists(Path.Combine(audioRoot, "ambient-1.ogg")), "Repeated scene audio cannot exceed the resource budget");
+        }
         string package = Path.Combine(directory, "scene.pkg");
         byte[] baseTexture = MakeTexture([16, 96, 224, 255, 40, 0, 0, 255], format: 0, width: 2, height: 1);
         byte[] bc1 = MakeTextureV4([0, 248, 0, 0, 0, 0, 0, 0], format: 7, width: 4, height: 4);
