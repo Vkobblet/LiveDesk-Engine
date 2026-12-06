@@ -56,7 +56,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install NSIS
         run: choco install nsis --yes --no-progress
-      - name: Build Windows x64 preview
+      - name: Build Windows x64 online installer
         shell: pwsh
         run: |
           $version = ''
@@ -71,8 +71,26 @@ jobs:
               $version = $env:GITHUB_REF_NAME -replace '^beta-v?', ''
             }
           }
-          if ($version) { ./build.ps1 -GoogleDrivePackage -Version $version }
-          else { ./build.ps1 -GoogleDrivePackage }
+          $preview = $env:GITHUB_REF_TYPE -ne 'tag'
+          if ($version) { ./build.ps1 -GoogleDrivePackage -Version $version -CiPreview:$preview }
+          else { ./build.ps1 -GoogleDrivePackage -CiPreview:$preview }
+      - name: Build Windows x64 offline installer
+        id: offline
+        if: github.ref_type != 'tag'
+        shell: pwsh
+        run: ./build.ps1 -CiPreview
+      - uses: actions/upload-artifact@v4
+        if: steps.offline.outcome == 'success'
+        with:
+          name: LiveDeskEngine-preview-offline
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/*_Offline.zip
+            dist/*_Offline.zip.sha256
+            dist/*_Offline_Setup.exe
+            dist/*_Offline_Setup.exe.sha256
+            dist/*_Offline_Setup.exe.build-info.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -81,6 +99,8 @@ jobs:
             dist/*_GoogleDrive.zip
             dist/*_GoogleDrive.zip.sha256
             dist/*_Online_Setup.exe
+            dist/*_Online_Setup.exe.sha256
+            dist/*_Online_Setup.exe.build-info.json
             dist/DesktopDiagnostic.exe
             tests-report.txt
             TestResults/visual/**

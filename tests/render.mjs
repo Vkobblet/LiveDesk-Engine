@@ -294,7 +294,9 @@ try {
       let response;
       try {
         response = await page.goto(pathToFileURL(file).href, { waitUntil: 'domcontentloaded' });
-        await page.waitForFunction(() => document.querySelector('svg') && document.querySelector('#scene-fx'));
+        // DOM readiness does not depend on the compositor scheduling an animation frame.
+        await page.waitForFunction(() => document.querySelector('svg') && document.querySelector('#scene-fx'),
+          null, { polling: 100 });
       } catch (error) {
         let documentState;
         try {
@@ -413,10 +415,15 @@ try {
         };
       });
       await page.goto(pathToFileURL(file).href);
-      await page.waitForFunction(() => {
-        const canvas = document.querySelector('#view');
-        return canvas && canvas.width > 0 && canvas.height > 0;
-      }, null, { timeout: 15000 });
+      try {
+        await page.waitForFunction(() => {
+          const canvas = document.querySelector('#view');
+          return canvas && canvas.width > 0 && canvas.height > 0;
+        }, null, { timeout: 15000, polling: 100 });
+      } catch (error) {
+        throw new Error(`${name} ${viewport.width}x${viewport.height} canvas readiness at ${page.url()}: ${JSON.stringify(errors)}`,
+          { cause: error });
+      }
       await page.waitForTimeout(900);
       const pixels = await page.evaluate(() => {
         const canvas = document.querySelector('#view');

@@ -5,7 +5,8 @@ param(
     [string]$OfflineWebViewInstaller,
     [string]$WebViewBootstrapper,
     [string]$Version,
-    [switch]$GoogleDrivePackage
+    [switch]$GoogleDrivePackage,
+    [switch]$CiPreview
 )
 $ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -28,6 +29,10 @@ $archive = Join-Path $dist "LiveDeskEngine_v${Version}.zip"
 if ($GoogleDrivePackage) {
     $setup = Join-Path $dist "LiveDeskEngine_${Version}_Online_Setup.exe"
     $archive = Join-Path $dist "LiveDeskEngine_v${Version}_GoogleDrive.zip"
+}
+if ($CiPreview -and -not $GoogleDrivePackage) {
+    $setup = Join-Path $dist "LiveDeskEngine_${Version}_Offline_Setup.exe"
+    $archive = Join-Path $dist "LiveDeskEngine_v${Version}_Offline.zip"
 }
 
 if (-not $MakeNsis) {
@@ -61,6 +66,17 @@ function Get-VerifiedWebView([string]$InputFile, [string]$Url, [string]$FileName
 New-Item -ItemType Directory -Force -Path $publish, $package, $dist | Out-Null
 Push-Location $root
 try {
+    if ($CiPreview) {
+        $actualSha = (& git rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $actualSha -notmatch '^[0-9a-f]{40}$' -or $actualSha -cne $env:GITHUB_SHA) {
+            throw 'Preview source SHA does not match the GitHub Actions checkout.'
+        }
+        if ($env:GITHUB_RUN_ID -notmatch '^[0-9]+$' -or $env:GITHUB_RUN_ATTEMPT -notmatch '^[0-9]+$' -or
+            $env:GITHUB_REPOSITORY -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or
+            $env:GITHUB_SERVER_URL -notmatch '^https://[^/]+$') {
+            throw 'Missing or invalid GitHub Actions build identity.'
+        }
+    }
     $bootstrap = Get-VerifiedWebView $WebViewBootstrapper 'https://go.microsoft.com/fwlink/?linkid=2124703' 'MicrosoftEdgeWebview2Setup.exe'
     $project = Join-Path $root 'LiveDeskEngine/LiveDeskEngine.csproj'
     $publishArguments = @(
@@ -77,10 +93,12 @@ try {
     Copy-Item -LiteralPath 'DesktopDiagnostic/README.md' -Destination (Join-Path $package 'DesktopDiagnostic.md')
     $nsisArguments = @("/DOUTPUT=$setup", "/DPUBLISH=$publish", "/DAPP_VERSION=$Version", "/DAPP_VERSION_NUM=$numericVersion")
     if ($GoogleDrivePackage) {
+        $runtimePayload = $bootstrap
         $nsisArguments += @('/DONLINE_PACKAGE', "/DWEBVIEW=$bootstrap")
         Copy-Item -LiteralPath 'installer/Portable.cmd' -Destination $package
     } else {
         $offline = Get-VerifiedWebView $OfflineWebViewInstaller 'https://go.microsoft.com/fwlink/?linkid=2124701' 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+        $runtimePayload = $offline
         $nsisArguments += "/DWEBVIEW=$offline"
         $portable = Join-Path $package 'Portable'
         Copy-Item -LiteralPath $publish -Destination $portable -Recurse
@@ -92,6 +110,23 @@ try {
     Invoke-Checked $MakeNsis $nsisArguments
     Copy-Item -LiteralPath 'CHANGELOG.md' -Destination $package
     Copy-Item -LiteralPath $setup -Destination (Join-Path $package 'Setup.exe')
+    if ($CiPreview) {
+        $installerHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
+        $buildInfo = [ordered]@{
+            gitSha = $actualSha
+            runId = $env:GITHUB_RUN_ID
+            runAttempt = $env:GITHUB_RUN_ATTEMPT
+            runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/attempts/$env:GITHUB_RUN_ATTEMPT"
+            architecture = 'win-x64'
+            version = $Version
+            installerKind = $(if ($GoogleDrivePackage) { 'online-bootstrapper' } else { 'offline-runtime' })
+            installerName = Split-Path -Leaf $setup
+            installerSha256 = $installerHash
+            webView2PayloadSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $runtimePayload).Hash.ToLowerInvariant()
+        }
+        $buildInfoJson = $buildInfo | ConvertTo-Json
+        $buildInfoJson | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $package 'BUILD-INFO.json')
+    }
 
     $source = New-Item -ItemType Directory -Path (Join-Path $package 'Source')
     Copy-Item -Path 'LiveDeskEngine', 'DesktopDiagnostic', 'installer', 'tests' -Destination $source.FullName -Recurse -Exclude 'bin','obj','node_modules'
@@ -114,6 +149,20 @@ try {
         foreach ($required in $expected) {
             if (-not $verification.GetEntry($required)) { throw "В архиве отсутствует $required" }
         }
+        if ($CiPreview) {
+            $entry = $verification.GetEntry('BUILD-INFO.json')
+            if (-not $entry) { throw 'Preview archive is missing BUILD-INFO.json.' }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try {
+                if ($reader.ReadToEnd().TrimEnd() -cne $buildInfoJson) { throw 'Preview build identity changed during packaging.' }
+            } finally { $reader.Dispose() }
+            $setupStream = $verification.GetEntry('Setup.exe').Open()
+            try {
+                if ((Get-FileHash -InputStream $setupStream -Algorithm SHA256).Hash.ToLowerInvariant() -cne $installerHash) {
+                    throw 'Packaged setup differs from the standalone installer.'
+                }
+            } finally { $setupStream.Dispose() }
+        }
         foreach ($entry in $verification.Entries) {
             $stream = $entry.Open()
             try { $stream.CopyTo([IO.Stream]::Null) } finally { $stream.Dispose() }
@@ -124,6 +173,11 @@ try {
     Move-Item -LiteralPath $temporary -Destination $archive -Force
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
     "$hash  $(Split-Path -Leaf $archive)" | Set-Content -Encoding ASCII "$archive.sha256"
+    if ($CiPreview) {
+        $buildInfoJson | Set-Content -Encoding UTF8 -LiteralPath "$setup.build-info.json"
+        "$installerHash  $(Split-Path -Leaf $setup)" | Set-Content -Encoding ASCII -LiteralPath "$setup.sha256"
+        Write-Host "Preview $($buildInfo.installerKind) · $actualSha · $($buildInfo.runUrl)"
+    }
     Get-Item -LiteralPath $setup, $archive
 }
 finally {

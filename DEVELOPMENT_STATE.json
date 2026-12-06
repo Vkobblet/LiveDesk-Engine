@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-06T13:17:29.161292+00:00",
+  "updated_at": "2026-12-06T13:24:40.215273+00:00",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Verify direct image import CI and audit image references in web and editor projects",
+  "active_task": "Validate online and offline Windows installer preview",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -48,7 +48,9 @@
     "Bound JPEG scene dimensions and estimated decoded canvas budget",
     "Bound WebP scene canvases, frame rectangles and estimated animation budgets",
     "Bound estimated APNG frame memory and rectangles inside imported scenes",
-    "Apply image dimensions and animation budgets to direct and single-image archive imports"
+    "Apply image dimensions and animation budgets to direct and single-image archive imports",
+    "Port release guard from PR 38 at 65e6fee",
+    "Identify Windows CI preview packages by commit and run and build offline installer separately"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -58,27 +60,26 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "ffad5d1",
+  "last_commit": "d6bf5a9",
   "modified_files": [
-    "LiveDeskEngine/Library/Importer.cs",
-    "LiveDeskEngine/Library/SceneTexture.cs",
-    "tests/LibrarySmoke/Program.cs",
+    ".github/workflows/windows-preview.yml",
+    "build.ps1",
+    "tests/render.mjs",
     "DEVELOPMENT_STATE.json",
     "NEXT_STEPS.md",
     "PROGRESS.md",
-    "TESTING.md",
-    "CHANGELOG.md"
+    "TESTING.md"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux with no warnings or errors.",
-    "automated_tests": "LibrarySmoke passed with oversized BMP/WebP, mismatched archived format and staging cleanup checks.",
+    "build": "Windows-targeted Release build passed on Linux; Windows NSIS packaging is verified by CI.",
+    "automated_tests": "LibrarySmoke and six release guard stub cases passed on Linux. Visual readiness polling retains the existing predicates and timeouts.",
     "browser_visual": "Full Chromium/SwiftShader suite passed at ffad5d1 on Linux and Windows CI. No browser code changed in the direct import change.",
     "windows_desktop": "Not run; Windows desktop unavailable",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "Both Windows workflows passed at ffad5d1 (47652989323 and 47652993753)."
+    "windows_ci": "At ea1196c, run 47654110376 timed out at the first 3D canvas after Workshop passed. Check the other run and the new preview CI."
   },
   "known_issues": [
     "Scheduled execution on 2026-12-06 accessed the requested shared checkout and acquired its lock; future scheduled executions are not guaranteed",
@@ -94,8 +95,8 @@
     "Intermittent scene-workshop Windows CI timeout root cause remains unconfirmed; rerun and subsequent diagnostic commit passed. Original failed-run artifact returned HTTP 403.",
     "PNG/APNG, GIF, JPEG and WebP scene budgets estimate decoded image and frame memory. Decoder overhead and image imports outside scenes require separate checks. JPEG deferred height DNL is unsupported."
   ],
-  "stop_reason": "Direct image import verified on Linux; Windows CI and desktop acceptance pending",
-  "next_action": "Check PR 41 for the direct image import commit and run Windows desktop acceptance when available",
+  "stop_reason": "Windows CI validates new preview packaging",
+  "next_action": "Verify both installer artifacts on PR 41 and exercise clean offline installation and live desktop on Windows 11 25H2 and Windows 10",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",
