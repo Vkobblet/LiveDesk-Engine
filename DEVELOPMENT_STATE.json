@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-06T03:30:53.023778+00:00",
+  "updated_at": "2026-12-06T04:23:53.372460+00:00",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Audit remaining decoded image formats and Windows acceptance",
+  "active_task": "Audit animation frames and decoded image limits; Windows acceptance",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -42,7 +42,8 @@
     "Add controlled animated WebP playback and verify GIF regression",
     "Bound distinct post-start renderer failures across successful restarts; scheduled assignment does not reset the block",
     "Reuse OBJ WebGL textures and decoded images across material groups",
-    "Bound PNG canvas dimensions and estimate decoded canvas budget for scene images including embedded TEX PNG"
+    "Bound PNG canvas dimensions and estimate decoded canvas budget for scene images including embedded TEX PNG",
+    "Bound GIF logical canvas dimensions and budget in scenes including embedded TEX GIF"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -52,7 +53,7 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "78578d6",
+  "last_commit": "4ee9df1",
   "modified_files": [
     "CHANGELOG.md",
     "DEVELOPMENT_STATE.json",
@@ -62,10 +63,10 @@
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux after scene PNG budget changes; 0 warnings, 0 errors",
-    "automated_tests": "LibrarySmoke passed including PNG size, aggregate budget, truncated IHDR and oversized embedded TEX PNG",
-    "browser_visual": "Not rerun for scene PNG budget change; previous full Chromium/SwiftShader suite passed",
-    "windows_desktop": "Not run: Windows desktop unavailable; WebView2 scene playback and runtime recovery require acceptance",
+    "build": "Windows-targeted Release build passed on Linux after GIF canvas budget changes; 0 warnings, 0 errors",
+    "automated_tests": "LibrarySmoke passed: GIF dimensions, budget exhaustion, truncation, zero dimensions, oversized and valid embedded GIF",
+    "browser_visual": "Not rerun for scene GIF budget change; earlier Chromium/SwiftShader suite passed",
+    "windows_desktop": "Not run: Windows desktop unavailable; GIF scenes and renderer recovery require acceptance",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-05: win-x64 restore with NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume"
@@ -80,10 +81,11 @@
     "Previously cached GIF player documents retain their earlier implementation",
     "Renderer failure budget counts three distinct failures over the entire period since manual reset, including widely separated failures; Windows behavior is unverified",
     "OBJ texture reuse does not bound decoded image dimensions or aggregate decoded memory; GPU resource savings have not been benchmarked",
-    "PNG scene canvas accounting estimates up to 8 bytes per pixel, not decoder overhead or APNG frame caches; JPEG, GIF, WebP and non-scene imports lack equivalent decoded-size accounting"
+    "PNG scene canvas accounting estimates up to 8 bytes per pixel, not decoder overhead or APNG frame caches; JPEG, GIF, WebP and non-scene imports lack equivalent decoded-size accounting",
+    "GIF scene checks bound only logical screen dimensions and estimate one RGBA canvas; individual frame rectangles, animation frame caches and decoder overhead are not bounded"
   ],
-  "stop_reason": "Checkpoint after PNG scene canvas budget",
-  "next_action": "Audit decoded sizes and frame counts of other formats and non-scene import paths; verify scene playback and renderer recovery on Windows",
+  "stop_reason": "Checkpoint after GIF scene canvas budget",
+  "next_action": "Audit GIF frame rectangles and animation memory, other image formats, and non-scene imports; verify on Windows",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",
