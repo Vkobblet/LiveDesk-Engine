@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-06T13:02:58.188723+00:00",
+  "updated_at": "2026-12-06T13:05:47.997246+00:00",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Check WebP scene limits in Windows CI and audit APNG and standalone image paths",
+  "active_task": "Verify current Windows preview CI and audit image limits outside scenes",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -46,7 +46,8 @@
     "Bound GIF logical canvas dimensions and budget in scenes including embedded TEX GIF",
     "Validate scene GIF frame rectangles, block structure and estimated animation budgets",
     "Bound JPEG scene dimensions and estimated decoded canvas budget",
-    "Bound WebP scene canvases, frame rectangles and estimated animation budgets"
+    "Bound WebP scene canvases, frame rectangles and estimated animation budgets",
+    "Bound estimated APNG frame memory and rectangles inside imported scenes"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -56,10 +57,10 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "47d1bf8",
+  "last_commit": "f943dff",
   "modified_files": [
     "LiveDeskEngine/Library/SceneTexture.cs",
-    "tests/LibrarySmoke/Program.cs",
+    "tests/LibrarySmoke/SceneSmoke.cs",
     "DEVELOPMENT_STATE.json",
     "NEXT_STEPS.md",
     "PROGRESS.md",
@@ -68,14 +69,14 @@
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux, 0 warnings and 0 errors",
-    "automated_tests": "LibrarySmoke passed on Linux with real WebP fixtures and malformed and over-budget image checks",
-    "browser_visual": "2026-12-06: local full Chromium/SwiftShader pass; Windows run 47643856820 passed for same SHA 83149b9, including both Workshop viewports; failed PR run 47643862360 rerun attempt 2 in progress",
-    "windows_desktop": "Not run; real Windows desktop unavailable",
+    "build": "Self-contained Windows x64 Release publish passed on Linux with WebP and APNG checks",
+    "automated_tests": "LibrarySmoke passed on Linux including APNG, WebP and existing scene fixtures",
+    "browser_visual": "Windows CI passed both Workshop viewports in 47643862360 attempt 2. Later runs 47647100857, 47647093614, 47649117297 and 47649122741 passed.",
+    "windows_desktop": "Not run; Windows desktop unavailable",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "Both Windows builds passed at 47d1bf8 (47649117297 and 47649122741); new WebP commit requires separate validation"
+    "windows_ci": "Both Windows builds passed at 47d1bf8 (47649117297 and 47649122741); newer image budget commits require separate validation."
   },
   "known_issues": [
     "Scheduled execution on 2026-12-06 accessed the requested shared checkout and acquired its lock; future scheduled executions are not guaranteed",
@@ -87,13 +88,12 @@
     "Previously cached GIF player documents retain their earlier implementation",
     "Renderer failure budget counts three distinct failures over the entire period since manual reset, including widely separated failures; Windows behavior is unverified",
     "OBJ texture reuse does not bound decoded image dimensions or aggregate decoded memory; GPU resource savings have not been benchmarked",
-    "PNG scene canvas accounting estimates up to 8 bytes per pixel, not decoder overhead or APNG frame caches; JPEG, GIF, WebP and non-scene imports lack equivalent decoded-size accounting",
     "GIF scene frame memory is conservatively estimated as full RGBA canvases, capped at 1024 frames and 256 MiB; valid larger animations may be rejected and decoder overhead remains unbounded",
     "Intermittent scene-workshop Windows CI timeout root cause remains unconfirmed; rerun and subsequent diagnostic commit passed. Original failed-run artifact returned HTTP 403.",
-    "Scene JPEG frame dimensions are bounded, but decoder overhead and JPEG files with deferred height (DNL) are unsupported; WebP/APNG and non-scene image imports still require decoded-size limits"
+    "PNG/APNG, GIF, JPEG and WebP scene budgets estimate decoded image and frame memory. Decoder overhead and image imports outside scenes require separate checks. JPEG deferred height DNL is unsupported."
   ],
-  "stop_reason": "WebP scene limits verified on Linux; interactive Windows acceptance unavailable",
-  "next_action": "Check PR 41 for the WebP commit, audit APNG and standalone imports, and run interactive Windows acceptance when available",
+  "stop_reason": "Scene image limits verified on Linux. Interactive Windows acceptance is pending.",
+  "next_action": "Check PR 41 for the APNG commit and validate the preview on an interactive Windows desktop",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

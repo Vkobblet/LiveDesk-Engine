@@ -46,6 +46,28 @@ internal static class SceneSmoke
         }
         catch (InvalidDataException) { Check(!File.Exists(embeddedOutput + ".png"), "TEX embedded PNG dimensions are checked before writing"); }
 
+        byte[] apng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAQAAAAEAAAAAAAAAAAAAEACgAAY0bPJQAAAB1JREFUeJxj/M/A8J+BAsBEieZRA0YNGDVgMBkAAFhtAh71zM+iAAAAGmZjVEwAAAABAAAAEAAAABAAAAAAAAAAAAABAAoAAPg1JfEAAAAhZmRBVAAAAAJ4nGNkYPj/n4ECwESJ5lEDRg0YNWAwGQAAVm8CHmvSlJMAAAAASUVORK5CYII=");
+        long apngBudget = 4096;
+        SceneTexture.AccountImage(apng, ref apngBudget);
+        Check(apngBudget == 0, "Scene APNG charges both decoded frames to the budget");
+        byte[] excessFrames = (byte[])apng.Clone();
+        int animationControl = excessFrames.AsSpan().IndexOf("acTL"u8) + 4;
+        BinaryPrimitives.WriteUInt32BigEndian(excessFrames.AsSpan(animationControl), 1025);
+        RejectScenePng(excessFrames, "Scene APNG rejects excessive declared frame count");
+        byte[] invalidRectangle = (byte[])apng.Clone();
+        int frameControl = invalidRectangle.AsSpan().IndexOf("fcTL"u8) + 4;
+        BinaryPrimitives.WriteUInt32BigEndian(invalidRectangle.AsSpan(frameControl + 12), uint.MaxValue);
+        RejectScenePng(invalidRectangle, "Scene APNG rejects a frame beyond the canvas");
+        RejectScenePng(apng[..^1], "Scene APNG rejects a truncated end marker");
+
+        static void RejectScenePng(byte[] image, string message)
+        {
+            long budget = long.MaxValue;
+            try { SceneTexture.AccountImage(image, ref budget); }
+            catch (InvalidDataException) { Check(true, message); return; }
+            Check(false, message);
+        }
+
         // A minimal frame header exercises bounded marker parsing without decoding the payload.
         byte[] jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0xff, 0xd9,
             0xff, 0xc0, 0, 11, 8, 0, 100, 0, 100, 1, 1, 0x11, 0];

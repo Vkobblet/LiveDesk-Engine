@@ -150,7 +150,8 @@ internal static class SceneTexture
             if (width is 0 or > 8192 || height is 0 or > 8192 || (long)width * height * 4 > DataLimit)
                 throw new InvalidDataException("Scene PNG dimensions exceed the limit.");
             // Allow for 16-bit RGBA as well as ordinary 8-bit images.
-            cost = Math.Max(cost, (long)width * height * 8);
+            long canvasCost = (long)width * height * 8;
+            cost = Math.Max(cost, PngDecodedCost(image, width, height, canvasCost));
         }
         else if (image.StartsWith("GIF87a"u8) || image.StartsWith("GIF89a"u8))
         {
@@ -175,6 +176,54 @@ internal static class SceneTexture
         }
         if (cost > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
         remaining -= cost;
+    }
+
+    private static long PngDecodedCost(ReadOnlySpan<byte> image, uint width, uint height, long canvasCost)
+    {
+        int offset = 8;
+        uint declaredFrames = 0, frames = 0;
+        bool seenImageData = false;
+        bool separateDefaultImage = false;
+        while (image.Length - offset >= 12)
+        {
+            uint size = BinaryPrimitives.ReadUInt32BigEndian(image[offset..]);
+            if (size > image.Length - offset - 12) throw new InvalidDataException("Truncated PNG chunk.");
+            var tag = image.Slice(offset + 4, 4);
+            var data = image.Slice(offset + 8, (int)size);
+            if (tag.SequenceEqual("acTL"u8))
+            {
+                if (size != 8 || declaredFrames != 0 || seenImageData)
+                    throw new InvalidDataException("Invalid APNG animation control.");
+                declaredFrames = BinaryPrimitives.ReadUInt32BigEndian(data);
+                if (declaredFrames is 0 or > 1024 || canvasCost * declaredFrames > 256L * 1024 * 1024)
+                    throw new InvalidDataException("APNG animation exceeds the frame budget.");
+            }
+            else if (tag.SequenceEqual("fcTL"u8))
+            {
+                if (size != 26 || declaredFrames == 0 || ++frames > declaredFrames)
+                    throw new InvalidDataException("Invalid APNG frame control.");
+                uint frameWidth = BinaryPrimitives.ReadUInt32BigEndian(data[4..]);
+                uint frameHeight = BinaryPrimitives.ReadUInt32BigEndian(data[8..]);
+                uint left = BinaryPrimitives.ReadUInt32BigEndian(data[12..]);
+                uint top = BinaryPrimitives.ReadUInt32BigEndian(data[16..]);
+                if (frameWidth == 0 || frameHeight == 0 || (ulong)left + frameWidth > width ||
+                    (ulong)top + frameHeight > height)
+                    throw new InvalidDataException("APNG frame exceeds its canvas.");
+                if (frames == 1) separateDefaultImage = seenImageData;
+            }
+            else if (tag.SequenceEqual("IDAT"u8)) seenImageData = true;
+            else if (tag.SequenceEqual("IEND"u8))
+            {
+                if (!seenImageData || frames != declaredFrames)
+                    throw new InvalidDataException("PNG image data or APNG frames are missing.");
+                long totalCost = canvasCost * Math.Max(1L, frames + (separateDefaultImage ? 1L : 0L));
+                if (totalCost > 256L * 1024 * 1024)
+                    throw new InvalidDataException("APNG animation exceeds the frame budget.");
+                return totalCost;
+            }
+            offset += (int)size + 12;
+        }
+        throw new InvalidDataException("PNG end marker is missing.");
     }
 
     private static long WebpDecodedCost(ReadOnlySpan<byte> image)

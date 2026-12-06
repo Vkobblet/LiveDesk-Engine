@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Account for APNG frame dimensions and estimated animation memory in scene imports.
+
 - Bound WebP canvas dimensions and animation resource usage in scene imports.
 
 - Bound JPEG scene image dimensions and estimated decoded canvas usage.
