@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-06T20:37:59.752476+00:00",
+  "updated_at": "2026-12-06T21:22:56.200632+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",
   "completed_tasks": [
@@ -53,7 +53,8 @@
     "Identify Windows CI preview packages by commit and run and build offline installer separately",
     "Expose apply selection failures and label WebView2 startup stages using PR 14 as reference",
     "Reject manual wallpaper assignments to disconnected displays before changing saved assignments",
-    "Report HTML fixture hash, navigation duration and bounded Chromium state on model readiness timeout"
+    "Report HTML fixture hash, navigation duration and bounded Chromium state on model readiness timeout",
+    "Identify the running build and per-display WebView2 stages in diagnostic exports; verify preview application ProductVersion at packaging"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -63,29 +64,25 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "2534a93",
+  "last_commit": "5262e35",
   "modified_files": [
-    "CHANGELOG.md",
-    "DEVELOPMENT_STATE.json",
-    "LiveDeskEngine/Engine/DesktopAssignments.cs",
     "LiveDeskEngine/Engine/WallpaperEngine.cs",
-    "LiveDeskEngine/MainWindow.xaml.cs",
+    "build.ps1",
+    "DEVELOPMENT_STATE.json",
     "NEXT_STEPS.md",
     "PROGRESS.md",
-    "TESTING.md",
-    "tests/LibrarySmoke/Program.cs",
-    "tests/render.mjs"
+    "TESTING.md"
   ],
   "test_results": {
     "git_diff_check": "passed",
     "build": "Windows-targeted Release build on Linux passed with 0 warnings or errors",
-    "automated_tests": "LibrarySmoke passed 180 checks on Linux, including stale display rejection, switching span and per-monitor assignments, and scheduled disconnected targets",
+    "automated_tests": "LibrarySmoke passed 180 checks; verified Windows-targeted PE ProductVersion matches the current checkout on Linux.",
     "browser_visual": "Linux rendered obj-basic at all three tested sizes. Tested the new failure diagnostics using a missing canvas fixture in Chromium 159.0.8154.6.",
     "windows_desktop": "Not run on Windows 11 25H2 or Windows 10",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "Both initial Windows runs for 320c9eb passed PNG and Workshop then timed out in obj-basic at 640x360. Same-SHA push retry started."
+    "windows_ci": "Same-SHA retry of 320c9eb and both 5262e35 Windows builds passed all visual and packaging checks; verify both installers for the diagnostic export change."
   },
   "known_issues": [
     "Scheduled execution on 2026-12-06 accessed the requested shared checkout and acquired its lock; future scheduled executions are not guaranteed",
@@ -103,8 +100,8 @@
     "Owner reports wallpaper does not apply on preview 1a73111. Windows version, wallpaper type and exported log are unavailable. Root cause remains unknown.",
     "Windows CI obj-basic canvas readiness timed out in both initial runs of 320c9eb. Cause unconfirmed. Failed PR artifact download returned HTTP 403; follow Model load diagnostics in the next run."
   ],
-  "stop_reason": "Confirmed disconnected-monitor assignment bug fixed and verified with regression tests. Await interactive Windows evidence for the original 1a73111 report.",
-  "next_action": "Check the new Windows CI and old SHA retry. If obj-basic times out, use Model load diagnostics and compare fixture hash and timings. If successful, verify both installers. Continue interactive PNG/Orbital Drift and disconnected-display acceptance on Windows.",
+  "stop_reason": "No new desktop report. Diagnostics now identify the build and distinguish stored and test assignments.",
+  "next_action": "Check Windows CI package ProductVersion validation and use the current preview to collect winver, assignment, WebView2 stages and PNG/Orbital Drift desktop results from the affected computer.",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

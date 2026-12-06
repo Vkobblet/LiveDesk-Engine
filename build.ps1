@@ -84,6 +84,13 @@ try {
         '--self-contained', 'true', '-p', "Version=$Version", '-o', $publish
     )
     Invoke-Checked -Program 'dotnet' -Arguments $publishArguments
+    if ($CiPreview) {
+        $app = Join-Path $publish 'LiveDeskEngine.dll'
+        $appVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($app).ProductVersion
+        if ($appVersion -cne "$Version+$actualSha") {
+            throw "Preview application version '$appVersion' does not match the packaged checkout '$Version+$actualSha'."
+        }
+    }
     $diagnosticArguments = @(
         'publish', 'DesktopDiagnostic/DesktopDiagnostic.csproj', '-c', $Configuration,
         '-r', 'win-x64', '--self-contained', 'true', '-p', "Version=$Version", '-o', $diagnostics

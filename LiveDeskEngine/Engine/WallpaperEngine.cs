@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using Brushes = System.Windows.Media.Brushes;
@@ -43,6 +44,10 @@ internal sealed class WallpaperEngine : IDisposable
     private readonly RendererRecoveryBudget rendererRecovery = new();
     private bool retryBlocked;
     private const int MaximumSynchronizationAttempts = 3;
+    private static readonly Assembly BuildAssembly = typeof(WallpaperEngine).Assembly;
+    private static readonly string BuildVersion = BuildAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? BuildAssembly.GetName().Version?.ToString()
+        ?? "не указана";
     private bool locked;
     private bool displayOff;
     private bool sleeping;
@@ -507,10 +512,17 @@ internal sealed class WallpaperEngine : IDisposable
 
     public string Diagnostics()
     {
-        string browser = environment is { IsCompletedSuccessfully: true } ? environment.Result.BrowserVersionString :
-            environment is { IsFaulted: true } ? "ошибка запуска" : "ещё не создан";
+        string browser = environment switch
+        {
+            null => "ещё не создан",
+            { IsCompletedSuccessfully: true } => environment.Result.BrowserVersionString,
+            { IsFaulted: true } => "ошибка запуска",
+            { IsCanceled: true } => "создание отменено",
+            _ => "создаётся"
+        };
         var lines = new List<string>
         {
+            "Сборка LiveDesk Engine: " + BuildVersion,
             "Windows: " + RuntimeInformation.OSDescription,
             "WebView2: " + browser,
             "Движок: " + stage,
@@ -524,9 +536,14 @@ internal sealed class WallpaperEngine : IDisposable
             "Последняя ошибка: " + (lastError ?? "нет")
         };
         foreach ((string target, Output output) in outputs)
-            lines.Add($"{target}: {output.Host.Method}, HWND {Desktop.Handle(output.Handle)}, {output.Bounds}, медиа={output.Surface.Ready}, приостановлено={output.Surface.IsSuspended}");
+            lines.Add($"{target}: обои {output.Id}, {output.Host.Method}, HWND {Desktop.Handle(output.Handle)}, " +
+                $"{output.Bounds}, этап WebView2: {output.Surface.StartupStage}, документ готов={output.Surface.Ready}, " +
+                $"приостановлено={output.Surface.IsSuspended}");
         var displays = Forms.Screen.AllScreens.Select(screen => $"{screen.DeviceName} {screen.Bounds}");
         lines.Add("Подключённые экраны: " + string.Join(", ", displays));
+        if (testAssignment is { } test)
+            lines.Add($"Диагностическое назначение: {test.Target} → {test.Item.Id}");
+        if (store.Settings.Assignments.Count == 0) lines.Add("Сохранённых назначений нет.");
         foreach (var assignment in store.Settings.Assignments)
             lines.Add($"Сохранённое назначение: {assignment.Key} → {assignment.Value}");
         lines.Add("Готовность документа и HWND не подтверждает видимость. Для проверки пикселей запустите тест рабочего стола.");
