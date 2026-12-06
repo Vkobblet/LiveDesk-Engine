@@ -142,3 +142,5 @@ LibrarySmoke подтверждает сохранение корректных 
 ## Windows preview с идентификацией
 
 На вкладке Actions соответствующего SHA откройте артефакты LiveDeskEngine-preview (онлайн Setup) и LiveDeskEngine-preview-offline (автономный Setup). Сверьте SHA-256 установщика и ZIP, затем gitSha и runUrl внутри BUILD-INFO.json. CI проверяет подпись Microsoft WebView2 и целостность упаковки. Для подтверждения автономности выполните установку с отключённой сетью на чистом Windows 11 25H2 и Windows 10 без WebView2. Отдельно проверьте запуск, назначение обоев, восстановление Explorer и завершение.
+
+Linux, `f4e5f65`. Сборка Release для Windows x64 прошла с 0 предупреждений и ошибок. LibrarySmoke прошёл 180 проверок, включая сохранение общего назначения при отказе, ручное переключение режима и назначение по расписанию на отключённый экран. Playback bridge, FPS, editor effects и scene runtime прошли. Интерактивное отключение дисплея на Windows 11 25H2 и Windows 10 остаётся открытым.

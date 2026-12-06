@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-06T18:25:53.793470+00:00",
+  "updated_at": "2026-12-06T20:28:49.298455+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",
   "completed_tasks": [
@@ -51,7 +51,8 @@
     "Apply image dimensions and animation budgets to direct and single-image archive imports",
     "Port release guard from PR 38 at 65e6fee",
     "Identify Windows CI preview packages by commit and run and build offline installer separately",
-    "Expose apply selection failures and label WebView2 startup stages using PR 14 as reference"
+    "Expose apply selection failures and label WebView2 startup stages using PR 14 as reference",
+    "Reject manual wallpaper assignments to disconnected displays before changing saved assignments"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -61,11 +62,13 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "1a73111",
+  "last_commit": "f4e5f65",
   "modified_files": [
-    ".github/workflows/windows-preview.yml",
-    "build.ps1",
-    "tests/render.mjs",
+    "LiveDeskEngine/Engine/DesktopAssignments.cs",
+    "LiveDeskEngine/Engine/WallpaperEngine.cs",
+    "LiveDeskEngine/MainWindow.xaml.cs",
+    "tests/LibrarySmoke/Program.cs",
+    "CHANGELOG.md",
     "DEVELOPMENT_STATE.json",
     "NEXT_STEPS.md",
     "PROGRESS.md",
@@ -74,13 +77,13 @@
   "test_results": {
     "git_diff_check": "passed",
     "build": "Windows-targeted Release build on Linux passed with 0 warnings or errors",
-    "automated_tests": "LibrarySmoke and playback bridge passed on Linux",
+    "automated_tests": "LibrarySmoke passed 180 checks on Linux, including stale display rejection, switching span and per-monitor assignments, and scheduled disconnected targets",
     "browser_visual": "Full Chromium/SwiftShader suite passed at ffad5d1 on Linux and Windows CI. No browser code changed in the direct import change.",
     "windows_desktop": "Not run on Windows 11 25H2 or Windows 10",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "Both Windows workflows for 1a73111 passed with signed online and offline packaging. The diagnostic commit triggers fresh CI."
+    "windows_ci": "Both Windows workflows for ce5e7c0 passed visual tests and signed online/offline packaging. Verify new CI for the f4e5f65 fix and its checkpoint."
   },
   "known_issues": [
     "Scheduled execution on 2026-12-06 accessed the requested shared checkout and acquired its lock; future scheduled executions are not guaranteed",
@@ -97,8 +100,8 @@
     "PNG/APNG, GIF, JPEG and WebP scene budgets estimate decoded image and frame memory. Decoder overhead and image imports outside scenes require separate checks. JPEG deferred height DNL is unsupported.",
     "Owner reports wallpaper does not apply on preview 1a73111. Windows version, wallpaper type and exported log are unavailable. Root cause remains unknown."
   ],
-  "stop_reason": "Startup stage diagnostics tested on Linux. The reported failure still needs an interactive Windows report.",
-  "next_action": "Read the exported diagnostic log from a failing Windows session. Compare assignments and screens, controller and document readiness, Explorer verification, and desktop pixel test.",
+  "stop_reason": "Confirmed disconnected-monitor assignment bug fixed and verified with regression tests. Await interactive Windows evidence for the original 1a73111 report.",
+  "next_action": "Verify both packages on new CI; on Windows apply known PNG and Orbital Drift, reproduce stale monitor selection, and record assignments, WebView2 and Explorer stages, and the desktop pixel test.",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve active wallpapers if the selected display disconnects before a manual assignment, and report the unavailable display.
+
 - Validate standalone and archived image dimensions and animation budgets before adding wallpapers to the library.
 
 - Account for APNG frame dimensions and estimated animation memory in scene imports.
