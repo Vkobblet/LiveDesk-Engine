@@ -199,6 +199,15 @@ try
             "Lossy WebP imports as an applicable image without changing its bytes");
         if (!string.IsNullOrWhiteSpace(visualFixtures))
             File.Copy(lossyWebp.File, Path.Combine(visualFixtures, "standalone-lossy.webp"), overwrite: true);
+        byte[] animatedWebpBytes = Convert.FromBase64String("UklGRogAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GKgAAAAAAAAAAAAEAAAEAAHgAAAJWUDhMEQAAAC8BQAAAB1CKwtej/4GI6H8AAEFOTUYqAAAAAAAAAAAAAQAAAQAAeAAAAFZQOEwRAAAALwFAAAAHUJRSFL7/gYjofwAA");
+        string animatedWebpPath = Path.Combine(sandbox, "animated.webp");
+        await File.WriteAllBytesAsync(animatedWebpPath, animatedWebpBytes);
+        Wallpaper animatedWebp = await importer.Import(animatedWebpPath);
+        Check(animatedWebp.Kind == "Image" && animatedWebp.CanApply &&
+            File.ReadAllBytes(animatedWebp.File).SequenceEqual(animatedWebpBytes),
+            "Animated WebP imports without changing its bytes");
+        if (!string.IsNullOrWhiteSpace(visualFixtures))
+            File.Copy(animatedWebp.File, Path.Combine(visualFixtures, "animated.webp"), overwrite: true);
         byte[] bmpBytes = Convert.FromBase64String("Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAADEDgAAxA4AAAAAAAAAAAAAWr4jWr4jAABaviNaviMAAA==");
         string bmpPath = Path.Combine(sandbox, "standalone.bmp");
         await File.WriteAllBytesAsync(bmpPath, bmpBytes);

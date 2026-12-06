@@ -528,7 +528,8 @@ try {
         await route.fulfill({ contentType: mime, body: imageBytes });
       else await route.abort();
     });
-    await imagePage.goto('https://wall.local/player.html?asset=' + imageName);
+    const playerOptions = imageName.endsWith('.webp') ? '&animated=1' : '';
+    await imagePage.goto('https://wall.local/player.html?asset=' + imageName + playerOptions);
     await imagePage.waitForFunction(() => document.querySelector('img')?.complete && document.querySelector('img')?.naturalWidth > 0);
     const imagePixel = await imagePage.evaluate(() => {
       const canvas = document.createElement('canvas');
@@ -574,6 +575,65 @@ try {
     await save(editorImagePage, 'editor-' + imageName.replace('.', '-'));
     pass('Editor displayed a ' + format + ' image layer');
     await editorImagePage.close();
+  }
+
+  for (const [name, asset, flag, mime, sourceFile] of [
+    ['Animated WebP', 'animated.webp', 'animated=1', 'image/webp', path.join(fixtures, 'animated.webp')],
+    ['GIF', 'pattern.gif', 'gif=1', 'image/gif', path.join(base, 'diagnostic', 'gif', 'pattern.gif')]
+  ]) {
+    const animatedBytes = await readFile(sourceFile);
+    const animatedPage = await browser.newPage({ viewport: viewports[0] });
+    const animatedErrors = [];
+    await collectErrors(animatedPage, animatedErrors);
+    await animatedPage.addInitScript(() => { window.liveDesk = { paused: false }; });
+    await animatedPage.route('https://wall.local/**', async route => {
+      const requestPath = new URL(route.request().url()).pathname;
+      if (requestPath === '/player.html')
+        await route.fulfill({ contentType: 'text/html', body: player[1].replace('__POLICY__', policy[1]) });
+      else if (requestPath === '/' + asset)
+        await route.fulfill({ contentType: mime, body: animatedBytes });
+      else await route.abort();
+    });
+    await animatedPage.goto('https://wall.local/player.html?asset=' + asset + '&' + flag);
+    const canDecode = await animatedPage.evaluate(async type =>
+      !!globalThis.ImageDecoder && await ImageDecoder.isTypeSupported(type), mime);
+    if (canDecode) {
+      await animatedPage.waitForSelector('canvas[data-ready]');
+      const initial = await animatedPage.evaluate(() =>
+        [...document.querySelector('canvas').getContext('2d').getImageData(0, 0, 1, 1).data]);
+      await animatedPage.waitForFunction(previous => {
+        const pixel = document.querySelector('canvas').getContext('2d').getImageData(0, 0, 1, 1).data;
+        return pixel.some((value, index) => value !== previous[index]);
+      }, initial);
+      const pausedPixel = await animatedPage.evaluate(() => {
+        window.liveDesk.paused = true;
+        window.dispatchEvent(new Event('livedesk'));
+        return [...document.querySelector('canvas').getContext('2d').getImageData(0, 0, 1, 1).data];
+      });
+      await animatedPage.waitForTimeout(400);
+      const stillPaused = await animatedPage.evaluate(() =>
+        [...document.querySelector('canvas').getContext('2d').getImageData(0, 0, 1, 1).data]);
+      assert.deepEqual(stillPaused, pausedPixel, name + ' changed while paused');
+      await animatedPage.evaluate(() => { window.liveDesk.paused = false; window.dispatchEvent(new Event('livedesk')); });
+      await animatedPage.waitForFunction(previous => {
+        const pixel = document.querySelector('canvas').getContext('2d').getImageData(0, 0, 1, 1).data;
+        return pixel.some((value, index) => value !== previous[index]);
+      }, pausedPixel);
+      const hiddenPixel = await animatedPage.evaluate(() => {
+        window.dispatchEvent(new Event('pagehide'));
+        return [...document.querySelector('canvas').getContext('2d').getImageData(0, 0, 1, 1).data];
+      });
+      await animatedPage.waitForTimeout(400);
+      const afterHide = await animatedPage.evaluate(() =>
+        [...document.querySelector('canvas').getContext('2d').getImageData(0, 0, 1, 1).data]);
+      assert.deepEqual(afterHide, hiddenPixel, name + ' continued rendering after pagehide');
+      pass(name + ' displayed changing frames, paused and resumed');
+    } else {
+      await animatedPage.waitForFunction(() => document.querySelector('img')?.complete && document.querySelector('img')?.naturalWidth > 0);
+      pass(name + ' fallback decoded; pause behavior was not verified');
+    }
+    assert.deepEqual(animatedErrors, [], name + ' browser errors');
+    await animatedPage.close();
   }
 
   const audioPage = await browser.newPage({ viewport: viewports[0] });

@@ -87,12 +87,13 @@ internal sealed class Surface : IDisposable
         </head><body><script>
         const params = new URL(location.href).searchParams;
         const source = params.get('asset');
-        async function addGif() {
-          if (!globalThis.ImageDecoder || params.get('gif') !== '1' || !await ImageDecoder.isTypeSupported('image/gif'))
+        async function addAnimatedImage(type) {
+          const enabled = type === 'image/gif' ? params.get('gif') === '1' : params.get('animated') === '1';
+          if (!globalThis.ImageDecoder || !enabled || !await ImageDecoder.isTypeSupported(type))
             return false;
           const response = await fetch(encodeURIComponent(source));
           if (!response.ok || !response.body) return false;
-          const decoder = new ImageDecoder({type:'image/gif', data:response.body});
+          const decoder = new ImageDecoder({type, data:response.body});
           try {
             await decoder.tracks.ready;
             const track = decoder.tracks.selectedTrack;
@@ -126,12 +127,15 @@ internal sealed class Surface : IDisposable
               rendering = true;
               try {
                 const {image} = await decoder.decode({frameIndex:index});
+                if (ended) { image.close(); return; }
                 if (window.liveDesk?.paused) { image.close(); remaining = 0; return; }
                 remaining = draw(image);
                 index++;
               } catch {
-                ended = true;
-                decoder.close(); // keep the last valid frame if a later frame fails
+                if (!ended) {
+                  ended = true;
+                  decoder.close(); // keep the last valid frame if a later frame fails
+                }
               } finally { rendering = false; schedule(); }
             }
             const {image} = await decoder.decode({frameIndex:0});
@@ -147,7 +151,12 @@ internal sealed class Surface : IDisposable
                 remaining = Math.max(0, due - performance.now());
               }
             });
-            window.addEventListener('pagehide', () => { if (!ended) decoder.close(); }, {once:true});
+            window.addEventListener('pagehide', () => {
+              if (ended) return;
+              ended = true;
+              if (timer !== null) { clearTimeout(timer); timer = null; }
+              decoder.close();
+            }, {once:true});
             schedule();
             return true;
           } catch { decoder.close(); return false; }
@@ -155,7 +164,10 @@ internal sealed class Surface : IDisposable
         async function load() {
           if (!/^[^/\\]+\.(mp4|mov|webm|png|jpe?g|webp|bmp|gif)$/i.test(source || '')) return;
           if (/\.gif$/i.test(source)) {
-            try { if (await addGif()) return; } catch {}
+            try { if (await addAnimatedImage('image/gif')) return; } catch {}
+          }
+          if (/\.webp$/i.test(source)) {
+            try { if (await addAnimatedImage('image/webp')) return; } catch {}
           }
           const movie = /\.(mp4|mov|webm)$/i.test(source);
           const media = document.createElement(movie ? 'video' : 'img');
@@ -227,13 +239,16 @@ internal sealed class Surface : IDisposable
         if (usePlayer)
         {
             string extension = Path.GetExtension(item.File);
-            string player = extension.Equals(".webp", StringComparison.OrdinalIgnoreCase) || extension.Equals(".bmp", StringComparison.OrdinalIgnoreCase)
-                ? "__livedesk_player_142.html" : "__livedesk_player_141.html";
+            string player = extension.Equals(".webp", StringComparison.OrdinalIgnoreCase) || extension.Equals(".gif", StringComparison.OrdinalIgnoreCase)
+                ? "__livedesk_player_143.html"
+                : extension.Equals(".bmp", StringComparison.OrdinalIgnoreCase) ? "__livedesk_player_142.html" : "__livedesk_player_141.html";
             string playerPath = Path.Combine(folder, player);
             if (!File.Exists(playerPath))
                 File.WriteAllText(playerPath, Player.Replace("__POLICY__", WallpaperPolicy.ContentSecurityPolicy));
             entry = player + "?asset=" + entry;
             if (item.Kind == "GIF" && new FileInfo(item.File).Length <= 32 * 1024 * 1024) entry += "&gif=1";
+            if (extension.Equals(".webp", StringComparison.OrdinalIgnoreCase) && new FileInfo(item.File).Length <= 32 * 1024 * 1024)
+                entry += "&animated=1";
         }
         if (view is not null)
         {
@@ -315,8 +330,7 @@ internal sealed class Surface : IDisposable
         string script = kind switch
         {
             "Video" => "(() => {const e=document.querySelector('video');return e?.readyState >= 2 && e.videoWidth > 0;})()",
-            "GIF" => "(() => {const e=document.querySelector('img');return !!document.querySelector('canvas[data-ready]') || (!!e?.complete && e.naturalWidth > 0);})()",
-            "Image" => "(() => {const e=document.querySelector('img');return !!e?.complete && e.naturalWidth > 0;})()",
+            "GIF" or "Image" => "(() => {const e=document.querySelector('img');return !!document.querySelector('canvas[data-ready]') || (!!e?.complete && e.naturalWidth > 0);})()",
             _ => "document.readyState !== 'loading' && innerWidth > 0 && innerHeight > 0"
         };
         while (!disposed && core is not null && Environment.TickCount64 < end)
