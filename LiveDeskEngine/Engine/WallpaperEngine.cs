@@ -310,7 +310,7 @@ internal sealed class WallpaperEngine : IDisposable
         catch (Exception error) when (!disposed)
         {
             synchronizationFailures++;
-            PublishError(error.Message);
+            PublishError($"{stage} {error.Message}");
             if (synchronizationFailures >= MaximumSynchronizationAttempts)
             {
                 dirty = false;
@@ -431,7 +431,8 @@ internal sealed class WallpaperEngine : IDisposable
         }
         sceneLog.Write(hostDetails);
         if (hosts.Count == 0) throw new InvalidOperationException("Слой рабочего стола Explorer недоступен. " + hostDetails);
-        stage = "Запуск WebView2.";
+        stage = "Подготовка среды WebView2.";
+        sceneLog.Write(stage);
         var webEnvironment = await EnvironmentTask().WaitAsync(TimeSpan.FromSeconds(20));
         sceneLog.Write("WebView2: " + webEnvironment.BrowserVersionString);
         var loadErrors = new List<string>();
@@ -455,6 +456,7 @@ internal sealed class WallpaperEngine : IDisposable
     private async Task OpenOutput(string key, (Wallpaper Item, Rectangle Bounds) wanted,
         IReadOnlyList<DesktopShell.Host> hosts, CoreWebView2Environment webEnvironment)
     {
+        stage = $"Привязка окна к рабочему столу для {key}.";
         HwndSource? window = null;
         DesktopShell.Host selected = default;
         var failures = new List<string>();
@@ -486,13 +488,15 @@ internal sealed class WallpaperEngine : IDisposable
             sceneLog.Write($"Создано окно {Desktop.Handle(window.Handle)}, {wanted.Bounds}.");
             await surface.Open(webEnvironment, wanted.Item).WaitAsync(TimeSpan.FromSeconds(32));
             if (disposed) return;
+            stage = $"Проверка окна Explorer для {key}.";
             DesktopShell.Verify(output.Host, output.Handle, wanted.Bounds);
             sceneLog.Write($"Win32 подтвердил родителя, видимость и границы окна {Desktop.Handle(output.Handle)}; WebView2 подтвердил готовность {wanted.Item.Kind}.");
         }
-        catch
+        catch (Exception error)
         {
             if (outputs.Remove(key) || !disposed) output.Close();
-            throw;
+            if (disposed) throw;
+            throw new InvalidOperationException($"Экран {key}, этап «{surface.StartupStage}»: {error.Message}", error);
         }
     }
 
@@ -516,6 +520,11 @@ internal sealed class WallpaperEngine : IDisposable
         };
         foreach ((string target, Output output) in outputs)
             lines.Add($"{target}: {output.Host.Method}, HWND {Desktop.Handle(output.Handle)}, {output.Bounds}, медиа={output.Surface.Ready}, приостановлено={output.Surface.IsSuspended}");
+        var displays = Forms.Screen.AllScreens.Select(screen => $"{screen.DeviceName} {screen.Bounds}");
+        lines.Add("Подключённые экраны: " + string.Join(", ", displays));
+        foreach (var assignment in store.Settings.Assignments)
+            lines.Add($"Сохранённое назначение: {assignment.Key} → {assignment.Value}");
+        lines.Add("Готовность документа и HWND не подтверждает видимость. Для проверки пикселей запустите тест рабочего стола.");
         if (outputs.Count == 0) lines.Add("Активных окон рендеринга нет.");
         return string.Join(Environment.NewLine, lines);
     }

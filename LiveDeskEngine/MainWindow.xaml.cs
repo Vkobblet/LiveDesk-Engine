@@ -259,7 +259,16 @@ public partial class MainWindow : Window
         toolbar.Children.Add(targets);
         toolbar.Children.Add(Button(T("Применить", "Apply"), () =>
         {
-            if (selected is null || targets.SelectedItem is not DisplayChoiceItem target) return;
+            if (selected is null)
+            {
+                ReportApplySelectionError(T("Сначала выберите обои.", "Select a wallpaper first."));
+                return;
+            }
+            if (targets.SelectedItem is not DisplayChoiceItem target)
+            {
+                ReportApplySelectionError(T("Сначала выберите экран.", "Select a display first."));
+                return;
+            }
             engine.Apply(target.Key, selected);
             nextTarget = target.Key;
             Say(T("Проверяю вывод обоев на экран", "Checking wallpaper output") + " · " + target);
@@ -516,6 +525,12 @@ public partial class MainWindow : Window
         Say(item.Name);
     }
 
+    private void ReportApplySelectionError(string message)
+    {
+        engine.LogDiagnostic("Назначение не отправлено: " + message);
+        Say(message);
+    }
+
     private sealed record DisplayChoiceItem(string Key, string Caption)
     {
         public override string ToString() => Caption;
@@ -546,7 +561,11 @@ public partial class MainWindow : Window
             options.Children.Add(wallpapers);
             options.Children.Add(Button(T("Применить", "Apply"), () =>
             {
-                if (wallpapers.SelectedItem is not Wallpaper item) return;
+                if (wallpapers.SelectedItem is not Wallpaper item)
+                {
+                    ReportApplySelectionError(T("Сначала выберите обои для этого экрана.", "Select a wallpaper for this display first."));
+                    return;
+                }
                 engine.Apply(target.Key, item);
                 nextTarget = target.Key;
                 Render();
