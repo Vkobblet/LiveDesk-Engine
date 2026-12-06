@@ -31,6 +31,15 @@ internal static class UpdateSmoke
         using var valid = new HttpClient(new BinaryResponse(binary));
         await UpdateCatalog.Download(valid, release!, path, CancellationToken.None);
         Check(File.ReadAllBytes(path).SequenceEqual(binary), "Download validates exact size and SHA-256");
+        try
+        {
+            await UpdateCatalog.Download(valid, release!, path, CancellationToken.None);
+            throw new Exception("Existing update file was overwritten.");
+        }
+        catch (IOException)
+        {
+            Check(File.ReadAllBytes(path).SequenceEqual(binary), "Failed update download preserves an existing destination");
+        }
         File.Delete(path);
         binary[^1] ^= 1;
         using var corrupt = new HttpClient(new BinaryResponse(binary));

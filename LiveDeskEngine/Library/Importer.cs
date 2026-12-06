@@ -12,7 +12,7 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
 {
     internal const long Limit = 512L * 1024 * 1024;
     private static readonly HashSet<string> MediaTypes = new(StringComparer.OrdinalIgnoreCase)
-        { ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".html", ".htm" };
+        { ".mp4", ".webm", ".mov", ".avi", ".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".html", ".htm" };
     private static readonly HashSet<string> ArchiveTypes = new(StringComparer.OrdinalIgnoreCase) { ".zip", ".rar", ".7z" };
     private static readonly HashSet<string> ModelTypes = new(StringComparer.OrdinalIgnoreCase) { ".obj", ".gltf", ".glb" };
     private static readonly HttpClient Http = new(new HttpClientHandler
@@ -208,7 +208,12 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
     private async Task<string> CopyMedia(string source, string folder, string extension, bool move, CancellationToken token)
     {
         if (!MediaTypes.Contains(extension)) throw new InvalidDataException("Этот формат обоев не поддерживается.");
-        if (new FileInfo(source).Length > Limit) throw new InvalidDataException("Файл превышает 512 МиБ.");
+        bool isImage = extension is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp";
+        const int maxEncodedImage = 64 * 1024 * 1024;
+        long length = new FileInfo(source).Length;
+        if (isImage && (length is <= 0 or > maxEncodedImage))
+            throw new InvalidDataException("Изображение должно занимать от 1 байта до 64 МиБ.");
+        if (length > Limit) throw new InvalidDataException("Файл превышает 512 МиБ.");
         string output = Path.Combine(folder, "wallpaper" + (extension == ".avi" ? ".mp4" : extension));
         if (extension == ".avi")
         {
@@ -219,7 +224,16 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         else
         {
             await using var input = File.OpenRead(source);
-            await CopyBounded(input, output, Limit, token);
+            await CopyBounded(input, output, isImage ? maxEncodedImage : Limit, token);
+        }
+        if (isImage)
+        {
+            await using var image = File.OpenRead(output);
+            if (image.Length is <= 0 or > maxEncodedImage)
+                throw new InvalidDataException("Изображение должно занимать от 1 байта до 64 МиБ.");
+            var bytes = new byte[(int)image.Length];
+            await image.ReadExactlyAsync(bytes, token);
+            await Task.Run(() => SceneTexture.ValidateStandalone(bytes, extension), token);
         }
         return output;
     }
@@ -254,23 +268,26 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         string extension = Path.GetExtension(name).ToLowerInvariant();
         if (!IsWallpaperDownload(extension)) throw new InvalidDataException("Формат скачанного файла не поддерживается.");
         string temporary = Path.Combine(store.Root, Guid.NewGuid().ToString("N") + extension);
+        bool created = false;
         try
         {
             long? total = response.Content.Headers.ContentLength;
             if (total > Limit) throw new InvalidDataException("Файл превышает 512 МиБ.");
             await using (var source = await response.Content.ReadAsStreamAsync(token))
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
-                long copied = await CopyBounded(source, temporary, Limit, token,
+                created = true;
+                long copied = await CopyBounded(source, output, Limit, token,
                     progress is null ? null : received => progress.Report(new(received, total)));
                 if (total is long size && copied != size) throw new InvalidDataException("Файл скачан не полностью.");
             }
             return await ImportFile(temporary, Path.GetFileNameWithoutExtension(name), extension, move: true, sourceUrl, token);
         }
-        finally { File.Delete(temporary); }
+        finally { if (created) File.Delete(temporary); }
     }
 
-    public Task<Wallpaper> Stage(string name, Func<string, Task<string>> write) =>
-        Stage(name, async directory => new ImportResult(await write(directory)), CancellationToken.None);
+    public Task<Wallpaper> Stage(string name, Func<string, Task<string>> write, CancellationToken token = default) =>
+        Stage(name, async directory => new ImportResult(await write(directory)), token);
 
     private async Task<Wallpaper> Stage(string name, Func<string, Task<ImportResult>> write, CancellationToken token)
     {
@@ -307,13 +324,29 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         }
     }
 
-    internal static Task Extract(string path, string directory) =>
-        ArchiveFiles.Extract(path, directory, allowWallpaperProjects: false, CancellationToken.None);
+    internal static Task Extract(string path, string directory, CancellationToken token) =>
+        Task.Run(() => ArchiveFiles.Extract(path, directory, allowWallpaperProjects: false, token), token);
 
     public static async Task<long> CopyBounded(Stream source, string destination, long limit, CancellationToken token,
         Action<long>? progress = null, uint? expectedCrc = null)
     {
-        await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+        bool created = false;
+        try
+        {
+            await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+            created = true;
+            return await CopyBounded(source, output, limit, token, progress, expectedCrc);
+        }
+        catch
+        {
+            if (created) File.Delete(destination);
+            throw;
+        }
+    }
+
+    internal static async Task<long> CopyBounded(Stream source, Stream output, long limit, CancellationToken token,
+        Action<long>? progress = null, uint? expectedCrc = null)
+    {
         var buffer = new byte[65536];
         long total = 0;
         long lastReport = 0;

@@ -5,7 +5,7 @@ const scene = document.body.dataset.scene;
 const ctx = scene === 'prism' ? null : canvas.getContext('2d', {alpha: false});
 const pointer = {x: .5, y: .5};
 const tau = Math.PI * 2;
-let gl, uniform, last = 0, time = 0;
+let gl, uniform, last = 0, time = 0, nextFrame = 0, frameLimit = null;
 
 window.addEventListener('pointermove', event => {
   pointer.x = event.clientX / innerWidth;
@@ -206,8 +206,14 @@ if (scene === 'prism') setupPrism();
 function frame(stamp) {
   requestAnimationFrame(frame);
   const s = window.liveDesk || { ...pointer, audio:0, fps:60, quality:1, speed:1, paused:false };
-  if(s.paused){last=stamp;return;}
-  if(s.fps && stamp-last<1000/s.fps-1) return;
+  if(s.paused){last=stamp;nextFrame=stamp;return;}
+  if(s.fps !== frameLimit){frameLimit=s.fps;nextFrame=stamp;}
+  if(s.fps){
+    const interval=1000/s.fps;
+    if(stamp+0.01<nextFrame) return;
+    if(stamp-nextFrame>interval) nextFrame=stamp;
+    nextFrame+=interval;
+  }
   time+=Math.min((stamp-last)/1000,.1)*s.speed;
   last=stamp;
   const scale=Math.min(devicePixelRatio,2)*s.quality;

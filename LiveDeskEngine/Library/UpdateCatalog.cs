@@ -86,10 +86,16 @@ internal static class UpdateCatalog
         if (response.Content.Headers.ContentLength is long length && length != release.Size)
             throw new InvalidDataException("Размер установщика не совпадает с манифестом.");
 
+        bool created = false;
         try
         {
             await using var source = await response.Content.ReadAsStreamAsync(token);
-            long copied = await Importer.CopyBounded(source, destination, release.Size, token);
+            long copied;
+            await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
+            {
+                created = true;
+                copied = await Importer.CopyBounded(source, output, release.Size, token);
+            }
             await using var file = File.OpenRead(destination);
             if (copied != release.Size || file.ReadByte() != 'M' || file.ReadByte() != 'Z')
                 throw new InvalidDataException("Файл обновления не является полным EXE-установщиком.");
@@ -100,7 +106,7 @@ internal static class UpdateCatalog
         }
         catch
         {
-            File.Delete(destination);
+            if (created) File.Delete(destination);
             throw;
         }
     }

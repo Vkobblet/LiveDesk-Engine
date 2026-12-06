@@ -34,6 +34,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/playback-bridge.mjs | Tee-Object -FilePath tests-report.txt -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/fps-scheduling.mjs | Tee-Object -FilePath tests-report.txt -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --check LiveDeskEngine/Wallpapers/editor/scene.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/editor-effects.mjs | Tee-Object -FilePath tests-report.txt -Append
@@ -54,7 +56,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install NSIS
         run: choco install nsis --yes --no-progress
-      - name: Build Windows x64 preview
+      - name: Build Windows x64 online installer
         shell: pwsh
         run: |
           $version = ''
@@ -69,8 +71,26 @@ jobs:
               $version = $env:GITHUB_REF_NAME -replace '^beta-v?', ''
             }
           }
-          if ($version) { ./build.ps1 -GoogleDrivePackage -Version $version }
-          else { ./build.ps1 -GoogleDrivePackage }
+          $preview = $env:GITHUB_REF_TYPE -ne 'tag'
+          if ($version) { ./build.ps1 -GoogleDrivePackage -Version $version -CiPreview:$preview }
+          else { ./build.ps1 -GoogleDrivePackage -CiPreview:$preview }
+      - name: Build Windows x64 offline installer
+        id: offline
+        if: github.ref_type != 'tag'
+        shell: pwsh
+        run: ./build.ps1 -CiPreview
+      - uses: actions/upload-artifact@v4
+        if: steps.offline.outcome == 'success'
+        with:
+          name: LiveDeskEngine-preview-offline
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/*_Offline.zip
+            dist/*_Offline.zip.sha256
+            dist/*_Offline_Setup.exe
+            dist/*_Offline_Setup.exe.sha256
+            dist/*_Offline_Setup.exe.build-info.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -79,42 +99,38 @@ jobs:
             dist/*_GoogleDrive.zip
             dist/*_GoogleDrive.zip.sha256
             dist/*_Online_Setup.exe
+            dist/*_Online_Setup.exe.sha256
+            dist/*_Online_Setup.exe.build-info.json
             dist/DesktopDiagnostic.exe
             tests-report.txt
             TestResults/visual/**
             TestResults/visual-fixtures/**
-  publish:
-    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/beta-')
-    needs: build
+  test-publish:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash tests/release-publish.sh
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [build, test-publish]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: livedesk-preview-publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: LiveDeskEngine-preview
-      - name: Publish or update prerelease
+      - name: Publish new tagged prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: |
-          if [[ "${GITHUB_REF_NAME}" =~ ^beta-([0-9]+)-alpha-([0-9]+)$ ]]; then
-            tag="${GITHUB_REF_NAME}"
-            title="Beta ${BASH_REMATCH[1]} – Alpha ${BASH_REMATCH[2]}"
-          else
-            if [[ "${GITHUB_REF}" == refs/heads/beta-* ]]; then
-              version="${GITHUB_REF_NAME#beta-}"
-            else
-              version="${GITHUB_REF_NAME#v}"
-            fi
-            version="${version#v}"
-            tag="v${version}"
-            title="${tag}"
-          fi
-          assets=(dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/*_Online_Setup.exe dist/DesktopDiagnostic.exe tests-report.txt)
-          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release edit "${tag}" --repo "${GITHUB_REPOSITORY}" --title "${title}" --prerelease
-            gh release upload "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
-          else
-            gh release create "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --title "${title}" --prerelease --generate-notes
-          fi
+        run: bash .github/scripts/publish-preview.sh

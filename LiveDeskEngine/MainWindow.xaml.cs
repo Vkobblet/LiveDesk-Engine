@@ -36,9 +36,10 @@ public partial class MainWindow : Window
     private VsThemesView? vsThemes;
     private TextBox? diagnostics;
     private bool desktopTesting;
+    private Task desktopTestTask = Task.CompletedTask;
     private int page;
     private bool exiting;
-    private bool importing;
+    private readonly ExclusiveOperation libraryOperation = new();
     private string lastStatus = "";
     private string? nextTarget;
 
@@ -117,15 +118,26 @@ public partial class MainWindow : Window
         Hide();
     }
 
-    private void Exit()
+    private async Task ExitAsync()
     {
+        if (exiting) return;
         exiting = true;
         telemetry.Stop();
         updateTimer.Stop();
         lifetime.Cancel();
-        vsThemes?.Cancel();
+        IsEnabled = false;
+        libraryOperation.Dispose();
+        Task catalogueStopped = vsThemes?.CloseAsync() ?? Task.CompletedTask;
         ClosePreview();
         editor?.Dispose();
+        try
+        {
+            await Task.WhenAll(libraryOperation.WhenIdle, editor?.WhenIdle ?? Task.CompletedTask, catalogueStopped, desktopTestTask);
+        }
+        catch (Exception error)
+        {
+            engine.LogDiagnostic("Ошибка завершения фоновой операции: " + error.Message);
+        }
         engine.Dispose();
         usage.Dispose();
         tray.Visible = false;
@@ -149,7 +161,7 @@ public partial class MainWindow : Window
             (_, _) => engine.SetPaused(!engine.ManuallyPaused));
         menu.Items.Add(T("Следующие обои", "Next wallpaper"), null, (_, _) => Safe(Next));
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(T("Выход", "Exit"), null, (_, _) => Exit());
+        menu.Items.Add(T("Выход", "Exit"), null, async (_, _) => await ExitAsync());
         tray.ContextMenuStrip = menu;
     }
 
@@ -267,7 +279,7 @@ public partial class MainWindow : Window
         {
             if (selected is null) return;
             store.SetFavorite(selected);
-            selected = store.List().First(item => item.Id == selected.Id);
+            selected = store.Find(selected.Id);
             Fill();
         }));
         changeCategory.ToolTip = T("Категория выбранных обоев", "Category of selected wallpaper");
@@ -276,7 +288,7 @@ public partial class MainWindow : Window
         {
             if (selected is null) return;
             store.Categorize(selected.Id, Store.Categories[changeCategory.SelectedIndex]);
-            selected = store.List().First(item => item.Id == selected.Id);
+            selected = store.Find(selected.Id);
             Fill();
         }));
         var previewCard = Panel();
@@ -375,7 +387,7 @@ public partial class MainWindow : Window
                 Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill }
             };
         }
-        catch (Exception error) when (error is IOException or NotSupportedException or ArgumentException or FormatException) { return null; }
+        catch (Exception error) when (error is IOException or NotSupportedException or ArgumentException or FormatException or System.Runtime.InteropServices.COMException) { return null; }
     }
 
     private async Task PreviewSelected()
@@ -419,59 +431,49 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Multiselect = true, Filter = "Файлы обоев|*.mp4;*.webm;*.mov;*.avi;*.gif;*.png;*.jpg;*.jpeg;*.html;*.htm;*.zip;*.rar;*.7z;*.pkg;*.json;*.obj"
+            Multiselect = true, Filter = "Файлы обоев|*.mp4;*.webm;*.mov;*.avi;*.gif;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.html;*.htm;*.zip;*.rar;*.7z;*.pkg;*.json;*.obj;*.gltf;*.glb"
         };
         if (dialog.ShowDialog(this) == true) await Import(dialog.FileNames);
     }
 
-    private async Task Import(string[] files)
+    private Task Import(string[] files) => libraryOperation.Run(async token =>
     {
-        if (importing) return;
-        importing = true;
         var errors = new List<string>();
         var partial = new List<string>();
         int count = 0;
-        try
+        foreach (string file in files)
         {
-            foreach (string file in files)
+            token.ThrowIfCancellationRequested();
+            try
             {
-                try
-                {
-                    selected = await importer.Import(file);
-                    if (selected.PartialScene) partial.Add(selected.Name + " — " + selected.CompatibilityNotice);
-                    count++;
-                }
-                catch (Exception error) { errors.Add(Path.GetFileName(file) + " · " + error.Message); }
+                selected = await importer.Import(file, token: token);
+                if (selected.PartialScene) partial.Add(selected.Name + " — " + selected.CompatibilityNotice);
+                count++;
             }
-            if (exiting) return;
-            if (count > 0)
-            {
-                if (page == 5) editor?.StopPreview();
-                page = 1;
-                Render();
-            }
-            string warning = partial.Count == 0 ? "" : " · " + string.Join(" · ", partial);
-            Say($"{T("Импортировано", "Imported")} {count}" + warning +
-                (errors.Count > 0 ? " · " + string.Join(" · ", errors) : ""));
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception error) { errors.Add(Path.GetFileName(file) + " · " + error.Message); }
         }
-        finally { importing = false; }
-    }
-
-    private async Task Download(string url)
-    {
-        if (importing) return;
-        importing = true;
-        try
+        if (exiting) return;
+        if (count > 0)
         {
-            Say(T("Загрузка файла…", "Downloading file…"));
-            selected = await importer.Download(url);
-            if (exiting) return;
+            if (page == 5) editor?.StopPreview();
             page = 1;
             Render();
-            Say(selected?.PartialScene == true ? selected.CompatibilityNotice : T("Файл импортирован", "File imported"));
         }
-        finally { importing = false; }
-    }
+        string warning = partial.Count == 0 ? "" : " · " + string.Join(" · ", partial);
+        Say($"{T("Импортировано", "Imported")} {count}" + warning +
+            (errors.Count > 0 ? " · " + string.Join(" · ", errors) : ""));
+    });
+
+    private Task Download(string url) => libraryOperation.Run(async token =>
+    {
+        Say(T("Загрузка файла…", "Downloading file…"));
+        selected = await importer.Download(url, token: token);
+        if (exiting) return;
+        page = 1;
+        Render();
+        Say(selected.PartialScene ? selected.CompatibilityNotice : T("Файл импортирован", "File imported"));
+    });
 
     private FrameworkElement VsThemesPage()
     {
@@ -664,8 +666,8 @@ public partial class MainWindow : Window
         panel.Children.Add(Check(T("Пауза при перекрытии рабочей области активным окном", "Pause when the active window covers a display work area"),
             settings.PauseCovered, value => settings.PauseCovered = value));
         panel.Children.Add(Check(T("Пауза при работе от батареи", "Pause on battery"), settings.PauseBattery, value => settings.PauseBattery = value));
-        var fpsValues = new[] { 15, 30, 60, 120, 0 };
-        var fps = Choice(new[] { "15 FPS", "30 FPS", "60 FPS", "120 FPS", T("Без ограничения", "Unlimited") });
+        var fpsValues = new[] { 15, 30, 60, 120, 144, 165, 240, 0 };
+        var fps = Choice(new[] { "15 FPS", "30 FPS", "60 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS", T("Без ограничения", "Unlimited") });
         fps.SelectedIndex = Math.Max(0, Array.IndexOf(fpsValues, settings.Fps));
         fps.SelectionChanged += (_, _) => { settings.Fps = fpsValues[fps.SelectedIndex]; store.Save(); };
         panel.Children.Add(Field(T("Частота кадров сцен LiveDesk", "LiveDesk scene frame rate"), fps));
@@ -831,7 +833,7 @@ public partial class MainWindow : Window
         if (MessageBox.Show(this, "Сверните остальные окна на основном мониторе. Тест по очереди покажет четыре цветных фона. " +
             "Настройки сохранятся. Проверка читает только несколько пикселей экрана. Начать?",
             "Диагностика рабочего стола", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-        _ = SafeAsync(async () =>
+        desktopTestTask = SafeAsync(async () =>
         {
             desktopTesting = true;
             ClosePreview();
@@ -873,7 +875,7 @@ public partial class MainWindow : Window
                 return;
             }
             Updater.Apply(installer, release);
-            Exit();
+            await ExitAsync();
         }
         finally { checkingUpdate = false; }
     }

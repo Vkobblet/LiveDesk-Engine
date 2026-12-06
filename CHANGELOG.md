@@ -1,5 +1,40 @@
 # История изменений
 
+## Unreleased
+
+- Validate standalone and archived image dimensions and animation budgets before adding wallpapers to the library.
+
+- Account for APNG frame dimensions and estimated animation memory in scene imports.
+
+- Bound WebP canvas dimensions and animation resource usage in scene imports.
+
+- Bound JPEG scene image dimensions and estimated decoded canvas usage.
+
+- Validate GIF scene frame bounds and block structure, and limit frame count and estimated animation memory.
+
+- Bound GIF logical canvas dimensions and estimate its resource budget in scene imports, including GIF embedded in TEX.
+
+- Bound PNG canvas dimensions and account estimated decoded canvas size for scene images, including PNG embedded in TEX textures.
+
+- Reuse identical OBJ textures across material groups in the WebGL preview.
+
+- Bound automatic recovery after repeated failures of initialized renderer instances; scheduled wallpaper changes do not clear the failure budget.
+
+- Add experimental WebP and static BMP import and playback, including editor image layers. Animated WebP uses ImageDecoder for controlled pause when available and within the size limit. Expose glTF and GLB in the file picker, and avoid selecting unlabelled BMP/WebP previews as VSTHEMES downloads.
+
+- Add 144, 165 and 240 FPS limits, correct built-in scene scheduling for non-divisible display refresh rates, and apply limits to imported Canvas and WebGL render loops.
+- Honor initial volume and pause before imported scene audio starts, prevent native autoplay from bypassing them, and bound scene audio references and tracks.
+
+- Bound preliminary archive project manifest reads by the declared entry size.
+- Reject malformed GLB chunk lengths without integer overflow.
+- Preserve existing destinations and remove partial files after failed or cancelled bounded copies and update downloads.
+- Cancel active editor asset copies when the editor closes and clean up its workspace.
+- Bound OBJ triangulation work, material groups and texture memory during import.
+- Account exported scene audio against the decoded resource budget.
+- Limit scene-node traversal, validate accessor offsets and indices, and reuse image files during glTF import.
+- Respect the recovery retry limit when checking desktop windows.
+- Reject ambiguously encoded VSTHEMES paths before requesting them.
+
 ## Beta 1 – Alpha 3 (выпущена)
 
 - Добавлена первая автоматическая браузерная визуальная приёмка PNG/GIF/MP4/HTML и WebGL-сцен; расширение проверок импорта glTF/GLB и OBJ находится в работе для Alpha 4.

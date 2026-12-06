@@ -18,3 +18,127 @@ The Linux build verifies compilation, logic and packaging. Behind-icons presenta
 4. Test Mei Mei locally and report unsupported original effects. Omit third-party wallpaper files from reports. Verify VSTHEMES with an allowed download and a browser-assisted download.
 
 Приложите экспорт диагностики и журнал из %TEMP% после удаления личных путей. Признак успешной приёмки — анимация за значками на реальном рабочем столе.
+
+## 2026-12-05 Linux checkpoint
+
+.NET SDK 10.0.404: Windows-targeted application build succeeded with zero warnings and errors. `dotnet run --project tests/LibrarySmoke/LibrarySmoke.csproj` passed. LibrarySmoke additionally verifies exact, truncated and oversized manifest streams and rejects a ZIP with a forged manifest size. Browser, visual and real Windows desktop tests were not run in this session.
+
+LibrarySmoke also rejects GLB chunk lengths of 2147483647 and 4294967295. `node tests/scene-runtime.mjs`, `node tests/editor-effects.mjs` and `node tests/playback-bridge.mjs` passed on Linux.
+
+`tests/render.mjs` passed on Linux using Playwright Chromium 151 and SwiftShader, with importer-generated fixtures. The system Chromium initially blocked file URLs; the project-compatible Playwright browser completed the full run. This does not verify Windows desktop integration or hardware acceleration.
+
+LibrarySmoke verifies that an update download cannot delete a pre-existing destination and still cleans up a corrupted installer it created.
+
+LibrarySmoke also checks the OBJ triangulation work limit with a synthetic 6000-corner face and retains the concave polygon regression.
+
+LibrarySmoke verifies that repeated scene audio exports consume the shared resource budget and stop before writing beyond it.
+
+LibrarySmoke verifies that repeated glTF root hierarchies stop at the traversal budget.
+
+A second complete `tests/render.mjs` run passed after the OBJ and scene audio changes with regenerated importer fixtures.
+
+Windows regression pending: cause desktop-window restoration to fail until the retry limit is reached, verify no further automatic repair attempts, verify resuming from memory pause does not bypass the block, then use Apply or Restart and verify recovery resumes. Record the Explorer and WebView2 state and confirm a visible wallpaper frame. This was not executed on Linux.
+
+LibrarySmoke verifies rejection of excessive aggregate OBJ texture bytes and oversized previews with repeated textures.
+
+LibrarySmoke also checks the cumulative MTL read limit using repeated references to a synthetic material library.
+
+LibrarySmoke also rejects excessive MTL references, including references to missing files, while allowing repeated use of one texture within the unique-texture budget.
+
+A complete Playwright visual run passed again after OBJ texture allocation changes using regenerated fixtures.
+
+LibrarySmoke covers overflowing glTF index and vertex accessor offsets, invalid accessor indices and a uint32 index beyond the supported range. Debug and Release Windows-targeted builds passed on Linux.
+
+LibrarySmoke verifies that an oversized OBJ material line is rejected before resolving material paths.
+
+LibrarySmoke checks that ambiguously double-encoded VSTHEMES paths are rejected. Live VSTHEMES requests and its embedded browser were not tested in this session.
+
+LibrarySmoke rejects OBJ previews with 4,097 and 4,098 material groups. Hardware GPU usage has not been measured.
+
+LibrarySmoke checks the standard CRC-32 vector, rejects a ZIP entry with a forged CRC and confirms failed-import cleanup.
+
+LibrarySmoke verifies bounded-copy cleanup on size errors and cancellation after a partial write, and preserves a pre-existing destination. Closing the editor during a successful copy remains untested on Windows.
+
+Windows regression pending: start copying a large editor asset, close the editor before it completes, and verify that the copy is cancelled, the workspace is removed, and reopening the editor works. Reconcile EditorView with PR #21 and #22.
+
+LibrarySmoke checks that two glTF materials sharing an image retain both textured groups. Disk I/O and timing were not benchmarked.
+
+`node tests/fps-scheduling.mjs` simulates display callbacks at 60, 144, 165 and 240 Hz and checks frame limits, a runtime limit change and resumption after a callback gap. These results do not measure physical display refresh, GPU load or power use.
+
+After the frame scheduling change, the full `tests/render.mjs` run passed in headless Chromium with SwiftShader on Linux, including the shared-image glTF fixture. Physical display refresh and the Windows desktop were not tested.
+
+Playwright drives generated scene and glTF renderers with simulated timestamps to check 120 FPS at 144 Hz, and 30 and 15 FPS at 60 Hz. `node tests/scene-runtime.mjs` checks scene audio volume before playback. Real display refresh and Windows audio were not measured.
+
+LibrarySmoke checks scene audio track and reference limits and accounts for invalid audio reads. The JavaScript scene runtime test checks initial mute, volume bounds and paused-start/resume behavior.
+
+The published `beta-1-alpha-4` ZIP was downloaded on 2026-12-05. SHA-256 was `63b8d45903fa77f0b3f1c186306ce8b4e34f0da529750e78c4d79afec9738653`, matching GitHub release metadata and PR #40. `unzip -t` passed. Windows installation and desktop acceptance were not run.
+
+NuGet audit restore with `NuGetAuditMode=all` and NU1903/NU1904 as errors passed for win-x64 on 2026-12-05 with no warnings reported.
+
+A focused Playwright test on the regenerated scene confirmed that the audio element has no autoplay, remains paused and starts once at volume zero after resume. This does not replace Windows audio acceptance.
+
+LibrarySmoke checks standalone and ZIP WebP imports. Focused Playwright checks verified visible synthetic lossless and lossy WebP through the wallpaper player and an editor image layer. Animated WebP, WPF thumbnails and WebView2 on Windows remain untested on the target desktop.
+
+The separately published Alpha 4 DesktopDiagnostic.exe was downloaded and its SHA-256 `47d3b8b659dcffc830e6282e3d2bf6e0ee95d289094dd19b9a315005519c6dca` matched GitHub release metadata. The executable was not run on Windows.
+
+The full Playwright visual suite passed with the static WebP player and editor fixtures. Windows file-picker, WebView2 and WPF thumbnail behavior remain pending.
+
+LibrarySmoke checks standalone and ZIP BMP imports. Focused Playwright checks showed a visible synthetic 24-bit BMP through the wallpaper player and an editor image layer; other BMP variants were not separately tested. Windows file-picker, WPF and WebView2 acceptance is pending.
+
+LibrarySmoke also verifies that unlabelled BMP and WebP thumbnails are not selected as VSTHEMES downloads. Real VSTHEMES pages were not tested in this session.
+
+The full Playwright visual suite passed with static BMP and WebP player/editor fixtures, FPS scheduling and paused scene audio. No real Windows desktop or hardware GPU was involved.
+
+A focused Playwright check in secure Chromium context verified changing frames, pause, resume and pagehide for synthetic animated WebP and GIF via ImageDecoder. WebView2 on Windows, animated editor layers, files over 32 MiB and fallback pause behavior remain untested.
+
+## 2026-12-06 · восстановление рендерера
+
+Linux: LibrarySmoke проверяет повторное обнаружение одного экземпляра, блокировку после трёх разных отказов и сброс бюджета; Windows-targeted Release сборка прошла без ошибок и предупреждений. Windows desktop и настоящий отказ WebView2 не проверены. На Windows нужно вызвать три отказа после готовности разных экземпляров, проверить прекращение перезапусков, уведомление, отсутствие сброса расписанием и ручное восстановление. Дополнительно проверить обычный перезапуск Explorer и мультимониторный сценарий.
+
+## 2026-12-06 · общие текстуры OBJ
+
+Linux: Release-сборка и LibrarySmoke прошли. Полный `tests/render.mjs` в Chromium со SwiftShader прошёл, включая три размера окна для синтетической OBJ с двумя группами одной текстуры и группой без текстуры; тест проверяет видимые пиксели, отсутствие ошибок WebGL, два созданных объекта текстур и один перенос изображения. Физический GPU и Windows WebView2 не проверялись. Первоначальный запуск Chromium в ограниченной песочнице завершился ошибкой sandbox; повторный запуск с разрешением прошёл.
+
+## 2026-12-06 · PNG в импортируемых сценах
+
+Linux: LibrarySmoke проверяет оценку бюджета по размеру PNG-холста, исчерпание совокупного бюджета, большие значения без переполнения, обрезанный IHDR и отказ до записи PNG, вложенного в TEX. Windows-targeted Release сборка прошла без ошибок и предупреждений. Визуальные и Windows-проверки в этом цикле не запускались. Оценка не ограничивает память всех кадров APNG или внутренние буферы декодера.
+
+## 2026-12-06 · GIF в импортируемых сценах
+
+Linux: LibrarySmoke проверяет бюджет логического холста GIF, исчерпание бюджета, нулевые и чрезмерные размеры, обрезанный заголовок, отклонение большого и сохранение корректного GIF внутри TEX. Windows-targeted Release сборка прошла без ошибок и предупреждений. Браузерная и Windows-приёмка не выполнялись; кадры GIF и память анимации остаются вне этого ограничения.
+
+## 2026-12-06 · кадры GIF в сценах
+
+Linux: LibrarySmoke проверяет двухкадровую GIF-структуру, оценку полного холста на кадр, выход рамки за пределы, обрезанные блоки, предел 1024 кадров и оценочный предел 256 МиБ. Windows-targeted Release сборка прошла без ошибок и предупреждений. Тест не проверяет декодирование LZW; браузерная и Windows-приёмка в этом цикле не выполнялись.
+
+## 2026-12-06 · ошибка фоновой операции
+
+LibrarySmoke на Linux проверяет завершение ожидания и однократную очистку после исключения активной операции. Windows-targeted Release сборка прошла без предупреждений. Интеграционные сценарии WPF и рабочего стола Windows не запускались.
+
+## 2026-12-06 · демонстрационная сборка
+
+Linux: self-contained publish win-x64, LibrarySmoke, четыре JavaScript-набора, полный Playwright Chromium/SwiftShader и аудит NuGet прошли. ZIP проверен на целостность. Физический рабочий стол Windows, видеокарты, установщик и реальные метрики производительности не проверялись.
+
+## 2026-12-06 · повтор Windows CI
+
+Windows Actions run 47643862360 attempt 2 на SHA 83149b9 прошёл, включая оба Workshop viewport. Runs 47647100857 и 47647093614 на SHA 294a401 прошли с диагностикой таймаута. Реальный рабочий стол и GPU не проверялись. Исходный таймаут не воспроизведён, причина неизвестна.
+
+## 2026-12-06 · JPEG в сценах
+
+LibrarySmoke на Linux проверил ограничения и учёт baseline и progressive JPEG, повреждённые размеры и имеющийся JPEG. Windows-targeted Release сборка прошла. Windows WebView2 не проверялся.
+
+## 2026-12-06 · WebP в сценах
+
+LibrarySmoke на Linux прошёл на настоящих lossy, lossless и анимированных WebP. Проверены усечённый контейнер, слишком большой холст, выход кадра за его границу и оценка полного холста на кадр. Windows-targeted Release сборка прошла. Интерактивный Windows не проверялся.
+
+## 2026-12-06 · APNG в сценах
+
+LibrarySmoke проверяет бюджет двухкадрового APNG, чрезмерное количество кадров, кадр вне холста и усечённый контейнер. Ограничение относится к ресурсам сцен и оценивает размер холстов, без учёта внутренних буферов декодера.
+
+## 2026-12-06 · прямой импорт изображений
+
+LibrarySmoke подтверждает сохранение корректных BMP и WebP, отказ при чрезмерных размерах и несовпадении формата с расширением и отсутствие записей и папок отклонённого импорта. Windows-targeted Release сборка на Linux прошла. Интерактивный Windows не проверялся.
+
+## Windows preview с идентификацией
+
+На вкладке Actions соответствующего SHA откройте артефакты LiveDeskEngine-preview (онлайн Setup) и LiveDeskEngine-preview-offline (автономный Setup). Сверьте SHA-256 установщика и ZIP, затем gitSha и runUrl внутри BUILD-INFO.json. CI проверяет подпись Microsoft WebView2 и целостность упаковки. Для подтверждения автономности выполните установку с отключённой сетью на чистом Windows 11 25H2 и Windows 10 без WebView2. Отдельно проверьте запуск, назначение обоев, восстановление Explorer и завершение.

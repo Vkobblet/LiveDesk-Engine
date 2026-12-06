@@ -7,6 +7,8 @@ namespace LiveDeskEngine.Library;
 internal static class SceneImporter
 {
     private const int AssetLimit = 64 * 1024 * 1024;
+    private const int AudioTrackLimit = 64;
+    private const int AudioReferenceLimit = 1024;
     private readonly record struct Asset(string Name, int Width, int Height);
     private readonly record struct Layer(Asset Asset, double X, double Y, double Width, double Height,
         double ScaleX, double ScaleY, double Angle, double Alpha, bool Fullscreen, bool FoliageSway, bool DepthParallax, string? OpacityMask);
@@ -52,6 +54,7 @@ internal static class SceneImporter
         if (Bool(Get(settings, "hdr"))) unsupported.Add("HDR-рендеринг");
         if (Bool(Get(settings, "camerashake"))) unsupported.Add("Тряска камеры");
         int order = 0;
+        int audioReferences = 0;
         long remaining = 256L * 1024 * 1024;
         foreach (var item in objects.EnumerateArray())
         {
@@ -99,7 +102,9 @@ internal static class SceneImporter
                     foreach (var source in sound.EnumerateArray())
                     {
                         if (source.ValueKind != JsonValueKind.String || source.GetString() is not { } soundName) continue;
-                        if (TryExportAudio(package, soundName, destination, audioFiles.Count, out string audio))
+                        if (++audioReferences > AudioReferenceLimit)
+                            throw new InvalidDataException("В сцене слишком много ссылок на аудиоресурсы.");
+                        if (TryExportAudio(package, soundName, destination, audioFiles.Count, ref remaining, out string audio))
                             audioFiles.Add(audio);
                         else unsupported.Add("Аудиофайл сцены");
                     }
@@ -276,7 +281,7 @@ internal static class SceneImporter
                 $"<div id='scene-clock' data-format24='{time.Use24Hour.ToString().ToLowerInvariant()}' data-seconds='{time.ShowSeconds.ToString().ToLowerInvariant()}' data-delimiter='{System.Net.WebUtility.HtmlEncode(time.Delimiter)}' style='left:{clockX / viewWidth * 100:F4}%;top:{clockY / viewHeight * 100:F4}%;width:{Math.Clamp(time.Width * time.ScaleX / viewWidth * 100, 16, 30):F4}%;height:auto;min-height:1.5em;max-width:640px;padding:.3em .6em;opacity:{time.Alpha:F3};font-size:{time.FontSize / viewWidth * 100:F4}vw;color:{SafeColor(time.Color, "#e6edf5")}'></div>");
         }
         foreach (string audio in audioFiles)
-            html.Append("<audio class='scene-audio' src='").Append(audio).Append("' autoplay loop></audio>");
+            html.Append("<audio class='scene-audio' src='").Append(audio).Append("' loop></audio>");
         html.Append("<script>const sceneConfig=").Append(JsonSerializer.Serialize(new { width = viewWidth, height = viewHeight, particles, birdTexture, cameraParallax = Bool(Get(settings, "cameraparallax")) }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })).Append(";</script>");
         html.Append(RuntimeScript);
         html.Append("</body></html>");
@@ -291,7 +296,7 @@ internal static class SceneImporter
         (() => {
           const canvas=document.getElementById('scene-fx'),ctx=canvas.getContext('2d',{alpha:true});
           const width=sceneConfig.width,height=sceneConfig.height;
-          let scaleX=1,scaleY=1,last=0,lightningAt=performance.now()+9000,flash=0,birdAt=performance.now()+12000,bird=null;
+          let scaleX=1,scaleY=1,last=0,nextFrame=0,frameLimit=null,lightningAt=performance.now()+9000,flash=0,birdAt=performance.now()+12000,bird=null;
           const systems=sceneConfig.particles.map(config=>({config,items:[],timer:0}));
           const birdSheet=new Image();if(sceneConfig.birdTexture)birdSheet.src=sceneConfig.birdTexture;
           const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -309,7 +314,9 @@ internal static class SceneImporter
           function drawLeaf(p,a,color){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.globalAlpha=a;ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,0,p.r*.65,p.r*.27,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e2d4a0';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-p.r*.5,0);ctx.lineTo(p.r*.5,0);ctx.stroke();ctx.restore();}
           function drawBird(x,y,now,alpha){ctx.save();ctx.globalAlpha=alpha;if(birdSheet.complete&&birdSheet.naturalWidth>0){const frame=Math.floor(now/85)%32,sw=birdSheet.naturalWidth/8,sh=birdSheet.naturalHeight/4;ctx.drawImage(birdSheet,(frame%8)*sw,Math.floor(frame/8)*sh,sw,sh,x-34,y-23,68,46);}else{ctx.translate(x,y);ctx.strokeStyle='#1b2830';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-18,0);ctx.quadraticCurveTo(-9,-12,0,-1);ctx.quadraticCurveTo(9,-12,18,0);ctx.stroke();}ctx.restore();}
           function drawLightning(){ctx.save();ctx.globalAlpha=flash*.5;ctx.fillStyle='#dceaff';ctx.fillRect(0,0,width,height);ctx.globalAlpha=flash;ctx.strokeStyle='#d9edff';ctx.lineWidth=7;ctx.shadowColor='#b8d9ff';ctx.shadowBlur=35;ctx.beginPath();let x=rand(width*.25,width*.8),y=0;ctx.moveTo(x,y);for(let i=0;i<8;i++){x+=rand(-90,90);y+=height/13;ctx.lineTo(x,y);}ctx.stroke();ctx.restore();}
-          function frame(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;ctx.setTransform(scaleX,0,0,scaleY,0,0);ctx.clearRect(0,0,width,height);
+          function frame(now){const fps=window.liveDesk?.fps??0;if(fps!==frameLimit){frameLimit=fps;nextFrame=now;}
+            if(fps>0){const interval=1000/fps;if(now+.01<nextFrame){requestAnimationFrame(frame);return;}if(now-nextFrame>interval)nextFrame=now;nextFrame+=interval;}
+            const dt=Math.min(.1,(now-last)/1000||0);last=now;ctx.setTransform(scaleX,0,0,scaleY,0,0);ctx.clearRect(0,0,width,height);
             for(const s of systems){const c=s.config,k=c.kind;s.timer+=dt;
               if(k==='rain'||k==='leaves'||k==='fog'||k==='splash'){
                 const interval=k==='rain'?.025:k==='leaves'?.55:k==='fog'?0:0.15;
@@ -329,7 +336,12 @@ internal static class SceneImporter
           requestAnimationFrame(frame);
           const clock=document.getElementById('scene-clock');
           if(clock){function tick(){const d=new Date();let h=d.getHours();const use24=clock.dataset.format24==='true';const suffix='';if(!use24){h%=12;if(h===0)h=12;}let value=String(h).padStart(2,'0')+clock.dataset.delimiter+String(d.getMinutes()).padStart(2,'0');if(clock.dataset.seconds==='true')value+=clock.dataset.delimiter+String(d.getSeconds()).padStart(2,'0');clock.textContent=value+suffix;};tick();setInterval(tick,500);}
-          document.querySelectorAll('.scene-audio').forEach(audio=>{audio.volume=.18;audio.play().catch(()=>{});});
+          document.querySelectorAll('.scene-audio').forEach(audio=>{
+            audio.volume=Math.max(0,Math.min(1,window.liveDesk?.volume??.18));
+            let pending=!!window.liveDesk?.paused;
+            if(!pending)audio.play().catch(()=>{});
+            window.addEventListener('livedesk',()=>{if(pending&&!window.liveDesk?.paused){pending=false;audio.play().catch(()=>{});}});
+          });
           const root=document.getElementById('scene-root');if(root&&sceneConfig.cameraParallax){addEventListener('pointermove',e=>{const x=(e.clientX/innerWidth-.5)*8,y=(e.clientY/innerHeight-.5)*8;root.style.transform='translate('+x+'px,'+y+'px) scale(1.004)';},{passive:true});}
         })();
         </script>
@@ -422,28 +434,36 @@ internal static class SceneImporter
             StringValue(Get(item, "color")) ?? "#e6edf5", use24, seconds, delimiter);
     }
 
-    private static bool TryExportAudio(ISceneResources package, string path, string destination, int index, out string outputName)
+    internal static bool TryExportAudio(ISceneResources package, string path, string destination, int index, ref long remaining, out string outputName)
     {
         outputName = "";
+        byte[] data;
+        string extension;
         try
         {
             string safe = ScenePackage.Normalize(path);
             if (!package.Contains(safe)) return false;
-            string extension = Path.GetExtension(safe).ToLowerInvariant();
+            extension = Path.GetExtension(safe).ToLowerInvariant();
             if (extension is not (".wav" or ".mp3" or ".ogg")) return false;
-            byte[] data = package.Read(safe, 32 * 1024 * 1024);
-            bool valid = extension == ".wav" ? data.AsSpan().StartsWith("RIFF"u8) && data.AsSpan(8).StartsWith("WAVE"u8)
-                : extension == ".mp3" ? data.AsSpan().StartsWith("ID3"u8) || data.Length > 2 && data[0] == 0xff && (data[1] & 0xe0) == 0xe0
-                : data.AsSpan().StartsWith("OggS"u8);
-            if (!valid) return false;
-            outputName = "ambient-" + index.ToString(CultureInfo.InvariantCulture) + extension;
-            File.WriteAllBytes(Path.Combine(destination, outputName), data);
-            return true;
+            data = package.Read(safe, 32 * 1024 * 1024);
         }
         catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
         {
             return false;
         }
+        if (data.Length > remaining)
+            throw new InvalidDataException("Аудиоресурсы сцены превышают допустимый размер.");
+        remaining -= data.Length;
+        bool valid = extension == ".wav" ? data.Length >= 12 && data.AsSpan().StartsWith("RIFF"u8) && data.AsSpan(8).StartsWith("WAVE"u8)
+            : extension == ".mp3" ? data.AsSpan().StartsWith("ID3"u8) || data.Length > 2 && data[0] == 0xff && (data[1] & 0xe0) == 0xe0
+            : data.AsSpan().StartsWith("OggS"u8);
+        if (!valid) return false;
+        if (index >= AudioTrackLimit)
+            throw new InvalidDataException("В сцене слишком много аудиодорожек.");
+        outputName = "ambient-" + index.ToString(CultureInfo.InvariantCulture) + extension;
+        try { File.WriteAllBytes(Path.Combine(destination, outputName), data); }
+        catch (Exception error) when (error is IOException or ArgumentException) { return false; }
+        return true;
     }
 
     private static string? ExportFont(ISceneResources package, string? font, string destination)
@@ -497,8 +517,7 @@ internal static class SceneImporter
             return new(name + texture.Extension, texture.Width, texture.Height);
         }
         string extension = SceneTexture.ImageExtension(bytes) ?? throw new InvalidDataException("Unknown scene image.");
-        if (bytes.Length > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
-        remaining -= bytes.Length;
+        SceneTexture.AccountImage(bytes, ref remaining);
         File.WriteAllBytes(output + extension, bytes);
         return new(name + extension, 1920, 1080);
     }
@@ -513,8 +532,7 @@ internal static class SceneImporter
             return "scene-birds" + texture.Extension;
         }
         string extension = SceneTexture.ImageExtension(bytes) ?? throw new InvalidDataException("Unknown bird sprite sheet image.");
-        if (bytes.Length > remaining) throw new InvalidDataException("Bird sprite sheet exceeds the size limit.");
-        remaining -= bytes.Length;
+        SceneTexture.AccountImage(bytes, ref remaining);
         File.WriteAllBytes(output + extension, bytes);
         return "scene-birds" + extension;
     }
@@ -530,8 +548,7 @@ internal static class SceneImporter
             return new(name + texture.Extension, texture.Width, texture.Height);
         }
         string extension = SceneTexture.ImageExtension(bytes) ?? throw new InvalidDataException("Unknown scene image.");
-        if (bytes.Length > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
-        remaining -= bytes.Length;
+        SceneTexture.AccountImage(bytes, ref remaining);
         File.WriteAllBytes(basePath + extension, bytes);
         return new(name + extension, 1920, 1080);
     }

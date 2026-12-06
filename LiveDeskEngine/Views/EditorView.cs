@@ -59,11 +59,12 @@ internal sealed class EditorView : StackPanel, IDisposable
     private Surface? surface;
     private bool modified = true;
     private string? lastProject;
-    private bool disposed;
-    private bool editing;
+    private readonly ExclusiveOperation session;
+    private long previewGeneration;
 
     public EditorView(MainWindow owner, Store store, Importer importer, WallpaperEngine engine)
     {
+        session = new ExclusiveOperation(RemoveWorkspace);
         this.owner = owner;
         this.importer = importer;
         this.engine = engine;
@@ -79,10 +80,10 @@ internal sealed class EditorView : StackPanel, IDisposable
         var header = new WrapPanel();
         header.Children.Add(Field(T("Название проекта", "Project name"), title));
         header.Children.Add(Field(T("Цвет фона · #RRGGBB", "Background · #RRGGBB"), background));
-        header.Children.Add(owner.AsyncButton(T("Открыть ZIP проекта", "Open project ZIP"), OpenProject));
-        header.Children.Add(owner.AsyncButton(T("Предпросмотр", "Preview"), StartPreview, true));
-        header.Children.Add(owner.AsyncButton(T("Сохранить в библиотеку", "Save to library"), Save, true));
-        header.Children.Add(owner.AsyncButton(T("Экспорт ZIP", "Export ZIP"), Export));
+        header.Children.Add(owner.AsyncButton(T("Открыть ZIP проекта", "Open project ZIP"), () => RunCommand(OpenProject)));
+        header.Children.Add(owner.AsyncButton(T("Предпросмотр", "Preview"), () => RunCommand(StartPreview), true));
+        header.Children.Add(owner.AsyncButton(T("Сохранить в библиотеку", "Save to library"), () => RunCommand(Save), true));
+        header.Children.Add(owner.AsyncButton(T("Экспорт ZIP", "Export ZIP"), () => RunCommand(Export)));
         Children.Add(header);
         previewBox = Panel();
         previewBox.Height = 260;
@@ -91,7 +92,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         var commands = new WrapPanel();
         var kind = Choice(Types.Select(TypeLabel));
         commands.Children.Add(kind);
-        commands.Children.Add(owner.AsyncButton(T("Добавить слой", "Add layer"), () => Add(Types[kind.SelectedIndex])));
+        commands.Children.Add(owner.AsyncButton(T("Добавить слой", "Add layer"), () => RunCommand(token => Add(Types[kind.SelectedIndex], token))));
         commands.Children.Add(owner.Button("↑", () => Move(-1)));
         commands.Children.Add(owner.Button("↓", () => Move(1)));
         commands.Children.Add(owner.Button(T("Дублировать слой", "Duplicate layer"), Duplicate));
@@ -176,38 +177,40 @@ internal sealed class EditorView : StackPanel, IDisposable
         return folder;
     }
 
-    private async Task Add(string kind)
+    private Task RunCommand(Func<CancellationToken, Task> command) => session.Run(async token =>
     {
-        if (editing || model.Count >= 40) return;
-        editing = true;
+        IsEnabled = false;
+        try { await command(token); }
+        finally { if (!session.Closed) IsEnabled = true; }
+    });
+
+    private async Task Add(string kind, CancellationToken token)
+    {
+        if (model.Count >= 40) return;
         var layer = new SceneLayer { Kind = kind, Text = kind == "Text" ? T("Ваш текст", "Your text") : "" };
-        try
+        if (kind is "Image" or "Video" or "GLSL")
         {
-            if (kind is "Image" or "Video" or "GLSL")
+            var picker = new OpenFileDialog
             {
-                var picker = new OpenFileDialog
+                Filter = kind switch
                 {
-                    Filter = kind switch
-                    {
-                        "Image" => "Image|*.jpg;*.jpeg;*.png;*.gif",
-                        "Video" => "Video|*.mp4;*.webm;*.mov",
-                        _ => "Fragment shader|*.glsl;*.frag"
-                    }
-                };
-                if (picker.ShowDialog(owner) != true) return;
-                string ext = Path.GetExtension(picker.FileName).ToLowerInvariant();
-                if (!AssetAllowed(kind, ext)) throw new InvalidDataException(T("Неверный формат слоя.", "Unsupported layer format."));
-                layer.Asset = "asset-" + Guid.NewGuid().ToString("N") + ext;
-                await using var source = File.OpenRead(picker.FileName);
-                await Importer.CopyBounded(source, Path.Combine(projectFolder, layer.Asset),
-                    kind == "GLSL" ? 128 * 1024 : AssetLimit, CancellationToken.None);
-            }
-            if (disposed) return;
-            model.Add(layer);
-            layers.SelectedItem = layer;
-            modified = true;
+                    "Image" => "Image|*.jpg;*.jpeg;*.png;*.gif;*.webp;*.bmp",
+                    "Video" => "Video|*.mp4;*.webm;*.mov",
+                    _ => "Fragment shader|*.glsl;*.frag"
+                }
+            };
+            if (picker.ShowDialog(owner) != true) return;
+            string ext = Path.GetExtension(picker.FileName).ToLowerInvariant();
+            if (!AssetAllowed(kind, ext)) throw new InvalidDataException(T("Неверный формат слоя.", "Unsupported layer format."));
+            layer.Asset = "asset-" + Guid.NewGuid().ToString("N") + ext;
+            await using var source = File.OpenRead(picker.FileName);
+            await Importer.CopyBounded(source, Path.Combine(projectFolder, layer.Asset),
+                    kind == "GLSL" ? 128 * 1024 : AssetLimit, token);
         }
-        finally { editing = false; }
+        token.ThrowIfCancellationRequested();
+        model.Add(layer);
+        layers.SelectedItem = layer;
+        modified = true;
     }
 
     private void Move(int step)
@@ -311,7 +314,7 @@ internal sealed class EditorView : StackPanel, IDisposable
     private static bool ValidColor(string? value) => value is not null && Regex.IsMatch(value, "^#[a-f0-9]{6}$", RegexOptions.IgnoreCase);
     private static bool AssetAllowed(string kind, string ext) => kind switch
     {
-        "Image" => ext is ".jpg" or ".jpeg" or ".png" or ".gif",
+        "Image" => ext is ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".bmp",
         "Video" => ext is ".mp4" or ".webm" or ".mov",
         "GLSL" => ext is ".glsl" or ".frag",
         _ => false
@@ -324,26 +327,30 @@ internal sealed class EditorView : StackPanel, IDisposable
         Layers = model.ToList()
     };
 
-    private async Task<string> WriteProject(SceneProject project, string from, string folder)
+    private async Task<string> WriteProject(SceneProject project, string from, string folder, CancellationToken token)
     {
         string entry = Path.Combine(folder, "index.html");
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Wallpapers", "editor", "index.html"), entry, true);
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Wallpapers", "editor", "scene.js"), Path.Combine(folder, "scene.js"), true);
         string json = JsonSerializer.Serialize(project, JsonSerializerOptions.Web);
-        await File.WriteAllTextAsync(Path.Combine(folder, "project.json"), json);
-        await File.WriteAllTextAsync(Path.Combine(folder, "project.js"), "window.sceneProject = " + json + ";");
+        await File.WriteAllTextAsync(Path.Combine(folder, "project.json"), json, token);
+        await File.WriteAllTextAsync(Path.Combine(folder, "project.js"), "window.sceneProject = " + json + ";", token);
         if (from == folder) return entry;
         foreach (string asset in project.Layers.Select(layer => layer.Asset).Where(asset => asset.Length > 0).Distinct())
-            File.Copy(Path.Combine(from, asset), Path.Combine(folder, asset));
+        {
+            await using var input = File.OpenRead(Path.Combine(from, asset));
+            await Importer.CopyBounded(input, Path.Combine(folder, asset), AssetLimit, token);
+        }
         return entry;
     }
 
-    private async Task StartPreview()
+    private async Task StartPreview(CancellationToken token)
     {
         StopPreview();
+        long generation = previewGeneration;
         var project = Snapshot();
-        string path = await WriteProject(project, projectFolder, projectFolder);
-        if (disposed || !IsVisible) return;
+        string path = await WriteProject(project, projectFolder, projectFolder, token);
+        if (token.IsCancellationRequested || generation != previewGeneration || !IsVisible) return;
         var target = new Surface();
         surface = target;
         engine.SetAudioPreview(true);
@@ -351,9 +358,9 @@ internal sealed class EditorView : StackPanel, IDisposable
         lastProject = null;
         try
         {
-            var web = await engine.EnvironmentTask();
+            var web = await engine.EnvironmentTask().WaitAsync(token);
             if (surface != target) return;
-            await target.Open(web, new Wallpaper("editor-preview", project.Name, "Abstract", path, false, false));
+            await target.Open(web, new Wallpaper("editor-preview", project.Name, "Abstract", path, false, false)).WaitAsync(token);
             if (surface == target) timer.Start();
         }
         catch
@@ -378,15 +385,15 @@ internal sealed class EditorView : StackPanel, IDisposable
             Math.Clamp(pointer.Y / Math.Max(1, previewBox.ActualHeight), 0, 1), engine.AudioLevel);
     }
 
-    private async Task Save()
+    private async Task Save(CancellationToken token)
     {
         var project = Snapshot();
         string from = projectFolder;
-        await importer.Stage(project.Name, directory => WriteProject(project, from, directory));
+        await importer.Stage(project.Name, directory => WriteProject(project, from, directory, token), token);
         owner.Say(T("Проект добавлен в «Мои обои».", "Project added to My wallpapers."));
     }
 
-    private async Task Export()
+    private async Task Export(CancellationToken token)
     {
         var picker = new SaveFileDialog { FileName = "LiveDesk-Project.zip", Filter = "ZIP|*.zip" };
         if (picker.ShowDialog(owner) != true) return;
@@ -394,8 +401,9 @@ internal sealed class EditorView : StackPanel, IDisposable
         string temporary = picker.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await WriteProject(Snapshot(), projectFolder, folder);
-            await Task.Run(() => ZipFile.CreateFromDirectory(folder, temporary));
+            await WriteProject(Snapshot(), projectFolder, folder, token);
+            await ZipFile.CreateFromDirectoryAsync(folder, temporary, token);
+            token.ThrowIfCancellationRequested();
             File.Move(temporary, picker.FileName, true);
             owner.Say(T("Проект экспортирован.", "Project exported."));
         }
@@ -406,24 +414,23 @@ internal sealed class EditorView : StackPanel, IDisposable
         }
     }
 
-    private async Task OpenProject()
+    private async Task OpenProject(CancellationToken token)
     {
-        if (editing) return;
         var picker = new OpenFileDialog { Filter = "ZIP|*.zip" };
         if (picker.ShowDialog(owner) != true) return;
-        editing = true;
         string folder = NewFolder();
         try
         {
-            await Importer.Extract(picker.FileName, folder);
+            await Importer.Extract(picker.FileName, folder, token);
             string manifest = Path.Combine(folder, "project.json");
             if (!File.Exists(manifest) || new FileInfo(manifest).Length > 128 * 1024)
                 throw new InvalidDataException(T("Некорректный файл проекта.", "Invalid project file."));
-            var project = JsonSerializer.Deserialize<SceneProject>(await File.ReadAllTextAsync(manifest), JsonSerializerOptions.Web);
+            var project = JsonSerializer.Deserialize<SceneProject>(await File.ReadAllTextAsync(manifest, token), JsonSerializerOptions.Web);
             if (project is null || project.Version != "1" || project.Name is null || project.Name.Length > 100 ||
                 !ValidColor(project.Background) || project.Layers is null || project.Layers.Count > 40 ||
                 project.Layers.Any(layer => !ValidLayer(layer, folder)))
                 throw new InvalidDataException(T("Некорректный файл проекта.", "Invalid project file."));
+            token.ThrowIfCancellationRequested();
             string safe = NewFolder();
             foreach (string asset in project.Layers.Select(layer => layer.Asset).Where(asset => asset.Length > 0).Distinct())
                 File.Move(Path.Combine(folder, asset), Path.Combine(safe, asset));
@@ -436,11 +443,10 @@ internal sealed class EditorView : StackPanel, IDisposable
             foreach (var layer in project.Layers) model.Add(layer);
             if (model.Count > 0) layers.SelectedIndex = 0;
             modified = true;
-            await StartPreview();
+            await StartPreview(token);
         }
         finally
         {
-            editing = false;
             Directory.Delete(folder, true);
         }
     }
@@ -465,6 +471,7 @@ internal sealed class EditorView : StackPanel, IDisposable
 
     public void StopPreview()
     {
+        previewGeneration++;
         timer?.Stop();
         previewBox.Child = null;
         if (surface is null) return;
@@ -473,13 +480,21 @@ internal sealed class EditorView : StackPanel, IDisposable
         engine.SetAudioPreview(false);
     }
 
+    public Task WhenIdle => session.WhenIdle;
+
     public void Dispose()
     {
-        if (disposed) return;
-        disposed = true;
         StopPreview();
+        session.Dispose();
+    }
+
+    private void RemoveWorkspace()
+    {
         try { Directory.Delete(workspace, true); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            engine.LogDiagnostic("Не удалось удалить временные файлы редактора: " + error.Message);
+        }
     }
 }

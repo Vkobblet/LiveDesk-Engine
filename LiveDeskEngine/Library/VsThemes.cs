@@ -21,8 +21,10 @@ internal static class VsThemes
     {
         if (!IsSafePage(uri)) return false;
         string path = Uri.UnescapeDataString(uri.AbsolutePath).Replace('\\', '/');
-        return !path.Split('/', StringSplitOptions.RemoveEmptyEntries)
-            .Any(segment => GatedSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
+        string[] ambiguousEncodings = ["%25", "%2e", "%2f", "%5c"];
+        return !ambiguousEncodings.Any(value => path.Contains(value, StringComparison.OrdinalIgnoreCase)) &&
+            !path.Split('/', StringSplitOptions.RemoveEmptyEntries)
+                .Any(segment => segment is "." or ".." || GatedSegments.Contains(segment, StringComparer.OrdinalIgnoreCase));
     }
 
     private static bool IsPublicAsset(Uri uri) => CanRequest(uri) &&
@@ -135,8 +137,7 @@ internal static class VsThemes
             if (!Importer.IsWallpaperDownload(extension)) continue;
             bool downloadLabel = HtmlEntity.DeEntitize(link.InnerText).Contains("скачать", StringComparison.OrdinalIgnoreCase) ||
                 link.InnerText.Contains("download", StringComparison.OrdinalIgnoreCase);
-            bool imagesOrHtml = IsHtml(extension) ||
-                new[] { ".jpg", ".jpeg", ".png", ".gif" }.Contains(extension, StringComparer.OrdinalIgnoreCase);
+            bool imagesOrHtml = IsHtml(extension) || ArchiveFiles.IsPreview(extension);
             if (imagesOrHtml && !downloadAttribute && !downloadLabel) continue;
             int score = downloadAttribute ? 3 : downloadLabel ? 2 : 1;
             if (!links.TryGetValue(uri, out int former) || score > former) links[uri] = score;

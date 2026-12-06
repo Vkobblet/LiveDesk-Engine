@@ -6,6 +6,8 @@ let project = window.sceneProject;
 let serialized = '';
 let layers = [];
 let last = 0;
+let nextFrame = 0;
+let frameLimit = null;
 let time = 0;
 let locale;
 
@@ -361,8 +363,14 @@ function calendarText(date) {
 function frame(stamp) {
   requestAnimationFrame(frame);
   const state = window.liveDesk || fallback;
-  if (state.paused) { last = stamp; return; }
-  if (state.fps && stamp - last < 1000 / state.fps - 1) return;
+  if (state.paused) { last = stamp; nextFrame = stamp; return; }
+  if (state.fps !== frameLimit) { frameLimit = state.fps; nextFrame = stamp; }
+  if (state.fps) {
+    const interval = 1000 / state.fps;
+    if (stamp + 0.01 < nextFrame) return;
+    if (stamp - nextFrame > interval) nextFrame = stamp;
+    nextFrame += interval;
+  }
   time += Math.min(.1, (stamp - last) / 1000) * state.speed;
   last = stamp;
   for (const layer of layers) {
