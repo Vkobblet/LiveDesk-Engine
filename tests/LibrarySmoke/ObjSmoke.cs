@@ -117,6 +117,38 @@ internal static class ObjSmoke
             texturedHtml.Contains("texture(uTexture", StringComparison.Ordinal),
             "OBJ imports UV coordinates and embeds a safe MTL map_Kd texture into its WebGL renderer");
 
+        await File.WriteAllTextAsync(texturedMaterial, "newmtl painted\nKd 1 1 1\nmap_Kd albedo.png\nnewmtl plain\nKd 1 1 1\n");
+        await File.WriteAllTextAsync(texturedModel, """
+            mtllib textured-model.mtl
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            v 1 1 0
+            vt 0 0
+            vt 1 0
+            vt 0 1
+            vt 1 1
+            usemtl painted
+            f 1/1 2/2 3/3
+            usemtl plain
+            f 2/2 4/4 3/3
+            usemtl painted
+            f 1/1 2/2 3/3
+            """);
+        Wallpaper sharedTextureWallpaper = await importer.Import(texturedModel);
+        ExportVisualFixture("obj-shared-texture", sharedTextureWallpaper);
+        string sharedTextureHtml = await File.ReadAllTextAsync(sharedTextureWallpaper.File);
+        int sharedStart = sharedTextureHtml.IndexOf(",groups=", StringComparison.Ordinal) + ",groups=".Length;
+        int sharedEnd = sharedTextureHtml.IndexOf(",canvas=", sharedStart, StringComparison.Ordinal);
+        using (JsonDocument sharedGroups = JsonDocument.Parse(sharedTextureHtml[sharedStart..sharedEnd]))
+        {
+            JsonElement[] items = sharedGroups.RootElement.EnumerateArray().ToArray();
+            Check(items.Length == 3 && items[0].GetProperty("TextureData").GetString() is { } data &&
+                items[1].GetProperty("TextureData").ValueKind == JsonValueKind.Null &&
+                items[2].GetProperty("TextureData").GetString() == data,
+                "OBJ visual fixture has two groups sharing a texture and one untextured group");
+        }
+
         string multiMaterialModel = Path.Combine(directory, "multi-material.obj");
         string multiMaterialFile = Path.Combine(directory, "multi-material.mtl");
         await File.WriteAllBytesAsync(Path.Combine(directory, "first.png"), Convert.FromBase64String(

@@ -359,7 +359,7 @@ try {
   }
 
   // Render the exact self-contained documents emitted by OBJ/glTF/GLB importers.
-  for (const name of ['obj-basic', 'obj-textured', 'gltf-static', 'gltf-shared-image', 'glb-static']) {
+  for (const name of ['obj-basic', 'obj-textured', 'obj-shared-texture', 'gltf-static', 'gltf-shared-image', 'glb-static']) {
     const file = path.join(fixtures, name + '.html');
     assert.ok(await readFile(file).then(() => true).catch(() => false), 'Missing generated importer fixture: ' + file);
     for (const viewport of [viewports[0], viewports[1], viewports[3]]) {
@@ -369,11 +369,16 @@ try {
       await page.addInitScript(() => {
         window.__liveDeskGlErrors = [];
         const proto = WebGL2RenderingContext.prototype;
+        window.__liveDeskTextureCreations = 0;
+        window.__liveDeskImageUploads = 0;
+        const createTexture = proto.createTexture;
+        proto.createTexture = function(...args) { window.__liveDeskTextureCreations++; return createTexture.apply(this, args); };
         const originalGetError = proto.getError;
         for (const method of ['texImage2D', 'generateMipmap', 'texParameteri', 'pixelStorei', 'drawArrays',
           'vertexAttribPointer', 'uniformMatrix4fv', 'uniform1f', 'uniform1i', 'readPixels']) {
           const original = proto[method];
           proto[method] = function(...args) {
+            if (method === 'texImage2D' && args.at(-1) instanceof HTMLImageElement) window.__liveDeskImageUploads++;
             const result = original.apply(this, args);
             const error = originalGetError.call(this);
             if (error !== this.NO_ERROR) window.__liveDeskGlErrors.push({ method, error });
@@ -415,6 +420,10 @@ try {
       assert.deepEqual(pixels.methodErrors, [], name + ' WebGL operation errors: ' + JSON.stringify(pixels));
       assert.equal(pixels.readError, 0, name + ' readPixels WebGL error');
       assert.ok(!pixels.hint.includes('Не удалось декодировать'), name + ' texture decode failed');
+      if (name === 'obj-shared-texture') {
+        const textureCounts = await page.evaluate(() => [window.__liveDeskTextureCreations, window.__liveDeskImageUploads]);
+        assert.deepEqual(textureCounts, [2, 1], 'OBJ groups should share one image upload and one untextured fallback');
+      }
       assert.equal(await page.locator('#error').count(), 0, name + ' displayed a renderer error');
       await page.waitForTimeout(900);
       if (viewport === viewports[0]) {

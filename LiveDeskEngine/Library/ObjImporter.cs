@@ -451,7 +451,14 @@ internal static class ObjImporter
             const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mesh),gl.STATIC_DRAW);
             const stride=44,p=gl.getAttribLocation(program,'aPosition'),n=gl.getAttribLocation(program,'aNormal'),c=gl.getAttribLocation(program,'aColor'),uv=gl.getAttribLocation(program,'aUv');
             gl.enableVertexAttribArray(p);gl.vertexAttribPointer(p,3,gl.FLOAT,false,stride,0);gl.enableVertexAttribArray(n);gl.vertexAttribPointer(n,3,gl.FLOAT,false,stride,12);gl.enableVertexAttribArray(c);gl.vertexAttribPointer(c,3,gl.FLOAT,false,stride,24);gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,stride,36);
-            const resources=groups.map(group=>{const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));const resource={start:group.Start,count:group.Count,texture,useTexture:false};if(group.TextureData){const image=new Image();image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);resource.useTexture=true;};image.onerror=()=>{document.getElementById('hint').textContent='Не удалось декодировать одну из текстур MTL';};image.src=group.TextureData;}return resource;});
+            const textures=new Map();
+            function getTexture(data){
+              const key=data||null;if(textures.has(key))return textures.get(key);
+              const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
+              const state={texture,useTexture:false};textures.set(key,state);
+              if(data){const image=new Image();image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);state.useTexture=true;};image.onerror=()=>{document.getElementById('hint').textContent='Не удалось декодировать одну из текстур MTL';};image.src=data;}return state;
+            }
+            const resources=groups.map(group=>({start:group.Start,count:group.Count,textureState:getTexture(group.TextureData)}));
             const projection=gl.getUniformLocation(program,'uProjection'),yawLoc=gl.getUniformLocation(program,'uYaw'),pitchLoc=gl.getUniformLocation(program,'uPitch'),distanceLoc=gl.getUniformLocation(program,'uDistance');
             gl.uniform1i(gl.getUniformLocation(program,'uTexture'),0);
             let yaw=.55,pitch=.28,distance=3.2,drag=false,lastX=0,lastY=0,last=performance.now(),nextFrame=0,frameLimit=null;
@@ -468,7 +475,7 @@ internal static class ObjImporter
               gl.uniformMatrix4fv(projection,false,new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,(2*far*near)/(near-far),0]));
               gl.uniform1f(yawLoc,yaw);gl.uniform1f(pitchLoc,pitch);gl.uniform1f(distanceLoc,distance);
               gl.clearColor(.035,.055,.095,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
-              for(const group of resources){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,group.texture);gl.uniform1i(gl.getUniformLocation(program,'uUseTexture'),group.useTexture?1:0);gl.drawArrays(gl.TRIANGLES,group.start,group.count);}
+              for(const group of resources){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,group.textureState.texture);gl.uniform1i(gl.getUniformLocation(program,'uUseTexture'),group.textureState.useTexture?1:0);gl.drawArrays(gl.TRIANGLES,group.start,group.count);}
               requestAnimationFrame(draw);
             }requestAnimationFrame(draw);
           }catch(error){document.body.insertAdjacentHTML('beforeend','<div id="error"></div>');document.getElementById('error').textContent='Ошибка 3D-предпросмотра: '+error.message;}
