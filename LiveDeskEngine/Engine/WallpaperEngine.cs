@@ -119,6 +119,7 @@ internal sealed class WallpaperEngine : IDisposable
     }
 
     public string SceneLogPath => sceneLog.Path;
+    public void AppendSceneLog(System.Text.StringBuilder report) => sceneLog.AppendSnapshot(report);
 
     public void SetPaused(bool value)
     {

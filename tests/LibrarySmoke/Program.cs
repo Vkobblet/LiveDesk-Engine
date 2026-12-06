@@ -24,6 +24,32 @@ if (args is ["--benchmark-library"])
     return;
 }
 
+var diagnosticDirectory = Directory.CreateTempSubdirectory("livedesk-log-");
+try
+{
+    var log = new SceneLog(diagnosticDirectory.FullName);
+    var report = new StringBuilder("initial diagnostics");
+    log.AppendSnapshot(report);
+    Check(report.ToString() == "initial diagnostics", "Export skips logs that have not yet been created");
+    log.Write("previous event");
+    using (var old = new FileStream(log.Path, FileMode.Open, FileAccess.Write))
+        old.SetLength(1048577);
+    log.Write("current event");
+    using (var writer = new FileStream(log.Path, FileMode.Open, FileAccess.Write, FileShare.Read))
+        log.AppendSnapshot(report);
+    string snapshot = report.ToString();
+    int previous = snapshot.IndexOf("previous event", StringComparison.Ordinal);
+    Check(previous >= 0 && snapshot.IndexOf("current event", StringComparison.Ordinal) > previous,
+        "Export reads rotated and active logs in order while an external writer is open");
+    SceneLog.AppendFile(report, diagnosticDirectory.FullName);
+    Check(report.ToString().Contains("Не удалось прочитать журнал") && report.ToString().Contains("current event"),
+        "Export reports a read error without discarding the rest of the diagnostic report");
+}
+finally
+{
+    diagnosticDirectory.Delete(recursive: true);
+}
+
 int cleanupCount = 0;
 using (var editor = new LiveDeskEngine.Views.ExclusiveOperation(() => cleanupCount++))
 {

@@ -848,10 +848,11 @@ public partial class MainWindow : Window
         if (save.ShowDialog(this) != true) return;
         var report = new System.Text.StringBuilder().AppendLine(engine.Diagnostics());
         string test = Path.Combine(store.Root, "Logs", "desktop-test.txt");
-        foreach (string file in new[] { engine.SceneLogPath + ".old", engine.SceneLogPath, test })
+        await Task.Run(() =>
         {
-            if (File.Exists(file)) report.AppendLine().AppendLine(Path.GetFileName(file)).AppendLine(await File.ReadAllTextAsync(file));
-        }
+            engine.AppendSceneLog(report);
+            SceneLog.AppendFile(report, test);
+        });
         await File.WriteAllTextAsync(save.FileName, report.ToString());
         Say(T("Журнал сохранён.", "Log exported."));
     }
