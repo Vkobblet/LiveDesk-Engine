@@ -136,7 +136,7 @@ internal static class SceneTexture
         return null;
     }
 
-    // This bounds the PNG canvas, not APNG frame caches or decoder overhead.
+    // This bounds the PNG/GIF canvas, not animation frame caches or decoder overhead.
     internal static void AccountImage(ReadOnlySpan<byte> image, ref long remaining)
     {
         long cost = image.Length;
@@ -151,6 +151,15 @@ internal static class SceneTexture
                 throw new InvalidDataException("Scene PNG dimensions exceed the limit.");
             // Allow for 16-bit RGBA as well as ordinary 8-bit images.
             cost = Math.Max(cost, (long)width * height * 8);
+        }
+        else if (image.StartsWith("GIF87a"u8) || image.StartsWith("GIF89a"u8))
+        {
+            if (image.Length < 13) throw new InvalidDataException("Invalid GIF header in scene image.");
+            uint width = BinaryPrimitives.ReadUInt16LittleEndian(image[6..]);
+            uint height = BinaryPrimitives.ReadUInt16LittleEndian(image[8..]);
+            if (width is 0 or > 8192 || height is 0 or > 8192 || (long)width * height * 4 > DataLimit)
+                throw new InvalidDataException("Scene GIF dimensions exceed the limit.");
+            cost = Math.Max(cost, (long)width * height * 4);
         }
         if (cost > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
         remaining -= cost;

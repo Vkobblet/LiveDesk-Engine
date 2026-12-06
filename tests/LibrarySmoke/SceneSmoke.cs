@@ -35,7 +35,7 @@ internal static class SceneSmoke
             throw new Exception("Truncated PNG header was accepted.");
         }
         catch (InvalidDataException) { Check(true, "PNG scene rejects truncated IHDR"); }
-        byte[] embedded = MakeEmbeddedPngTexture();
+        byte[] embedded = MakeEmbeddedImageTexture();
         pngHeader.CopyTo(embedded, embedded.Length - pngHeader.Length);
         BinaryPrimitives.WriteUInt32BigEndian(embedded.AsSpan(embedded.Length - pngHeader.Length + 16), 9000);
         string embeddedOutput = Path.Combine(directory, "oversized-embedded");
@@ -45,6 +45,53 @@ internal static class SceneSmoke
             throw new Exception("Oversized PNG inside TEX was accepted.");
         }
         catch (InvalidDataException) { Check(!File.Exists(embeddedOutput + ".png"), "TEX embedded PNG dimensions are checked before writing"); }
+
+        byte[] gif = Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+        byte[] expandedGif = (byte[])gif.Clone();
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(6), 4096);
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(8), 4096);
+        long gifBudget = 64L * 1024 * 1024;
+        SceneTexture.AccountImage(expandedGif, ref gifBudget);
+        Check(gifBudget == 0, "GIF scene budget accounts for logical canvas dimensions");
+        try
+        {
+            SceneTexture.AccountImage(gif, ref gifBudget);
+            throw new Exception("Scene GIF exceeded its image budget.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF scene rejects aggregate image budget exhaustion"); }
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(6), 8193);
+        try
+        {
+            SceneTexture.AccountImage(expandedGif, ref oversizedBudget);
+            throw new Exception("Oversized GIF scene image was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF scene rejects oversized logical canvas"); }
+        try
+        {
+            SceneTexture.AccountImage(gif.AsSpan(0, 10), ref oversizedBudget);
+            throw new Exception("Truncated GIF header was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF scene rejects truncated logical screen descriptor"); }
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(6), 0);
+        try
+        {
+            SceneTexture.AccountImage(expandedGif, ref oversizedBudget);
+            throw new Exception("Zero-width GIF scene image was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF scene rejects zero dimensions"); }
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(6), 8193);
+        string embeddedGifOutput = Path.Combine(directory, "oversized-embedded-gif");
+        try
+        {
+            SceneTexture.Convert(MakeEmbeddedImageTexture(expandedGif), embeddedGifOutput, ref oversizedBudget);
+            throw new Exception("Oversized GIF inside TEX was accepted.");
+        }
+        catch (InvalidDataException) { Check(!File.Exists(embeddedGifOutput + ".gif"), "TEX embedded GIF canvas is checked before writing"); }
+        string validGifOutput = Path.Combine(directory, "valid-embedded-gif");
+        long validGifBudget = gif.Length;
+        var convertedGif = SceneTexture.Convert(MakeEmbeddedImageTexture(gif), validGifOutput, ref validGifBudget);
+        Check(convertedGif.Extension == ".gif" && validGifBudget == 0 && File.ReadAllBytes(validGifOutput + ".gif").SequenceEqual(gif),
+            "TEX embedded valid GIF is preserved and charged to the scene budget");
 
         string audioRoot = Path.Combine(directory, "audio-budget");
         Directory.CreateDirectory(audioRoot);
@@ -218,7 +265,7 @@ internal static class SceneSmoke
         }
         animatedFiles.Add(("particles/workshop/2478413376/Bird.json", Bytes("""{"material":"materials/workshop/2478413376/particle/halo_1.json","renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
         animatedFiles.Add(("materials/workshop/2478413376/particle/halo_1.json", Bytes("""{"passes":[{"textures":["workshop/2478413376/particle/bird sprite sheet"]}]}""")));
-        animatedFiles.Add(("materials/workshop/2478413376/particle/bird sprite sheet.tex", MakeEmbeddedPngTexture()));
+        animatedFiles.Add(("materials/workshop/2478413376/particle/bird sprite sheet.tex", MakeEmbeddedImageTexture()));
         WritePackage(animatedPackage, animatedFiles.ToArray(), version: "PKGV0024");
         Wallpaper animated = await importer.Import(animatedPackage);
         ExportVisualFixture("scene-workshop", animated);
@@ -283,9 +330,9 @@ internal static class SceneSmoke
         }
     }
 
-    private static byte[] MakeEmbeddedPngTexture()
+    private static byte[] MakeEmbeddedImageTexture(byte[]? image = null)
     {
-        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZsAAAAASUVORK5CYII=");
+        byte[] png = image ?? Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZsAAAAASUVORK5CYII=");
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         writer.Write(Bytes("TEXV0005\0TEXI0001\0"));
