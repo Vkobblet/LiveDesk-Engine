@@ -319,6 +319,22 @@ try
         Wallpaper archivedBmp = await importer.Import(bmpArchive);
         Check(archivedBmp.Kind == "Image" && File.ReadAllBytes(archivedBmp.File).SequenceEqual(bmpBytes),
             "ZIP with a single BMP imports as an image");
+        int importedImages = store.List().Count;
+        int stagedImages = Directory.GetDirectories(store.Media).Length;
+        string oversizedBmpPath = Path.Combine(sandbox, "oversized.bmp");
+        byte[] oversizedBmp = (byte[])bmpBytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(oversizedBmp.AsSpan(22), int.MinValue);
+        await File.WriteAllBytesAsync(oversizedBmpPath, oversizedBmp);
+        await Reject(() => importer.Import(oversizedBmpPath), "Direct BMP import bounds signed height without overflow");
+        string oversizedWebpPath = Path.Combine(sandbox, "oversized.webp");
+        await File.WriteAllBytesAsync(oversizedWebpPath, wideWebp);
+        await Reject(() => importer.Import(oversizedWebpPath), "Direct WebP import refuses an oversized canvas");
+        string mismatchedArchive = Path.Combine(sandbox, "mismatched-image.zip");
+        using (var zip = ZipFile.Open(mismatchedArchive, ZipArchiveMode.Create))
+        using (var output = zip.CreateEntry("image.png").Open()) output.Write(webpBytes);
+        await Reject(() => importer.Import(mismatchedArchive), "Archived image import refuses mismatched format and extension");
+        Check(store.List().Count == importedImages && Directory.GetDirectories(store.Media).Length == stagedImages,
+            "Rejected images leave no library entries or staging directories");
         if (!string.IsNullOrWhiteSpace(visualFixtures))
             File.Copy(bmp.File, Path.Combine(visualFixtures, "standalone.bmp"), overwrite: true);
     }

@@ -208,7 +208,12 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
     private async Task<string> CopyMedia(string source, string folder, string extension, bool move, CancellationToken token)
     {
         if (!MediaTypes.Contains(extension)) throw new InvalidDataException("Этот формат обоев не поддерживается.");
-        if (new FileInfo(source).Length > Limit) throw new InvalidDataException("Файл превышает 512 МиБ.");
+        bool isImage = extension is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp";
+        const int maxEncodedImage = 64 * 1024 * 1024;
+        long length = new FileInfo(source).Length;
+        if (isImage && (length is <= 0 or > maxEncodedImage))
+            throw new InvalidDataException("Изображение должно занимать от 1 байта до 64 МиБ.");
+        if (length > Limit) throw new InvalidDataException("Файл превышает 512 МиБ.");
         string output = Path.Combine(folder, "wallpaper" + (extension == ".avi" ? ".mp4" : extension));
         if (extension == ".avi")
         {
@@ -219,7 +224,16 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         else
         {
             await using var input = File.OpenRead(source);
-            await CopyBounded(input, output, Limit, token);
+            await CopyBounded(input, output, isImage ? maxEncodedImage : Limit, token);
+        }
+        if (isImage)
+        {
+            await using var image = File.OpenRead(output);
+            if (image.Length is <= 0 or > maxEncodedImage)
+                throw new InvalidDataException("Изображение должно занимать от 1 байта до 64 МиБ.");
+            var bytes = new byte[(int)image.Length];
+            await image.ReadExactlyAsync(bytes, token);
+            await Task.Run(() => SceneTexture.ValidateStandalone(bytes, extension), token);
         }
         return output;
     }

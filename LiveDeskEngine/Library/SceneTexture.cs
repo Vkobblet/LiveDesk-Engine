@@ -136,6 +136,46 @@ internal static class SceneTexture
         return null;
     }
 
+    internal static void ValidateStandalone(ReadOnlySpan<byte> image, string extension)
+    {
+        if (extension == ".bmp")
+        {
+            ValidateBitmap(image);
+            return;
+        }
+        if (ImageExtension(image) != (extension == ".jpeg" ? ".jpg" : extension))
+            throw new InvalidDataException("Формат изображения не соответствует расширению файла.");
+        long budget = 256L * 1024 * 1024;
+        AccountImage(image, ref budget);
+    }
+
+    private static void ValidateBitmap(ReadOnlySpan<byte> image)
+    {
+        if (image.Length < 26 || !image.StartsWith("BM"u8))
+            throw new InvalidDataException("Invalid BMP header.");
+        uint dibSize = BinaryPrimitives.ReadUInt32LittleEndian(image[14..]);
+        uint pixelOffset = BinaryPrimitives.ReadUInt32LittleEndian(image[10..]);
+        if (dibSize > image.Length - 14 || pixelOffset < 14 + dibSize || pixelOffset >= image.Length)
+            throw new InvalidDataException("Invalid BMP pixel offset.");
+
+        int width;
+        long height;
+        if (dibSize == 12)
+        {
+            width = BinaryPrimitives.ReadUInt16LittleEndian(image[18..]);
+            height = BinaryPrimitives.ReadUInt16LittleEndian(image[20..]);
+        }
+        else if (dibSize is 16 or >= 40)
+        {
+            width = BinaryPrimitives.ReadInt32LittleEndian(image[18..]);
+            height = Math.Abs((long)BinaryPrimitives.ReadInt32LittleEndian(image[22..]));
+        }
+        else throw new InvalidDataException("Unsupported BMP header.");
+
+        if (width is <= 0 or > 8192 || height is <= 0 or > 8192 || width * height * 4 > DataLimit)
+            throw new InvalidDataException("BMP dimensions exceed the limit.");
+    }
+
     // Decoded-size accounting is an estimate and excludes decoder overhead.
     internal static void AccountImage(ReadOnlySpan<byte> image, ref long remaining)
     {
