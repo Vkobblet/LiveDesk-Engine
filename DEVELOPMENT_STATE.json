@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-06T11:26:49.448695+00:00",
+  "updated_at": "2026-12-06T12:03:15.219193+00:00",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Review draft PR and continue Windows acceptance and security audit",
+  "active_task": "Diagnose intermittent Windows CI visual timeout",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -64,7 +64,7 @@
     "git_diff_check": "passed",
     "build": "Windows-targeted Release build passed on Linux before push, 0 warnings",
     "automated_tests": "LibrarySmoke passed before push",
-    "browser_visual": "Full Playwright Chromium/SwiftShader suite passed 2026-12-06 including scene, OBJ, glTF/GLB and media frame checks",
+    "browser_visual": "2026-12-06: local full Chromium/SwiftShader pass; Windows run 47643856820 passed for same SHA 83149b9, including both Workshop viewports; failed PR run 47643862360 rerun attempt 2 in progress",
     "windows_desktop": "Not run: Linux environment",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
@@ -81,10 +81,11 @@
     "Renderer failure budget counts three distinct failures over the entire period since manual reset, including widely separated failures; Windows behavior is unverified",
     "OBJ texture reuse does not bound decoded image dimensions or aggregate decoded memory; GPU resource savings have not been benchmarked",
     "PNG scene canvas accounting estimates up to 8 bytes per pixel, not decoder overhead or APNG frame caches; JPEG, GIF, WebP and non-scene imports lack equivalent decoded-size accounting",
-    "GIF scene frame memory is conservatively estimated as full RGBA canvases, capped at 1024 frames and 256 MiB; valid larger animations may be rejected and decoder overhead remains unbounded"
+    "GIF scene frame memory is conservatively estimated as full RGBA canvases, capped at 1024 frames and 256 MiB; valid larger animations may be rejected and decoder overhead remains unbounded",
+    "Windows PR run 47643862360 timed out waiting for scene-workshop 1280x540 DOM; same-SHA push run 47643856820 passed both viewports. Root cause unconfirmed; rerun attempt 2 in progress. Artifact download returned HTTP 403."
   ],
   "stop_reason": "Draft PR opened; pending Windows acceptance",
-  "next_action": "Monitor PR 41 CI and review overlap with PR 14, 21, 22 and 40; continue audit; run Windows acceptance when available",
+  "next_action": "Monitor rerun attempt 2 of run 47643862360 and the new PR CI; inspect visual-report diagnostics if timeout recurs",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

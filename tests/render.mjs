@@ -267,6 +267,9 @@ try {
     for (const viewport of [viewports[0], viewports[3]]) {
       const page = await browser.newPage({ viewport });
       const errors = [];
+      const failures = [];
+      page.on('requestfailed', request => failures.push({ url: request.url(), error: request.failure()?.errorText }));
+      page.on('crash', () => failures.push({ error: 'Page renderer crashed' }));
       page.on('pageerror', error => errors.push(String(error)));
       page.on('console', message => {
         if (message.type() === 'error' && !/audio|decode/i.test(message.text())) errors.push(message.text());
@@ -288,8 +291,26 @@ try {
         });
         HTMLMediaElement.prototype.play = () => Promise.resolve();
       });
-      await page.goto(pathToFileURL(file).href, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => document.querySelector('svg') && document.querySelector('#scene-fx'));
+      let response;
+      try {
+        response = await page.goto(pathToFileURL(file).href, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => document.querySelector('svg') && document.querySelector('#scene-fx'));
+      } catch (error) {
+        let documentState;
+        try {
+          documentState = await Promise.race([
+            page.evaluate(() => ({ url: location.href, readyState: document.readyState,
+              title: document.title, svg: !!document.querySelector('svg'), canvas: !!document.querySelector('#scene-fx'),
+              body: document.body?.innerText?.slice(0, 1000) })),
+            new Promise(resolve => setTimeout(() => resolve({ error: 'Page evaluation timed out' }), 3000))
+          ]);
+        } catch (diagnosticError) { documentState = { error: String(diagnosticError) }; }
+        const diagnostics = JSON.stringify({ name, viewport, file, responseStatus: response?.status(),
+          currentUrl: page.url(), closed: page.isClosed(), documentState, failures, errors });
+        report.push('Scene load diagnostics: ' + diagnostics);
+        console.error('Scene load diagnostics:', diagnostics);
+        throw error;
+      }
       await page.waitForTimeout(name === 'scene-workshop' ? 2500 : 500);
       const state = await page.evaluate(async () => {
         const svg = document.querySelector('svg');
