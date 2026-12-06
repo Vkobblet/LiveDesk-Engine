@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bound PNG canvas dimensions and account estimated decoded canvas size for scene images, including PNG embedded in TEX textures.
+
 - Reuse identical OBJ textures across material groups in the WebGL preview.
 
 - Bound automatic recovery after repeated failures of initialized renderer instances; scheduled wallpaper changes do not clear the failure budget.
