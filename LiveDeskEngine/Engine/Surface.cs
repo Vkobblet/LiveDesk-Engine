@@ -239,8 +239,7 @@ internal sealed class Surface : IDisposable
         if (usePlayer)
         {
             string extension = Path.GetExtension(item.File);
-            string player = extension.Equals(".webp", StringComparison.OrdinalIgnoreCase) || extension.Equals(".gif", StringComparison.OrdinalIgnoreCase)
-                ? "__livedesk_player_143.html"
+            string player = extension.Equals(".webp", StringComparison.OrdinalIgnoreCase) ? "__livedesk_player_143.html"
                 : extension.Equals(".bmp", StringComparison.OrdinalIgnoreCase) ? "__livedesk_player_142.html" : "__livedesk_player_141.html";
             string playerPath = Path.Combine(folder, player);
             if (!File.Exists(playerPath))
