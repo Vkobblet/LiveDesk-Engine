@@ -77,7 +77,7 @@ NuGet audit restore with `NuGetAuditMode=all` and NU1903/NU1904 as errors passed
 
 A focused Playwright test on the regenerated scene confirmed that the audio element has no autoplay, remains paused and starts once at volume zero after resume. This does not replace Windows audio acceptance.
 
-LibrarySmoke checks standalone and ZIP WebP imports. Focused Playwright checks verified visible synthetic lossless and lossy WebP through the wallpaper player and an editor image layer. Animated WebP, WPF thumbnails and WebView2 on Windows remain untested.
+LibrarySmoke checks standalone and ZIP WebP imports. Focused Playwright checks verified visible synthetic lossless and lossy WebP through the wallpaper player and an editor image layer. Animated WebP, WPF thumbnails and WebView2 on Windows remain untested on the target desktop.
 
 The separately published Alpha 4 DesktopDiagnostic.exe was downloaded and its SHA-256 `47d3b8b659dcffc830e6282e3d2bf6e0ee95d289094dd19b9a315005519c6dca` matched GitHub release metadata. The executable was not run on Windows.
 
@@ -88,3 +88,5 @@ LibrarySmoke checks standalone and ZIP BMP imports. Focused Playwright checks sh
 LibrarySmoke also verifies that unlabelled BMP and WebP thumbnails are not selected as VSTHEMES downloads. Real VSTHEMES pages were not tested in this session.
 
 The full Playwright visual suite passed with static BMP and WebP player/editor fixtures, FPS scheduling and paused scene audio. No real Windows desktop or hardware GPU was involved.
+
+A focused Playwright check in secure Chromium context verified changing frames, pause, resume and pagehide for synthetic animated WebP and GIF via ImageDecoder. WebView2 on Windows, animated editor layers, files over 32 MiB and fallback pause behavior remain untested.

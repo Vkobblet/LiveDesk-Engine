@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add experimental static WebP and BMP import and playback, including editor image layers. Expose glTF and GLB in the file picker, and avoid selecting unlabelled BMP/WebP previews as VSTHEMES downloads.
+- Add experimental WebP and static BMP import and playback, including editor image layers. Animated WebP uses ImageDecoder for controlled pause when available and within the size limit. Expose glTF and GLB in the file picker, and avoid selecting unlabelled BMP/WebP previews as VSTHEMES downloads.
 
 - Add 144, 165 and 240 FPS limits, correct built-in scene scheduling for non-divisible display refresh rates, and apply limits to imported Canvas and WebGL render loops.
 - Honor initial volume and pause before imported scene audio starts, prevent native autoplay from bypassing them, and bound scene audio references and tracks.
