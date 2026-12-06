@@ -8,6 +8,44 @@ internal static class SceneSmoke
 {
     public static async Task Run(Importer importer, Store store, string directory)
     {
+        byte[] pngHeader = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZsAAAAASUVORK5CYII=");
+        byte[] expandedPng = (byte[])pngHeader.Clone();
+        BinaryPrimitives.WriteUInt32BigEndian(expandedPng.AsSpan(16), 4096);
+        BinaryPrimitives.WriteUInt32BigEndian(expandedPng.AsSpan(20), 4096);
+        long imageBudget = 128L * 1024 * 1024;
+        SceneTexture.AccountImage(expandedPng, ref imageBudget);
+        Check(imageBudget == 0, "PNG scene budget accounts for decoded canvas dimensions");
+        try
+        {
+            SceneTexture.AccountImage(pngHeader, ref imageBudget);
+            throw new Exception("Scene PNG exceeded its image budget.");
+        }
+        catch (InvalidDataException) { Check(true, "PNG scenes reject aggregate image budget exhaustion"); }
+        BinaryPrimitives.WriteUInt32BigEndian(expandedPng.AsSpan(16), uint.MaxValue);
+        long oversizedBudget = long.MaxValue;
+        try
+        {
+            SceneTexture.AccountImage(expandedPng, ref oversizedBudget);
+            throw new Exception("Oversized PNG scene image was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "PNG scene rejects oversized dimensions without overflow"); }
+        try
+        {
+            SceneTexture.AccountImage(pngHeader.AsSpan(0, 16), ref oversizedBudget);
+            throw new Exception("Truncated PNG header was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "PNG scene rejects truncated IHDR"); }
+        byte[] embedded = MakeEmbeddedPngTexture();
+        pngHeader.CopyTo(embedded, embedded.Length - pngHeader.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(embedded.AsSpan(embedded.Length - pngHeader.Length + 16), 9000);
+        string embeddedOutput = Path.Combine(directory, "oversized-embedded");
+        try
+        {
+            SceneTexture.Convert(embedded, embeddedOutput, ref oversizedBudget);
+            throw new Exception("Oversized PNG inside TEX was accepted.");
+        }
+        catch (InvalidDataException) { Check(!File.Exists(embeddedOutput + ".png"), "TEX embedded PNG dimensions are checked before writing"); }
+
         string audioRoot = Path.Combine(directory, "audio-budget");
         Directory.CreateDirectory(audioRoot);
         File.WriteAllBytes(Path.Combine(audioRoot, "source.ogg"), "OggSfixture"u8.ToArray());

@@ -517,8 +517,7 @@ internal static class SceneImporter
             return new(name + texture.Extension, texture.Width, texture.Height);
         }
         string extension = SceneTexture.ImageExtension(bytes) ?? throw new InvalidDataException("Unknown scene image.");
-        if (bytes.Length > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
-        remaining -= bytes.Length;
+        SceneTexture.AccountImage(bytes, ref remaining);
         File.WriteAllBytes(output + extension, bytes);
         return new(name + extension, 1920, 1080);
     }
@@ -533,8 +532,7 @@ internal static class SceneImporter
             return "scene-birds" + texture.Extension;
         }
         string extension = SceneTexture.ImageExtension(bytes) ?? throw new InvalidDataException("Unknown bird sprite sheet image.");
-        if (bytes.Length > remaining) throw new InvalidDataException("Bird sprite sheet exceeds the size limit.");
-        remaining -= bytes.Length;
+        SceneTexture.AccountImage(bytes, ref remaining);
         File.WriteAllBytes(output + extension, bytes);
         return "scene-birds" + extension;
     }
@@ -550,8 +548,7 @@ internal static class SceneImporter
             return new(name + texture.Extension, texture.Width, texture.Height);
         }
         string extension = SceneTexture.ImageExtension(bytes) ?? throw new InvalidDataException("Unknown scene image.");
-        if (bytes.Length > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
-        remaining -= bytes.Length;
+        SceneTexture.AccountImage(bytes, ref remaining);
         File.WriteAllBytes(basePath + extension, bytes);
         return new(name + extension, 1920, 1080);
     }

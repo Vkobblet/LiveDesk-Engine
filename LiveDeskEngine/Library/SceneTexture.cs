@@ -91,7 +91,7 @@ internal static class SceneTexture
         {
             string extension = ImageExtension(data) ?? throw Unsupported();
             if ((flags & 4) != 0 && extension is not (".gif" or ".png")) throw Unsupported();
-            remaining -= data.Length;
+            AccountImage(data, ref remaining);
             File.WriteAllBytes(outputBase + extension, data);
             return (extension, width, height);
         }
@@ -134,6 +134,26 @@ internal static class SceneTexture
         if (image.StartsWith("GIF87a"u8) || image.StartsWith("GIF89a"u8)) return ".gif";
         if (image.Length >= 12 && image.StartsWith("RIFF"u8) && image[8..].StartsWith("WEBP"u8)) return ".webp";
         return null;
+    }
+
+    // This bounds the PNG canvas, not APNG frame caches or decoder overhead.
+    internal static void AccountImage(ReadOnlySpan<byte> image, ref long remaining)
+    {
+        long cost = image.Length;
+        if (image.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+        {
+            if (image.Length < 24 || BinaryPrimitives.ReadUInt32BigEndian(image[8..]) != 13 ||
+                !image.Slice(12, 4).SequenceEqual("IHDR"u8))
+                throw new InvalidDataException("Invalid PNG header in scene image.");
+            uint width = BinaryPrimitives.ReadUInt32BigEndian(image[16..]);
+            uint height = BinaryPrimitives.ReadUInt32BigEndian(image[20..]);
+            if (width is 0 or > 8192 || height is 0 or > 8192 || (long)width * height * 4 > DataLimit)
+                throw new InvalidDataException("Scene PNG dimensions exceed the limit.");
+            // Allow for 16-bit RGBA as well as ordinary 8-bit images.
+            cost = Math.Max(cost, (long)width * height * 8);
+        }
+        if (cost > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
+        remaining -= cost;
     }
 
     private static string Tag(BinaryReader input)
