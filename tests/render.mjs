@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -384,11 +385,15 @@ try {
   // Render the exact self-contained documents emitted by OBJ/glTF/GLB importers.
   for (const name of ['obj-basic', 'obj-textured', 'obj-shared-texture', 'gltf-static', 'gltf-shared-image', 'glb-static']) {
     const file = path.join(fixtures, name + '.html');
-    assert.ok(await readFile(file).then(() => true).catch(() => false), 'Missing generated importer fixture: ' + file);
+    const fixture = await readFile(file);
+    const sha256 = createHash('sha256').update(fixture).digest('hex');
     for (const viewport of [viewports[0], viewports[1], viewports[3]]) {
       const page = await browser.newPage({ viewport });
       const errors = [];
+      const failures = [];
       await collectErrors(page, errors);
+      page.on('requestfailed', request => failures.push({ url: request.url(), error: request.failure()?.errorText }));
+      page.on('crash', () => failures.push({ error: 'Page renderer crashed' }));
       await page.addInitScript(() => {
         window.__liveDeskGlErrors = [];
         const proto = WebGL2RenderingContext.prototype;
@@ -414,15 +419,38 @@ try {
           return original.call(this, type, options);
         };
       });
-      await page.goto(pathToFileURL(file).href);
+      const started = performance.now();
+      let response;
+      let navigationMs;
       try {
+        response = await page.goto(pathToFileURL(file).href);
+        navigationMs = Math.round(performance.now() - started);
         await page.waitForFunction(() => {
           const canvas = document.querySelector('#view');
           return canvas && canvas.width > 0 && canvas.height > 0;
         }, null, { timeout: 15000, polling: 100 });
       } catch (error) {
-        throw new Error(`${name} ${viewport.width}x${viewport.height} canvas readiness at ${page.url()}: ${JSON.stringify(errors)}`,
-          { cause: error });
+        let timer;
+        let documentState;
+        try {
+          documentState = await Promise.race([
+            page.evaluate(() => {
+              const canvas = document.querySelector('#view');
+              return { readyState: document.readyState, width: canvas?.width, height: canvas?.height,
+                rendererError: document.querySelector('#error')?.textContent?.slice(0, 500) };
+            }),
+            new Promise(resolve => { timer = setTimeout(() => resolve({ error: 'Page evaluation timed out' }), 3000); })
+          ]);
+        } catch (diagnosticError) {
+          documentState = { error: String(diagnosticError) };
+        } finally {
+          clearTimeout(timer);
+        }
+        const diagnostics = JSON.stringify({ name, viewport, file, sha256, browserVersion: browser.version(),
+          url: page.url(), responseStatus: response?.status(), navigationMs, elapsedMs: Math.round(performance.now() - started),
+          documentState, failures, errors });
+        report.push('Model load diagnostics: ' + diagnostics);
+        throw new Error('Model load diagnostics: ' + diagnostics, { cause: error });
       }
       await page.waitForTimeout(900);
       const pixels = await page.evaluate(() => {
