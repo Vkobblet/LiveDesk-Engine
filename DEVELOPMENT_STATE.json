@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-06T01:34:03.923734+00:00",
+  "updated_at": "2026-12-06T02:30:37.565038+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Windows renderer recovery acceptance and decoded image limits audit",
   "completed_tasks": [
@@ -40,7 +40,8 @@
     "Prevent unlabelled BMP and WebP previews from being selected as VSTHEMES downloads",
     "Verify lossy WebP in player and editor using Chromium",
     "Add controlled animated WebP playback and verify GIF regression",
-    "Bound distinct post-start renderer failures across successful restarts; scheduled assignment does not reset the block"
+    "Bound distinct post-start renderer failures across successful restarts; scheduled assignment does not reset the block",
+    "Reuse OBJ WebGL textures and decoded images across material groups"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -50,7 +51,7 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "564cae4",
+  "last_commit": "d78566f",
   "modified_files": [
     "CHANGELOG.md",
     "DEVELOPMENT_STATE.json",
@@ -60,26 +61,27 @@
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux after renderer recovery changes; 0 warnings, 0 errors",
-    "automated_tests": "LibrarySmoke passed including distinct renderer failure budget and reset",
-    "browser_visual": "Not rerun for renderer recovery; previous animated WebP/GIF Playwright checks passed",
-    "windows_desktop": "Not run: Windows desktop unavailable; renderer failure, retries and scheduled assignment need integration acceptance",
+    "build": "Windows-targeted Release build passed on Linux after OBJ texture reuse; 0 warnings, 0 errors",
+    "automated_tests": "LibrarySmoke passed, including three-group shared texture fixture validation",
+    "browser_visual": "Full Playwright Chromium/SwiftShader suite passed, including OBJ shared texture fixture at three viewports and one image upload",
+    "windows_desktop": "Not run: Windows desktop unavailable; actual WebView2, renderer recovery and resource use need Windows acceptance",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-05: win-x64 restore with NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume"
   },
   "known_issues": [
-    "Scheduled run access to the same working copy is unverified",
+    "Scheduled execution on 2026-12-06 accessed the requested shared checkout and acquired its lock; future scheduled executions are not guaranteed",
     "Windows desktop acceptance pending",
     "Checkpoint files overlap with open PR 40; reported candidate details incorporated with attribution, Git conflict resolution remains",
     "Static WebP playback, editor selection and WPF thumbnails need Windows/WebView2 acceptance",
     "BMP and WebP playback, editor selection and thumbnails require Windows acceptance; other BMP variants and Windows animated WebP are untested",
     "Animated WebP controlled pause requires ImageDecoder and a file of at most 32 MiB; img fallback and editor layers do not pause intrinsic animation; Windows WebView2 remains unverified",
     "Previously cached GIF player documents retain their earlier implementation",
-    "Renderer failure budget counts three distinct failures over the entire period since manual reset, including widely separated failures; Windows behavior is unverified"
+    "Renderer failure budget counts three distinct failures over the entire period since manual reset, including widely separated failures; Windows behavior is unverified",
+    "OBJ texture reuse does not bound decoded image dimensions or aggregate decoded memory; GPU resource savings have not been benchmarked"
   ],
-  "stop_reason": "Checkpoint after bounded renderer recovery implementation",
-  "next_action": "On Windows, inject repeated post-ready WebView2 failures and verify bounded recovery, schedule behavior, diagnostics and manual reset; otherwise audit decoded image limits",
+  "stop_reason": "Checkpoint after OBJ texture reuse validation",
+  "next_action": "Audit decoded image dimensions and aggregate memory limits; validate WebView2 recovery and OBJ rendering on Windows when available",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",
