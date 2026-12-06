@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bound automatic recovery after repeated failures of initialized renderer instances; scheduled wallpaper changes do not clear the failure budget.
+
 - Add experimental WebP and static BMP import and playback, including editor image layers. Animated WebP uses ImageDecoder for controlled pause when available and within the size limit. Expose glTF and GLB in the file picker, and avoid selecting unlabelled BMP/WebP previews as VSTHEMES downloads.
 
 - Add 144, 165 and 240 FPS limits, correct built-in scene scheduling for non-divisible display refresh rates, and apply limits to imported Canvas and WebGL render loops.

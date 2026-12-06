@@ -90,3 +90,7 @@ LibrarySmoke also verifies that unlabelled BMP and WebP thumbnails are not selec
 The full Playwright visual suite passed with static BMP and WebP player/editor fixtures, FPS scheduling and paused scene audio. No real Windows desktop or hardware GPU was involved.
 
 A focused Playwright check in secure Chromium context verified changing frames, pause, resume and pagehide for synthetic animated WebP and GIF via ImageDecoder. WebView2 on Windows, animated editor layers, files over 32 MiB and fallback pause behavior remain untested.
+
+## 2026-12-06 · восстановление рендерера
+
+Linux: LibrarySmoke проверяет повторное обнаружение одного экземпляра, блокировку после трёх разных отказов и сброс бюджета; Windows-targeted Release сборка прошла без ошибок и предупреждений. Windows desktop и настоящий отказ WebView2 не проверены. На Windows нужно вызвать три отказа после готовности разных экземпляров, проверить прекращение перезапусков, уведомление, отсутствие сброса расписанием и ручное восстановление. Дополнительно проверить обычный перезапуск Explorer и мультимониторный сценарий.

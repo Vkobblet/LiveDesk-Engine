@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-06T01:29:27.719493+00:00",
+  "updated_at": "2026-12-06T01:34:03.923734+00:00",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Select next priority task",
+  "active_task": "Windows renderer recovery acceptance and decoded image limits audit",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -39,7 +39,8 @@
     "Add static BMP import and verify player/editor frames in Chromium",
     "Prevent unlabelled BMP and WebP previews from being selected as VSTHEMES downloads",
     "Verify lossy WebP in player and editor using Chromium",
-    "Add controlled animated WebP playback and verify GIF regression"
+    "Add controlled animated WebP playback and verify GIF regression",
+    "Bound distinct post-start renderer failures across successful restarts; scheduled assignment does not reset the block"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -49,22 +50,20 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "04f538c",
+  "last_commit": "564cae4",
   "modified_files": [
     "CHANGELOG.md",
     "DEVELOPMENT_STATE.json",
+    "NEXT_STEPS.md",
     "PROGRESS.md",
-    "README.md",
-    "README_RU.md",
-    "TESTING.md",
-    "docs/COMPATIBILITY.md"
+    "TESTING.md"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux with animated WebP and cached GIF compatibility changes",
-    "automated_tests": "LibrarySmoke and playback bridge passed with animated WebP fixture",
-    "browser_visual": "Full Playwright suite passed for animated WebP/GIF and static formats; latest pagehide and static-flag checks passed separately",
-    "windows_desktop": "not run; retry limit and editor copy cancellation need Windows regression",
+    "build": "Windows-targeted Release build passed on Linux after renderer recovery changes; 0 warnings, 0 errors",
+    "automated_tests": "LibrarySmoke passed including distinct renderer failure budget and reset",
+    "browser_visual": "Not rerun for renderer recovery; previous animated WebP/GIF Playwright checks passed",
+    "windows_desktop": "Not run: Windows desktop unavailable; renderer failure, retries and scheduled assignment need integration acceptance",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-05: win-x64 restore with NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume"
@@ -76,10 +75,11 @@
     "Static WebP playback, editor selection and WPF thumbnails need Windows/WebView2 acceptance",
     "BMP and WebP playback, editor selection and thumbnails require Windows acceptance; other BMP variants and Windows animated WebP are untested",
     "Animated WebP controlled pause requires ImageDecoder and a file of at most 32 MiB; img fallback and editor layers do not pause intrinsic animation; Windows WebView2 remains unverified",
-    "Previously cached GIF player documents retain their earlier implementation"
+    "Previously cached GIF player documents retain their earlier implementation",
+    "Renderer failure budget counts three distinct failures over the entire period since manual reset, including widely separated failures; Windows behavior is unverified"
   ],
-  "stop_reason": "Checkpoint after animated WebP validation",
-  "next_action": "Select next independent priority task; verify Windows desktop, WebP playback and editor behavior when available",
+  "stop_reason": "Checkpoint after bounded renderer recovery implementation",
+  "next_action": "On Windows, inject repeated post-ready WebView2 failures and verify bounded recovery, schedule behavior, diagnostics and manual reset; otherwise audit decoded image limits",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",
