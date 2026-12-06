@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validate GIF scene frame bounds and block structure, and limit frame count and estimated animation memory.
+
 - Bound GIF logical canvas dimensions and estimate its resource budget in scene imports, including GIF embedded in TEX.
 
 - Bound PNG canvas dimensions and account estimated decoded canvas size for scene images, including PNG embedded in TEX textures.
