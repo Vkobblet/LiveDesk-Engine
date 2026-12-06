@@ -126,13 +126,17 @@ internal sealed class WallpaperEngine : IDisposable
         StateChanged?.Invoke();
     }
 
-    public void Apply(string target, Wallpaper item, bool manual = true)
+    public bool Apply(string target, Wallpaper item, bool manual = true)
     {
         if (!item.CanApply) throw new InvalidOperationException(item.CompatibilityNotice);
-        var assignments = store.Settings.Assignments;
-        if (target == Store.Span) assignments.Clear();
-        else assignments.Remove(Store.Span);
-        assignments[target] = item.Id;
+        var connectedDisplays = manual && target != Store.Span
+            ? Forms.Screen.AllScreens.Select(screen => screen.DeviceName)
+            : null;
+        if (!DesktopAssignments.TrySet(store.Settings.Assignments, target, item.Id, connectedDisplays))
+        {
+            sceneLog.Write($"Назначение не изменено: экран {target} недоступен.");
+            return false;
+        }
         store.Save();
         if (manual || !retryBlocked) stage = "Назначение сохранено. Проверяю создание окна и загрузку.";
         sceneLog.Write($"Назначены {item.Name} ({item.Kind}), экран {target}.");
@@ -146,6 +150,7 @@ internal sealed class WallpaperEngine : IDisposable
         }
         Invalidate();
         StateChanged?.Invoke();
+        return true;
     }
 
     public void Clear(string? target = null)

@@ -269,7 +269,7 @@ public partial class MainWindow : Window
                 ReportApplySelectionError(T("Сначала выберите экран.", "Select a display first."));
                 return;
             }
-            engine.Apply(target.Key, selected);
+            if (!TryApplyWallpaper(target.Key, selected)) return;
             nextTarget = target.Key;
             Say(T("Проверяю вывод обоев на экран", "Checking wallpaper output") + " · " + target);
         }, true));
@@ -490,8 +490,12 @@ public partial class MainWindow : Window
         var displays = DisplayChoice();
         vsThemes = new VsThemesView(this, store, importer, displays, item =>
         {
-            if (displays.SelectedItem is not DisplayChoiceItem target) return;
-            engine.Apply(target.Key, item);
+            if (displays.SelectedItem is not DisplayChoiceItem target)
+            {
+                ReportApplySelectionError(T("Сначала выберите экран.", "Select a display first."));
+                return;
+            }
+            if (!TryApplyWallpaper(target.Key, item)) return;
             nextTarget = target.Key;
             Say(item.PartialScene ? item.CompatibilityNotice : "Проверяю вывод обоев на экран · " + target);
         });
@@ -521,8 +525,15 @@ public partial class MainWindow : Window
         store.Settings.Assignments.TryGetValue(target, out var current);
         int index = Array.FindIndex(items, item => item.Id == current);
         var item = items[(index + 1) % items.Length];
-        engine.Apply(target, item);
-        Say(item.Name);
+        if (TryApplyWallpaper(target, item)) Say(item.Name);
+    }
+
+    private bool TryApplyWallpaper(string target, Wallpaper item)
+    {
+        if (engine.Apply(target, item)) return true;
+        Say(T("Выбранный экран отключён. Обновите список экранов или выберите другой экран.",
+            "The selected display is disconnected. Refresh the display list or select another display."));
+        return false;
     }
 
     private void ReportApplySelectionError(string message)
@@ -566,7 +577,7 @@ public partial class MainWindow : Window
                     ReportApplySelectionError(T("Сначала выберите обои для этого экрана.", "Select a wallpaper for this display first."));
                     return;
                 }
-                engine.Apply(target.Key, item);
+                if (!TryApplyWallpaper(target.Key, item)) return;
                 nextTarget = target.Key;
                 Render();
             }, true));

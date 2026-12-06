@@ -5,6 +5,21 @@ namespace LiveDeskEngine.Engine;
 
 internal sealed record DesktopAssignments(Dictionary<string, (Wallpaper Item, Rectangle Bounds)> Outputs, string? Notice)
 {
+    internal static bool TrySet(Dictionary<string, string> saved, string target, string wallpaperId,
+        IEnumerable<string>? connectedDisplays = null)
+    {
+        if (target == Store.Span)
+            saved.Clear();
+        else
+        {
+            if (connectedDisplays is not null && !connectedDisplays.Contains(target)) return false;
+            saved.Remove(Store.Span);
+        }
+
+        saved[target] = wallpaperId;
+        return true;
+    }
+
     internal static DesktopAssignments Resolve(IEnumerable<KeyValuePair<string, string>> saved,
         IReadOnlyDictionary<string, Rectangle> displays, Rectangle span, Func<string, Wallpaper?> find)
     {

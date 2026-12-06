@@ -114,6 +114,18 @@ var restoredDisplay = DesktopAssignments.Resolve(assignments, connected, spannin
 Check(restoredDisplay.Outputs["dock"].Bounds == secondary && assignments.Count == 3, "Reconnecting a display restores its saved wallpaper and negative bounds");
 var spanOnly = DesktopAssignments.Resolve(new Dictionary<string, string> { [Store.Span] = demo.Id }, connected, spanningBounds, _ => demo);
 Check(spanOnly.Outputs[Store.Span].Bounds == spanningBounds && spanOnly.Notice is null, "Spanning assignment preserves virtual screen bounds");
+var manualAssignments = new Dictionary<string, string> { [Store.Span] = demo.Id };
+Check(!DesktopAssignments.TrySet(manualAssignments, "unplugged", "next", connected.Keys) &&
+    manualAssignments.Count == 1 && manualAssignments[Store.Span] == demo.Id,
+    "Applying to an unplugged display preserves the active spanning assignment");
+Check(DesktopAssignments.TrySet(manualAssignments, "primary", "next", connected.Keys) &&
+    manualAssignments.Count == 1 && manualAssignments["primary"] == "next" &&
+    DesktopAssignments.TrySet(manualAssignments, Store.Span, demo.Id, connected.Keys) &&
+    manualAssignments.Count == 1 && manualAssignments[Store.Span] == demo.Id,
+    "Manual assignments still switch between a connected display and spanning");
+Check(DesktopAssignments.TrySet(manualAssignments, "unplugged", "next") &&
+    manualAssignments.Count == 1 && manualAssignments["unplugged"] == "next",
+    "Scheduled assignments can still be saved for a disconnected display");
 var monitors = new[] { (primary, primary with { Height = 1040 }), (secondary, secondary with { Height = 984 }) };
 Check(WallpaperPlayback.Covered(primary, primary, monitors, true, false) &&
     !WallpaperPlayback.Covered(primary, secondary, monitors, true, false) &&
