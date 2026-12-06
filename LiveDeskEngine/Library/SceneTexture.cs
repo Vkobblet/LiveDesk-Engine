@@ -136,7 +136,7 @@ internal static class SceneTexture
         return null;
     }
 
-    // This bounds the PNG/GIF canvas, not animation frame caches or decoder overhead.
+    // Decoded-size accounting is an estimate and excludes decoder overhead.
     internal static void AccountImage(ReadOnlySpan<byte> image, ref long remaining)
     {
         long cost = image.Length;
@@ -159,10 +159,62 @@ internal static class SceneTexture
             uint height = BinaryPrimitives.ReadUInt16LittleEndian(image[8..]);
             if (width is 0 or > 8192 || height is 0 or > 8192 || (long)width * height * 4 > DataLimit)
                 throw new InvalidDataException("Scene GIF dimensions exceed the limit.");
-            cost = Math.Max(cost, (long)width * height * 4);
+            int frames = CountGifFrames(image, width, height);
+            cost = Math.Max(cost, (long)width * height * 4 * frames);
         }
         if (cost > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
         remaining -= cost;
+    }
+
+    private static int CountGifFrames(ReadOnlySpan<byte> image, uint canvasWidth, uint canvasHeight)
+    {
+        int offset = 13, frames = 0;
+        if ((image[10] & 0x80) != 0) offset += 3 << ((image[10] & 7) + 1);
+        if (offset > image.Length) throw new InvalidDataException("Truncated GIF color table.");
+        while (offset < image.Length)
+        {
+            byte kind = image[offset++];
+            if (kind == 0x3b)
+            {
+                if (frames == 0) throw new InvalidDataException("GIF contains no image frames.");
+                return frames;
+            }
+            if (kind == 0x21)
+            {
+                if (offset >= image.Length) throw new InvalidDataException("Truncated GIF extension.");
+                offset++; // Extension label; all following data are length-prefixed sub-blocks.
+                SkipGifBlocks(image, ref offset);
+                continue;
+            }
+            if (kind != 0x2c || image.Length - offset < 9) throw new InvalidDataException("Invalid GIF frame descriptor.");
+            uint left = BinaryPrimitives.ReadUInt16LittleEndian(image[offset..]);
+            uint top = BinaryPrimitives.ReadUInt16LittleEndian(image[(offset + 2)..]);
+            uint width = BinaryPrimitives.ReadUInt16LittleEndian(image[(offset + 4)..]);
+            uint height = BinaryPrimitives.ReadUInt16LittleEndian(image[(offset + 6)..]);
+            byte flags = image[offset + 8];
+            offset += 9;
+            if (width == 0 || height == 0 || left + width > canvasWidth || top + height > canvasHeight)
+                throw new InvalidDataException("GIF frame exceeds its logical canvas.");
+            if (++frames > 1024 || (long)canvasWidth * canvasHeight * 4 * frames > 256L * 1024 * 1024)
+                throw new InvalidDataException("GIF animation exceeds the frame budget.");
+            if ((flags & 0x80) != 0) offset += 3 << ((flags & 7) + 1);
+            if (offset >= image.Length) throw new InvalidDataException("Truncated GIF image data.");
+            offset++; // LZW minimum code size.
+            SkipGifBlocks(image, ref offset);
+        }
+        throw new InvalidDataException("GIF trailer is missing.");
+    }
+
+    private static void SkipGifBlocks(ReadOnlySpan<byte> image, ref int offset)
+    {
+        while (offset < image.Length)
+        {
+            int size = image[offset++];
+            if (size == 0) return;
+            if (size > image.Length - offset) throw new InvalidDataException("Truncated GIF data block.");
+            offset += size;
+        }
+        throw new InvalidDataException("Truncated GIF data blocks.");
     }
 
     private static string Tag(BinaryReader input)

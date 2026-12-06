@@ -92,6 +92,48 @@ internal static class SceneSmoke
         var convertedGif = SceneTexture.Convert(MakeEmbeddedImageTexture(gif), validGifOutput, ref validGifBudget);
         Check(convertedGif.Extension == ".gif" && validGifBudget == 0 && File.ReadAllBytes(validGifOutput + ".gif").SequenceEqual(gif),
             "TEX embedded valid GIF is preserved and charged to the scene budget");
+        int frameStart = Array.IndexOf(gif, (byte)0x2c);
+        byte[] frame = gif[frameStart..^1];
+        byte[] twoFrames = [.. gif[..^1], .. frame, 0x3b];
+        long animationBudget = twoFrames.Length;
+        SceneTexture.AccountImage(twoFrames, ref animationBudget);
+        Check(animationBudget == 0, "Two-frame GIF is accepted and charged to scene budget");
+        byte[] largerAnimation = (byte[])twoFrames.Clone();
+        BinaryPrimitives.WriteUInt16LittleEndian(largerAnimation.AsSpan(6), 100);
+        BinaryPrimitives.WriteUInt16LittleEndian(largerAnimation.AsSpan(8), 100);
+        long animationCanvasBudget = 80_000;
+        SceneTexture.AccountImage(largerAnimation, ref animationCanvasBudget);
+        Check(animationCanvasBudget == 0, "GIF budget accounts for a full logical canvas per frame");
+        byte[] outsideCanvas = (byte[])gif.Clone();
+        BinaryPrimitives.WriteUInt16LittleEndian(outsideCanvas.AsSpan(frameStart + 5), 2);
+        try
+        {
+            SceneTexture.AccountImage(outsideCanvas, ref oversizedBudget);
+            throw new Exception("GIF frame outside canvas was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF rejects frame rectangles exceeding logical canvas"); }
+        byte[] manyFrames = [.. gif[..^1], .. Enumerable.Range(0, 1024).SelectMany(_ => frame), 0x3b];
+        try
+        {
+            SceneTexture.AccountImage(manyFrames, ref oversizedBudget);
+            throw new Exception("GIF exceeded frame count budget.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF rejects more than 1024 frames"); }
+        byte[] fiveLargeFrames = [.. gif[..^1], .. Enumerable.Range(0, 4).SelectMany(_ => frame), 0x3b];
+        BinaryPrimitives.WriteUInt16LittleEndian(fiveLargeFrames.AsSpan(6), 4096);
+        BinaryPrimitives.WriteUInt16LittleEndian(fiveLargeFrames.AsSpan(8), 4096);
+        try
+        {
+            SceneTexture.AccountImage(fiveLargeFrames, ref oversizedBudget);
+            throw new Exception("GIF exceeded decoded frame budget.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF rejects animations above 256 MiB estimated canvas storage"); }
+        try
+        {
+            SceneTexture.AccountImage(gif.AsSpan(0, gif.Length - 2), ref oversizedBudget);
+            throw new Exception("Truncated GIF data was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF rejects truncated sub-blocks or missing trailer"); }
 
         string audioRoot = Path.Combine(directory, "audio-budget");
         Directory.CreateDirectory(audioRoot);
