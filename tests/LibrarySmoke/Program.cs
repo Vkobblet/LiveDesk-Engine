@@ -18,6 +18,15 @@ static async Task Reject(Func<Task> action, string description)
     Check(false, description);
 }
 
+var recovery = new RendererRecoveryBudget();
+var firstRenderer = new object();
+Check(!recovery.RecordFailure(firstRenderer) && !recovery.RecordFailure(firstRenderer) && recovery.Failures == 1,
+    "Repeated observation of one failed renderer consumes one recovery attempt");
+Check(!recovery.RecordFailure(new object()) && recovery.RecordFailure(new object()) && recovery.Failures == 3,
+    "Three distinct renderer failures exhaust automatic recovery even after successful starts");
+recovery.Reset();
+Check(recovery.Failures == 0 && !recovery.RecordFailure(new object()), "Manual recovery resets the renderer failure budget");
+
 for (int cycle = 0; cycle < 100; cycle++)
 {
     if (WallpaperPlayback.ForOutput(false, false, true, false, false, false) != new WallpaperPlayback(true, false) ||

@@ -40,6 +40,7 @@ internal sealed class WallpaperEngine : IDisposable
     private bool disposed;
     private bool dirty = true;
     private int synchronizationFailures;
+    private readonly RendererRecoveryBudget rendererRecovery = new();
     private bool retryBlocked;
     private const int MaximumSynchronizationAttempts = 3;
     private bool locked;
@@ -125,7 +126,7 @@ internal sealed class WallpaperEngine : IDisposable
         StateChanged?.Invoke();
     }
 
-    public void Apply(string target, Wallpaper item)
+    public void Apply(string target, Wallpaper item, bool manual = true)
     {
         if (!item.CanApply) throw new InvalidOperationException(item.CompatibilityNotice);
         var assignments = store.Settings.Assignments;
@@ -133,12 +134,16 @@ internal sealed class WallpaperEngine : IDisposable
         else assignments.Remove(Store.Span);
         assignments[target] = item.Id;
         store.Save();
-        stage = "Назначение сохранено. Проверяю создание окна и загрузку.";
+        if (manual || !retryBlocked) stage = "Назначение сохранено. Проверяю создание окна и загрузку.";
         sceneLog.Write($"Назначены {item.Name} ({item.Kind}), экран {target}.");
-        lastError = null;
-        synchronizationFailures = 0;
-        retryBlocked = false;
-        dirty = false;
+        if (manual)
+        {
+            lastError = null;
+            synchronizationFailures = 0;
+            rendererRecovery.Reset();
+            retryBlocked = false;
+            dirty = false;
+        }
         Invalidate();
         StateChanged?.Invoke();
     }
@@ -149,6 +154,7 @@ internal sealed class WallpaperEngine : IDisposable
         else store.Settings.Assignments.Remove(target);
         store.Save();
         synchronizationFailures = 0;
+        rendererRecovery.Reset();
         retryBlocked = false;
         lastError = null;
         stage = "Назначение обоев снято.";
@@ -329,9 +335,27 @@ internal sealed class WallpaperEngine : IDisposable
         if (retryBlocked) return;
         foreach (var output in outputs.Values)
         {
-            if (output.Surface.Failed || !Desktop.IsWindow(output.Handle))
+            if (output.Surface.Failed)
             {
                 if (output.Surface.Failure is { } failure) PublishError(failure);
+                int previousFailures = rendererRecovery.Failures;
+                bool exhausted = rendererRecovery.RecordFailure(output.Surface);
+                if (rendererRecovery.Failures != previousFailures)
+                    sceneLog.Write($"Отказ рендерера {output.Id}: {rendererRecovery.Failures}/{RendererRecoveryBudget.MaximumFailures}.");
+                if (exhausted)
+                {
+                    dirty = false;
+                    retryBlocked = true;
+                    stage = $"Автоматическое восстановление остановлено после {RendererRecoveryBudget.MaximumFailures} отказов рендерера. Нажмите «Применить» или «Перезапустить движок» для новой попытки.";
+                    sceneLog.Write(stage);
+                    PublishError(stage);
+                    return;
+                }
+                Invalidate();
+                continue;
+            }
+            if (!Desktop.IsWindow(output.Handle))
+            {
                 Invalidate();
                 continue;
             }
@@ -474,6 +498,7 @@ internal sealed class WallpaperEngine : IDisposable
             "WebView2: " + browser,
             "Движок: " + stage,
             $"Повторные попытки синхронизации: {synchronizationFailures}/{MaximumSynchronizationAttempts}; автоматический повтор заблокирован={retryBlocked}.",
+            $"Отказы рендерера: {rendererRecovery.Failures}/{RendererRecoveryBudget.MaximumFailures} с последнего ручного сброса.",
             hostDetails,
             DesktopSystem.AnimationStatus(),
             DesktopSystem.ConcurrentWallpapers(),
@@ -494,6 +519,7 @@ internal sealed class WallpaperEngine : IDisposable
         restartDesktop = true;
         lastError = null;
         synchronizationFailures = 0;
+        rendererRecovery.Reset();
         retryBlocked = false;
         dirty = false;
         Invalidate();
@@ -505,6 +531,7 @@ internal sealed class WallpaperEngine : IDisposable
         acceptanceTest = active;
         testAssignment = null;
         synchronizationFailures = 0;
+        rendererRecovery.Reset();
         retryBlocked = false;
         dirty = false;
         Invalidate();
@@ -516,6 +543,7 @@ internal sealed class WallpaperEngine : IDisposable
         testAssignment = (target, item);
         lastError = null;
         synchronizationFailures = 0;
+        rendererRecovery.Reset();
         retryBlocked = false;
         dirty = false;
         Invalidate();
@@ -605,7 +633,7 @@ internal sealed class WallpaperEngine : IDisposable
             if (activeSchedules.TryGetValue(target, out var current) && current == key) continue;
             if (store.List().FirstOrDefault(item => item.Id == selection.Id && item.CanApply) is { } wallpaper)
             {
-                Apply(target, wallpaper);
+                Apply(target, wallpaper, manual: false);
                 activeSchedules[target] = key;
             }
         }
