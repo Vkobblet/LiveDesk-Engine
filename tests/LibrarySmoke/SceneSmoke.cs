@@ -46,6 +46,43 @@ internal static class SceneSmoke
         }
         catch (InvalidDataException) { Check(!File.Exists(embeddedOutput + ".png"), "TEX embedded PNG dimensions are checked before writing"); }
 
+        // A minimal frame header exercises bounded marker parsing without decoding the payload.
+        byte[] jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0xff, 0xd9,
+            0xff, 0xc0, 0, 11, 8, 0, 100, 0, 100, 1, 1, 0x11, 0];
+        long jpegBudget = 80_000;
+        SceneTexture.AccountImage(jpeg, ref jpegBudget);
+        Check(jpegBudget == 0, "JPEG scene budget accounts for decoded frame dimensions");
+        byte[] progressiveJpeg = (byte[])jpeg.Clone();
+        progressiveJpeg[9] = 0xc2;
+        long progressiveBudget = 80_000;
+        SceneTexture.AccountImage(progressiveJpeg, ref progressiveBudget);
+        Check(progressiveBudget == 0, "Progressive JPEG frame dimensions count against the scene budget");
+        long insufficientJpegBudget = 79_999;
+        try
+        {
+            SceneTexture.AccountImage(jpeg, ref insufficientJpegBudget);
+            throw new Exception("JPEG exceeded the scene budget.");
+        }
+        catch (InvalidDataException) { Check(true, "JPEG scene rejects aggregate budget exhaustion"); }
+        byte[] largeJpeg = (byte[])jpeg.Clone();
+        BinaryPrimitives.WriteUInt16BigEndian(largeJpeg.AsSpan(15), 8193);
+        try
+        {
+            SceneTexture.AccountImage(largeJpeg, ref oversizedBudget);
+            throw new Exception("Oversized JPEG was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "JPEG scene rejects oversized frame dimensions"); }
+        try
+        {
+            SceneTexture.AccountImage(jpeg.AsSpan(0, 12), ref oversizedBudget);
+            throw new Exception("Truncated JPEG frame was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "JPEG scene rejects truncated frame headers"); }
+        byte[] realJpeg = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Wallpapers", "orbital", "poster.jpg"));
+        long realJpegBudget = 128L * 1024 * 1024;
+        SceneTexture.AccountImage(realJpeg, ref realJpegBudget);
+        Check(realJpegBudget < 128L * 1024 * 1024, "A real bundled JPEG passes scene header accounting");
+
         byte[] gif = Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
         byte[] expandedGif = (byte[])gif.Clone();
         BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(6), 4096);

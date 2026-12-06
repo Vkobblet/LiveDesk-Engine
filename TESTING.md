@@ -122,3 +122,7 @@ Linux: self-contained publish win-x64, LibrarySmoke, четыре JavaScript-н�
 ## 2026-12-06 · повтор Windows CI
 
 Windows Actions run 47643862360 attempt 2 на SHA 83149b9 прошёл, включая оба Workshop viewport. Runs 47647100857 и 47647093614 на SHA 294a401 прошли с диагностикой таймаута. Реальный рабочий стол и GPU не проверялись. Исходный таймаут не воспроизведён, причина неизвестна.
+
+## 2026-12-06 · JPEG в сценах
+
+LibrarySmoke на Linux проверил ограничения и учёт baseline и progressive JPEG, повреждённые размеры и имеющийся JPEG. Windows-targeted Release сборка прошла. Windows WebView2 не проверялся.

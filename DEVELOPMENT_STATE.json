@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-06T12:22:54.595260+00:00",
+  "updated_at": "2026-12-06T12:24:50.003771+00:00",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Continue security and Windows runtime audit",
+  "active_task": "Audit WebP/APNG and non-scene image limits",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -44,7 +44,8 @@
     "Reuse OBJ WebGL textures and decoded images across material groups",
     "Bound PNG canvas dimensions and estimate decoded canvas budget for scene images including embedded TEX PNG",
     "Bound GIF logical canvas dimensions and budget in scenes including embedded TEX GIF",
-    "Validate scene GIF frame rectangles, block structure and estimated animation budgets"
+    "Validate scene GIF frame rectangles, block structure and estimated animation budgets",
+    "Bound JPEG scene dimensions and estimated decoded canvas budget"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -62,10 +63,10 @@
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux before push, 0 warnings",
-    "automated_tests": "LibrarySmoke passed before push",
+    "build": "Windows-targeted Release build passed on Linux after JPEG scene changes",
+    "automated_tests": "LibrarySmoke passed baseline/progressive JPEG headers, dimensions, budget and bundled JPEG",
     "browser_visual": "2026-12-06: local full Chromium/SwiftShader pass; Windows run 47643856820 passed for same SHA 83149b9, including both Workshop viewports; failed PR run 47643862360 rerun attempt 2 in progress",
-    "windows_desktop": "Not run; Windows CI browser tests are not interactive desktop acceptance",
+    "windows_desktop": "Not run; real Windows desktop unavailable",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
@@ -83,10 +84,11 @@
     "OBJ texture reuse does not bound decoded image dimensions or aggregate decoded memory; GPU resource savings have not been benchmarked",
     "PNG scene canvas accounting estimates up to 8 bytes per pixel, not decoder overhead or APNG frame caches; JPEG, GIF, WebP and non-scene imports lack equivalent decoded-size accounting",
     "GIF scene frame memory is conservatively estimated as full RGBA canvases, capped at 1024 frames and 256 MiB; valid larger animations may be rejected and decoder overhead remains unbounded",
-    "Intermittent scene-workshop Windows CI timeout root cause remains unconfirmed; rerun and subsequent diagnostic commit passed. Original failed-run artifact returned HTTP 403."
+    "Intermittent scene-workshop Windows CI timeout root cause remains unconfirmed; rerun and subsequent diagnostic commit passed. Original failed-run artifact returned HTTP 403.",
+    "Scene JPEG frame dimensions are bounded, but decoder overhead and JPEG files with deferred height (DNL) are unsupported; WebP/APNG and non-scene image imports still require decoded-size limits"
   ],
   "stop_reason": "Windows CI rerun and diagnostic commit passed; interactive acceptance pending",
-  "next_action": "Check new head CI, audit decoded image limits; validate desktop and WebView2 on Windows",
+  "next_action": "Review new PR CI, audit WebP/APNG decoded size, and perform Windows desktop acceptance when available",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

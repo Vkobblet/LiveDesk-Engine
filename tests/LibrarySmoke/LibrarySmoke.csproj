@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../../LiveDeskEngine/Wallpapers/orbital/poster.jpg" Link="Wallpapers/orbital/poster.jpg" CopyToOutputDirectory="PreserveNewest"/>
     <Compile Include="../../LiveDeskEngine/Views/ExclusiveOperation.cs" Link="Views/ExclusiveOperation.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/DesktopAssignments.cs" Link="Engine/DesktopAssignments.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/WallpaperPlayback.cs" Link="Engine/WallpaperPlayback.cs"/>

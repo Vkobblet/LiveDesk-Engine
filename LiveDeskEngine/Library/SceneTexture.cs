@@ -162,8 +162,42 @@ internal static class SceneTexture
             int frames = CountGifFrames(image, width, height);
             cost = Math.Max(cost, (long)width * height * 4 * frames);
         }
+        else if (image.StartsWith(new byte[] { 255, 216, 255 }))
+        {
+            var (width, height) = JpegDimensions(image);
+            if (width is 0 or > 8192 || height is 0 or > 8192 || (long)width * height * 4 > DataLimit)
+                throw new InvalidDataException("Scene JPEG dimensions exceed the limit.");
+            cost = Math.Max(cost, (long)width * height * 8);
+        }
         if (cost > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
         remaining -= cost;
+    }
+
+    private static (int Width, int Height) JpegDimensions(ReadOnlySpan<byte> image)
+    {
+        int offset = 2;
+        while (offset < image.Length)
+        {
+            if (image[offset++] != 0xff) throw new InvalidDataException("Invalid JPEG marker.");
+            while (offset < image.Length && image[offset] == 0xff) offset++;
+            if (offset >= image.Length) break;
+            byte marker = image[offset++];
+            if (marker is 0xd9 or 0xda or 0x00) break;
+            if (marker is 0xd8 or 0x01 or >= 0xd0 and <= 0xd7) continue;
+            if (image.Length - offset < 2) break;
+            int length = BinaryPrimitives.ReadUInt16BigEndian(image[offset..]);
+            if (length < 2 || length > image.Length - offset) break;
+            if (marker is >= 0xc0 and <= 0xcf && marker is not (0xc4 or 0xc8 or 0xcc))
+            {
+                if (length < 8) break;
+                int components = image[offset + 7];
+                if (components == 0 || length != 8 + 3 * components) break;
+                return (BinaryPrimitives.ReadUInt16BigEndian(image[(offset + 5)..]),
+                    BinaryPrimitives.ReadUInt16BigEndian(image[(offset + 3)..]));
+            }
+            offset += length;
+        }
+        throw new InvalidDataException("Invalid or unsupported JPEG frame header in scene image.");
     }
 
     private static int CountGifFrames(ReadOnlySpan<byte> image, uint canvasWidth, uint canvasHeight)
