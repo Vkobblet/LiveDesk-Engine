@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bound WebP canvas dimensions and animation resource usage in scene imports.
+
 - Bound JPEG scene image dimensions and estimated decoded canvas usage.
 
 - Validate GIF scene frame bounds and block structure, and limit frame count and estimated animation memory.

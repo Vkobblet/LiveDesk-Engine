@@ -169,8 +169,109 @@ internal static class SceneTexture
                 throw new InvalidDataException("Scene JPEG dimensions exceed the limit.");
             cost = Math.Max(cost, (long)width * height * 8);
         }
+        else if (image.Length >= 12 && image.StartsWith("RIFF"u8) && image[8..].StartsWith("WEBP"u8))
+        {
+            cost = Math.Max(cost, WebpDecodedCost(image));
+        }
         if (cost > remaining) throw new InvalidDataException("Scene images exceed the size limit.");
         remaining -= cost;
+    }
+
+    private static long WebpDecodedCost(ReadOnlySpan<byte> image)
+    {
+        if (BinaryPrimitives.ReadUInt32LittleEndian(image[4..]) != image.Length - 8)
+            throw new InvalidDataException("Invalid WebP container size.");
+
+        int width = 0, height = 0, frames = 0;
+        bool extended = false, animated = false, hasImage = false;
+        int offset = 12;
+        while (offset < image.Length)
+        {
+            if (image.Length - offset < 8) throw new InvalidDataException("Truncated WebP chunk.");
+            var tag = image.Slice(offset, 4);
+            uint size = BinaryPrimitives.ReadUInt32LittleEndian(image[(offset + 4)..]);
+            int start = offset + 8;
+            long end = start + (long)size + (size & 1);
+            if (end > image.Length) throw new InvalidDataException("Truncated WebP chunk.");
+            var data = image.Slice(start, (int)size);
+
+            if (tag.SequenceEqual("VP8X"u8))
+            {
+                if (offset != 12 || data.Length != 10) throw new InvalidDataException("Invalid WebP extended header.");
+                extended = true;
+                animated = (data[0] & 2) != 0;
+                width = ReadUInt24(data[4..]) + 1;
+                height = ReadUInt24(data[7..]) + 1;
+                CheckWebpDimensions(width, height);
+            }
+            else if (tag.SequenceEqual("VP8 "u8) || tag.SequenceEqual("VP8L"u8))
+            {
+                var (imageWidth, imageHeight) = WebpBitstreamDimensions(tag, data);
+                CheckWebpDimensions(imageWidth, imageHeight);
+                if (hasImage || animated || (extended && (width != imageWidth || height != imageHeight)))
+                    throw new InvalidDataException("WebP image does not match its canvas.");
+                hasImage = true;
+                width = imageWidth;
+                height = imageHeight;
+            }
+            else if (tag.SequenceEqual("ANMF"u8))
+            {
+                if (!animated || data.Length < 16) throw new InvalidDataException("Invalid WebP animation frame.");
+                int left = 2 * ReadUInt24(data), top = 2 * ReadUInt24(data[3..]);
+                int frameWidth = ReadUInt24(data[6..]) + 1, frameHeight = ReadUInt24(data[9..]) + 1;
+                if (left + frameWidth > width || top + frameHeight > height)
+                    throw new InvalidDataException("WebP animation frame exceeds its canvas.");
+                ValidateWebpFrame(data[16..], frameWidth, frameHeight);
+                if (++frames > 1024 || (long)width * height * 4 * frames > 256L * 1024 * 1024)
+                    throw new InvalidDataException("WebP animation exceeds the frame budget.");
+            }
+            offset = (int)end;
+        }
+        if (animated ? frames == 0 : !hasImage) throw new InvalidDataException("WebP contains no image frames.");
+        return (long)width * height * 4 * Math.Max(1, frames);
+    }
+
+    private static void ValidateWebpFrame(ReadOnlySpan<byte> frame, int frameWidth, int frameHeight)
+    {
+        bool foundImage = false;
+        while (!frame.IsEmpty)
+        {
+            if (frame.Length < 8) throw new InvalidDataException("Truncated WebP frame chunk.");
+            var tag = frame[..4];
+            uint size = BinaryPrimitives.ReadUInt32LittleEndian(frame[4..]);
+            long end = 8L + size + (size & 1);
+            if (end > frame.Length) throw new InvalidDataException("Truncated WebP frame chunk.");
+            if (tag.SequenceEqual("VP8 "u8) || tag.SequenceEqual("VP8L"u8))
+            {
+                if (foundImage || WebpBitstreamDimensions(tag, frame.Slice(8, (int)size)) != (frameWidth, frameHeight))
+                    throw new InvalidDataException("WebP image does not match its frame.");
+                foundImage = true;
+            }
+            frame = frame[(int)end..];
+        }
+        if (!foundImage) throw new InvalidDataException("WebP animation frame contains no image.");
+    }
+
+    private static (int Width, int Height) WebpBitstreamDimensions(ReadOnlySpan<byte> tag, ReadOnlySpan<byte> data)
+    {
+        if (tag.SequenceEqual("VP8L"u8) && data.Length >= 5 && data[0] == 0x2f)
+        {
+            uint bits = BinaryPrimitives.ReadUInt32LittleEndian(data[1..]);
+            return (1 + (int)(bits & 0x3fff), 1 + (int)((bits >> 14) & 0x3fff));
+        }
+        if (tag.SequenceEqual("VP8 "u8) && data.Length >= 10 && (data[0] & 1) == 0 &&
+            data[3] == 0x9d && data[4] == 0x01 && data[5] == 0x2a)
+            return (BinaryPrimitives.ReadUInt16LittleEndian(data[6..]) & 0x3fff,
+                BinaryPrimitives.ReadUInt16LittleEndian(data[8..]) & 0x3fff);
+        throw new InvalidDataException("Invalid WebP image header.");
+    }
+
+    private static int ReadUInt24(ReadOnlySpan<byte> data) => data[0] | data[1] << 8 | data[2] << 16;
+
+    private static void CheckWebpDimensions(int width, int height)
+    {
+        if (width is 0 or > 8192 || height is 0 or > 8192 || (long)width * height * 4 > DataLimit)
+            throw new InvalidDataException("Scene WebP dimensions exceed the limit.");
     }
 
     private static (int Width, int Height) JpegDimensions(ReadOnlySpan<byte> image)

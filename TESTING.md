@@ -126,3 +126,7 @@ Windows Actions run 47643862360 attempt 2 на SHA 83149b9 прошёл, вкл�
 ## 2026-12-06 · JPEG в сценах
 
 LibrarySmoke на Linux проверил ограничения и учёт baseline и progressive JPEG, повреждённые размеры и имеющийся JPEG. Windows-targeted Release сборка прошла. Windows WebView2 не проверялся.
+
+## 2026-12-06 · WebP в сценах
+
+LibrarySmoke на Linux прошёл на настоящих lossy, lossless и анимированных WebP. Проверены усечённый контейнер, слишком большой холст, выход кадра за его границу и оценка полного холста на кадр. Windows-targeted Release сборка прошла. Интерактивный Windows не проверялся.

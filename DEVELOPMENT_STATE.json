@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-06T12:24:50.003771+00:00",
+  "updated_at": "2026-12-06T13:02:58.188723+00:00",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Audit WebP/APNG and non-scene image limits",
+  "active_task": "Check WebP scene limits in Windows CI and audit APNG and standalone image paths",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -45,7 +45,8 @@
     "Bound PNG canvas dimensions and estimate decoded canvas budget for scene images including embedded TEX PNG",
     "Bound GIF logical canvas dimensions and budget in scenes including embedded TEX GIF",
     "Validate scene GIF frame rectangles, block structure and estimated animation budgets",
-    "Bound JPEG scene dimensions and estimated decoded canvas budget"
+    "Bound JPEG scene dimensions and estimated decoded canvas budget",
+    "Bound WebP scene canvases, frame rectangles and estimated animation budgets"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -55,22 +56,26 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "294a401",
+  "last_commit": "47d1bf8",
   "modified_files": [
+    "LiveDeskEngine/Library/SceneTexture.cs",
+    "tests/LibrarySmoke/Program.cs",
     "DEVELOPMENT_STATE.json",
     "NEXT_STEPS.md",
-    "PROGRESS.md"
+    "PROGRESS.md",
+    "TESTING.md",
+    "CHANGELOG.md"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux after JPEG scene changes",
-    "automated_tests": "LibrarySmoke passed baseline/progressive JPEG headers, dimensions, budget and bundled JPEG",
+    "build": "Windows-targeted Release build passed on Linux, 0 warnings and 0 errors",
+    "automated_tests": "LibrarySmoke passed on Linux with real WebP fixtures and malformed and over-budget image checks",
     "browser_visual": "2026-12-06: local full Chromium/SwiftShader pass; Windows run 47643856820 passed for same SHA 83149b9, including both Workshop viewports; failed PR run 47643862360 rerun attempt 2 in progress",
     "windows_desktop": "Not run; real Windows desktop unavailable",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "Passed: rerun 47643862360 attempt 2 at SHA 83149b9, including both Workshop viewports; runs 47647100857 and 47647093614 passed at SHA 294a401"
+    "windows_ci": "Both Windows builds passed at 47d1bf8 (47649117297 and 47649122741); new WebP commit requires separate validation"
   },
   "known_issues": [
     "Scheduled execution on 2026-12-06 accessed the requested shared checkout and acquired its lock; future scheduled executions are not guaranteed",
@@ -87,8 +92,8 @@
     "Intermittent scene-workshop Windows CI timeout root cause remains unconfirmed; rerun and subsequent diagnostic commit passed. Original failed-run artifact returned HTTP 403.",
     "Scene JPEG frame dimensions are bounded, but decoder overhead and JPEG files with deferred height (DNL) are unsupported; WebP/APNG and non-scene image imports still require decoded-size limits"
   ],
-  "stop_reason": "Windows CI rerun and diagnostic commit passed; interactive acceptance pending",
-  "next_action": "Review new PR CI, audit WebP/APNG decoded size, and perform Windows desktop acceptance when available",
+  "stop_reason": "WebP scene limits verified on Linux; interactive Windows acceptance unavailable",
+  "next_action": "Check PR 41 for the WebP commit, audit APNG and standalone imports, and run interactive Windows acceptance when available",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

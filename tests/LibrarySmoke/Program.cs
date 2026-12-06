@@ -274,6 +274,30 @@ try
         if (!string.IsNullOrWhiteSpace(visualFixtures))
             File.Copy(lossyWebp.File, Path.Combine(visualFixtures, "standalone-lossy.webp"), overwrite: true);
         byte[] animatedWebpBytes = Convert.FromBase64String("UklGRogAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GKgAAAAAAAAAAAAEAAAEAAHgAAAJWUDhMEQAAAC8BQAAAB1CKwtej/4GI6H8AAEFOTUYqAAAAAAAAAAAAAQAAAQAAeAAAAFZQOEwRAAAALwFAAAAHUJRSFL7/gYjofwAA");
+        long sceneWebpBudget = 4096;
+        foreach (byte[] image in new[] { webpBytes, lossyWebpBytes, animatedWebpBytes })
+            SceneTexture.AccountImage(image, ref sceneWebpBudget);
+        Check(sceneWebpBudget == 4096 - webpBytes.Length - lossyWebpBytes.Length - animatedWebpBytes.Length,
+            "Scene budget accepts real lossy, lossless and animated WebP");
+        byte[] wideWebp = (byte[])animatedWebpBytes.Clone();
+        wideWebp[25] = 0x20;
+        await Reject(() => AccountSceneImage(wideWebp), "Rejects an oversized WebP canvas");
+        byte[] invalidFrame = (byte[])animatedWebpBytes.Clone();
+        invalidFrame[52] = 1;
+        await Reject(() => AccountSceneImage(invalidFrame), "Rejects a WebP animation frame extending beyond the canvas");
+        await Reject(() => AccountSceneImage(animatedWebpBytes[..^1]), "Rejects a truncated WebP container");
+        byte[] largerWebp = (byte[])animatedWebpBytes.Clone();
+        largerWebp[24] = largerWebp[27] = 99;
+        long largerWebpBudget = 80_000;
+        SceneTexture.AccountImage(largerWebp, ref largerWebpBudget);
+        Check(largerWebpBudget == 0, "WebP scene budget accounts for a full canvas per animation frame");
+
+        static Task AccountSceneImage(byte[] image)
+        {
+            long budget = long.MaxValue;
+            SceneTexture.AccountImage(image, ref budget);
+            return Task.CompletedTask;
+        }
         string animatedWebpPath = Path.Combine(sandbox, "animated.webp");
         await File.WriteAllBytesAsync(animatedWebpPath, animatedWebpBytes);
         Wallpaper animatedWebp = await importer.Import(animatedWebpPath);
