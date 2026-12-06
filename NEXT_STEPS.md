@@ -27,3 +27,5 @@ LibrarySmoke проверяет выход из ожидания и очистк
 Предварительная portable-сборка для демонстрации находится в dist/LiveDeskEngine-audit-preview-win-x64.zip. Нужен установленный WebView2 Runtime. Проверьте итог /tmp/livedesk-presentation-render.log и обязательно выполните приёмку рабочего стола Windows; изменения требуют согласования с открытыми PR.
 
 Полный браузерный прогон Chromium/SwiftShader завершён успешно. Первым следующим шагом проверить демонстрационную сборку на реальном рабочем столе Windows по TESTING.md.
+
+Черновик PR #41 открыт из fix/import-validation в main. Проверьте CI и согласуйте пересечения с PR #14, #21, #22 и #40. Windows desktop acceptance остаётся обязательной перед заявлением о стабильности.
