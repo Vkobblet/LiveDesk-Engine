@@ -18,12 +18,69 @@ static async Task Reject(Func<Task> action, string description)
     Check(false, description);
 }
 
+if (args is ["--benchmark-library"])
+{
+    LibraryLookupBenchmark.Run();
+    return;
+}
+
+int cleanupCount = 0;
+using (var editor = new LiveDeskEngine.Views.ExclusiveOperation(() => cleanupCount++))
+{
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var sawCancel = false;
+    var active = editor.Run(async token =>
+    {
+        using var registration = token.Register(() => sawCancel = true);
+        await gate.Task;
+        token.ThrowIfCancellationRequested();
+    });
+    await editor.Run(_ => throw new Exception("Overlapping editor command ran"));
+    editor.Dispose();
+    var drained = editor.WhenIdle;
+    Check(!drained.IsCompleted, "Shutdown keeps the dispatcher and database available to pending cleanup");
+    Check(sawCancel && cleanupCount == 0, "Editor close cancels the command and preserves its workspace until the last writer exits");
+    gate.SetResult();
+    await Task.WhenAll(active, drained);
+    await editor.Run(_ => throw new Exception("Closed editor accepted a command"));
+}
+Check(cleanupCount == 1, "Editor cleans its workspace once after cancellation");
+
+int faultCleanupCount = 0;
+using (var operation = new LiveDeskEngine.Views.ExclusiveOperation(() => faultCleanupCount++))
+{
+    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var running = operation.Run(async _ =>
+    {
+        await gate.Task;
+        throw new InvalidOperationException("synthetic background failure");
+    });
+    operation.Dispose();
+    Task drained = operation.WhenIdle;
+    Check(!drained.IsCompleted, "Faulting operation remains tracked until it exits");
+    gate.SetResult();
+    try
+    {
+        await running;
+        throw new Exception("Background failure was suppressed.");
+    }
+    catch (InvalidOperationException error) when (error.Message == "synthetic background failure") { }
+    await drained;
+    Check(faultCleanupCount == 1, "Faulting operation releases the shutdown wait and cleans up once");
+}
+
 var recovery = new RendererRecoveryBudget();
 var firstRenderer = new object();
 Check(!recovery.RecordFailure(firstRenderer) && !recovery.RecordFailure(firstRenderer) && recovery.Failures == 1,
     "Repeated observation of one failed renderer consumes one recovery attempt");
 Check(!recovery.RecordFailure(new object()) && recovery.RecordFailure(new object()) && recovery.Failures == 3,
     "Three distinct renderer failures exhaust automatic recovery even after successful starts");
+recovery.Reset();
+var releasedRenderer = RecordTemporaryFailure(recovery);
+GC.Collect();
+GC.WaitForPendingFinalizers();
+GC.Collect();
+Check(!releasedRenderer.IsAlive && recovery.Failures == 1, "Closed renderers can be collected without resetting the crash budget");
 recovery.Reset();
 Check(recovery.Failures == 0 && !recovery.RecordFailure(new object()), "Manual recovery resets the renderer failure budget");
 
@@ -46,6 +103,17 @@ Check(!WallpaperPlayback.DesktopOwnerChanged(73, 73) && !WallpaperPlayback.Deskt
 var primary = new Rectangle(0, 0, 1920, 1080);
 var secondary = new Rectangle(-1280, 0, 1280, 1024);
 var spanningBounds = Rectangle.Union(primary, secondary);
+var demo = new Wallpaper("scene", "Scene", "Space", "index.html", true, false);
+var assignments = new Dictionary<string, string> { ["dock"] = demo.Id, ["primary"] = demo.Id, ["missing"] = "deleted" };
+var connected = new Dictionary<string, Rectangle> { ["primary"] = primary, ["missing"] = secondary };
+var partial = DesktopAssignments.Resolve(assignments, connected, spanningBounds, id => id == demo.Id ? demo : null);
+Check(partial.Outputs.Count == 1 && partial.Outputs["primary"].Bounds == primary &&
+    partial.Notice!.Contains("dock") && partial.Notice.Contains("deleted"), "Disconnected and missing assignments leave the valid monitor active with diagnostics");
+connected["dock"] = secondary;
+var restoredDisplay = DesktopAssignments.Resolve(assignments, connected, spanningBounds, id => id == demo.Id ? demo : null);
+Check(restoredDisplay.Outputs["dock"].Bounds == secondary && assignments.Count == 3, "Reconnecting a display restores its saved wallpaper and negative bounds");
+var spanOnly = DesktopAssignments.Resolve(new Dictionary<string, string> { [Store.Span] = demo.Id }, connected, spanningBounds, _ => demo);
+Check(spanOnly.Outputs[Store.Span].Bounds == spanningBounds && spanOnly.Notice is null, "Spanning assignment preserves virtual screen bounds");
 var monitors = new[] { (primary, primary with { Height = 1040 }), (secondary, secondary with { Height = 984 }) };
 Check(WallpaperPlayback.Covered(primary, primary, monitors, true, false) &&
     !WallpaperPlayback.Covered(primary, secondary, monitors, true, false) &&
@@ -65,9 +133,6 @@ using (var shortManifest = new MemoryStream(new byte[11]))
 using (var exactManifest = new MemoryStream(new byte[12]))
     Check(ArchiveFiles.ReadManifest(exactManifest, 12) is not null, "Manifest inspection accepts the declared size");
 
-string marker = Path.Combine(AppContext.BaseDirectory, "portable.flag");
-if (File.Exists(marker)) throw new InvalidOperationException("Test marker already exists.");
-File.WriteAllText(marker, "");
 string sandbox = Path.Combine(Path.GetTempPath(), "livedesk-smoke-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(sandbox);
 
@@ -102,7 +167,7 @@ try
         Check(File.ReadAllBytes(copyPath).SequenceEqual(existingCopy), "Bounded copy preserves an existing destination");
     }
     string id;
-    using (var store = new Store())
+    using (var store = new Store(Path.Combine(sandbox, "Data")))
     {
         Check(store.List().Count == 8, "SQLite creates the bundled catalog");
         var importer = new Importer(store);
@@ -233,9 +298,10 @@ try
         if (!string.IsNullOrWhiteSpace(visualFixtures))
             File.Copy(bmp.File, Path.Combine(visualFixtures, "standalone.bmp"), overwrite: true);
     }
-    using (var restored = new Store())
+    using (var restored = new Store(Path.Combine(sandbox, "Data")))
     {
         var item = restored.List().Single(value => value.Id == id);
+        Check(restored.Find(id) == item && restored.Find("missing") is null, "Indexed lookup restores full metadata and handles missing IDs");
         Check(item.Favorite && item.Category == "Nature" && File.Exists(item.File), "SQLite restores library metadata");
         Check(restored.Settings.Assignments["display"] == id, "SQLite restores monitor assignments");
     }
@@ -256,9 +322,15 @@ try
 finally
 {
     Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-    File.Delete(marker);
     Directory.Delete(sandbox, true);
-    Directory.Delete(Path.Combine(AppContext.BaseDirectory, "Data"), true);
+}
+
+[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+static WeakReference RecordTemporaryFailure(RendererRecoveryBudget budget)
+{
+    var renderer = new object();
+    budget.RecordFailure(renderer);
+    return new WeakReference(renderer);
 }
 
 internal sealed class CancelOnSecondReadStream(byte[] data, CancellationTokenSource cancellation) : MemoryStream(data)

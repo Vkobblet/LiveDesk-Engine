@@ -272,8 +272,8 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         finally { if (created) File.Delete(temporary); }
     }
 
-    public Task<Wallpaper> Stage(string name, Func<string, Task<string>> write) =>
-        Stage(name, async directory => new ImportResult(await write(directory)), CancellationToken.None);
+    public Task<Wallpaper> Stage(string name, Func<string, Task<string>> write, CancellationToken token = default) =>
+        Stage(name, async directory => new ImportResult(await write(directory)), token);
 
     private async Task<Wallpaper> Stage(string name, Func<string, Task<ImportResult>> write, CancellationToken token)
     {
@@ -310,8 +310,8 @@ public sealed class Importer(Store store, Func<string, string, CancellationToken
         }
     }
 
-    internal static Task Extract(string path, string directory) =>
-        ArchiveFiles.Extract(path, directory, allowWallpaperProjects: false, CancellationToken.None);
+    internal static Task Extract(string path, string directory, CancellationToken token) =>
+        Task.Run(() => ArchiveFiles.Extract(path, directory, allowWallpaperProjects: false, token), token);
 
     public static async Task<long> CopyBounded(Stream source, string destination, long limit, CancellationToken token,
         Action<long>? progress = null, uint? expectedCrc = null)

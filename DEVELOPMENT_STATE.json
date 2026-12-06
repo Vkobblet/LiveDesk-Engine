@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-06T05:27:13.801551+00:00",
+  "updated_at": "2026-12-06T11:02:47.971502+00:00",
   "stage": "P0 Windows acceptance and import security",
-  "active_task": "Audit other image formats and Windows acceptance",
+  "active_task": "Windows acceptance for demonstration build",
   "completed_tasks": [
     "Bound preliminary manifest reads",
     "Create hourly automation",
@@ -54,22 +54,29 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "a876162",
+  "last_commit": "7631635",
   "modified_files": [
-    "CHANGELOG.md",
-    "DEVELOPMENT_STATE.json",
-    "NEXT_STEPS.md",
-    "PROGRESS.md",
-    "TESTING.md"
+    " M LiveDeskEngine/Engine/RendererRecoveryBudget.cs",
+    " M LiveDeskEngine/Engine/WallpaperEngine.cs",
+    " M LiveDeskEngine/Library/Importer.cs",
+    " M LiveDeskEngine/Library/Store.cs",
+    " M LiveDeskEngine/MainWindow.xaml.cs",
+    " M LiveDeskEngine/Views/EditorView.cs",
+    " M LiveDeskEngine/Views/VsThemesView.cs",
+    " M tests/LibrarySmoke/LibrarySmoke.csproj",
+    " M tests/LibrarySmoke/Program.cs",
+    "?? LiveDeskEngine/Engine/DesktopAssignments.cs",
+    "?? LiveDeskEngine/Views/ExclusiveOperation.cs",
+    "?? tests/LibrarySmoke/LibraryLookupBenchmark.cs"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build passed on Linux after scene GIF frame checks; 0 warnings, 0 errors",
-    "automated_tests": "LibrarySmoke passed GIF frame bounds, block truncation, 1024-frame limit, estimated 256 MiB animation budget and valid GIF",
-    "browser_visual": "Not rerun for scene GIF frame validation; earlier Chromium/SwiftShader suite passed",
-    "windows_desktop": "Not run: Windows desktop unavailable; scene GIF playback and renderer recovery require acceptance",
+    "build": "Self-contained Windows x64 Release publish passed on Linux",
+    "automated_tests": "LibrarySmoke and JavaScript suites passed on Linux",
+    "browser_visual": "Full Playwright Chromium/SwiftShader suite passed 2026-12-06 including scene, OBJ, glTF/GLB and media frame checks",
+    "windows_desktop": "Not run; no Windows desktop or physical GPU available",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
-    "nuget_audit": "2026-12-05: win-x64 restore with NuGetAuditMode=all passed without warnings",
+    "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume"
   },
   "known_issues": [
@@ -85,8 +92,8 @@
     "PNG scene canvas accounting estimates up to 8 bytes per pixel, not decoder overhead or APNG frame caches; JPEG, GIF, WebP and non-scene imports lack equivalent decoded-size accounting",
     "GIF scene frame memory is conservatively estimated as full RGBA canvases, capped at 1024 frames and 256 MiB; valid larger animations may be rejected and decoder overhead remains unbounded"
   ],
-  "stop_reason": "Checkpoint after scene GIF frame validation",
-  "next_action": "Audit JPEG, WebP and APNG frame budgets and non-scene paths; verify scene playback and renderer recovery on Windows",
+  "stop_reason": "Linux build and tests completed; Windows acceptance pending",
+  "next_action": "Validate portable build on Windows 11 25H2 and Windows 10, including Explorer attachment, playback, editor and shutdown; reconcile PR overlap",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",
@@ -95,5 +102,12 @@
     "reported_interactive_desktop": "not_run",
     "local_verification": "Downloaded published Alpha 4 ZIP on 2026-12-05; SHA-256 matches both PR 40 and GitHub release API; unzip -t passed. Interactive Windows desktop and reported CI runs were not verified in this session.",
     "separate_candidate": "PR 16/37 Alpha 13 integration candidate; do not transfer results between candidates"
+  },
+  "presentation_artifact": {
+    "path": "dist/LiveDeskEngine-audit-preview-win-x64.zip",
+    "sha256": "428b3d810d975bb878064aefd3d6ae5ba2bbbbdd0bcbb886aca1751fa8d36319",
+    "status": "prerelease, built on Linux, not executed on Windows",
+    "requirements": "Windows 10 2004+ / Windows 11 x64; installed Microsoft Edge WebView2 Runtime; writable directory",
+    "source_path": "dist/LiveDeskEngine-audit-source.zip"
   }
 }

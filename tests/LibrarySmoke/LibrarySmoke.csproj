@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../LiveDeskEngine/Views/ExclusiveOperation.cs" Link="Views/ExclusiveOperation.cs"/>
+    <Compile Include="../../LiveDeskEngine/Engine/DesktopAssignments.cs" Link="Engine/DesktopAssignments.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/WallpaperPlayback.cs" Link="Engine/WallpaperPlayback.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/RendererRecoveryBudget.cs" Link="Engine/RendererRecoveryBudget.cs"/>
     <Compile Include="../../LiveDeskEngine/Library/*.cs" Link="Library/%(Filename)%(Extension)"/>
