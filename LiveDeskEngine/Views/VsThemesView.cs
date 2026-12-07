@@ -97,7 +97,16 @@ internal sealed class VsThemesView : StackPanel
             .OrderByDescending(item => item.Details.DownloadedAt).Select(item => new HistoryRow(item)).ToArray();
     }
 
-    public void Cancel() => active?.Cancel();
+    private Task pending = Task.CompletedTask;
+    private bool closed;
+    public Task CloseAsync()
+    {
+        closed = true;
+        active?.Cancel();
+        return pending;
+    }
+
+    private void Cancel() => active?.Cancel();
 
     public void Deactivate() => preview.Visibility = Visibility.Collapsed;
 
@@ -111,9 +120,14 @@ internal sealed class VsThemesView : StackPanel
         cancel.IsEnabled = active is not null;
     }
 
-    private async Task Work(Func<Uri, CancellationToken, Task> action)
+    private Task Work(Func<Uri, CancellationToken, Task> action)
     {
-        if (active is not null || Address is not { } address) return;
+        if (closed || active is not null || Address is not { } address) return Task.CompletedTask;
+        return pending = Run(address, action);
+    }
+
+    private async Task Run(Uri address, Func<Uri, CancellationToken, Task> action)
+    {
         using var operation = new CancellationTokenSource();
         active = operation;
         UpdateActions();

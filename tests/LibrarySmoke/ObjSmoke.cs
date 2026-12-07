@@ -2,8 +2,10 @@ using System.Numerics;
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiveDeskEngine.Library;
 using System.IO.Compression;
+using System.Globalization;
 
 internal static class ObjSmoke
 {
@@ -56,6 +58,28 @@ internal static class ObjSmoke
                 "OBJ concave polygons use ear clipping instead of producing degenerate fan triangles");
         }
 
+        var complexObj = new StringBuilder();
+        const int cornerCount = 6000;
+        for (int i = 0; i < cornerCount; i++)
+        {
+            double angle = 2 * Math.PI * i / cornerCount;
+            complexObj.Append("v ").Append((1000 * Math.Cos(angle)).ToString("R", CultureInfo.InvariantCulture))
+                .Append(' ').Append((1000 * Math.Sin(angle)).ToString("R", CultureInfo.InvariantCulture)).AppendLine(" 0");
+        }
+        complexObj.Append('f');
+        for (int i = 1; i <= cornerCount; i++) complexObj.Append(' ').Append(i);
+        string complexPath = Path.Combine(directory, "complex-face.obj");
+        await File.WriteAllTextAsync(complexPath, complexObj.ToString());
+        try
+        {
+            await importer.Import(complexPath);
+            throw new Exception("Excessive triangulation work was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("лимит вычислений", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects OBJ faces exceeding the triangulation work limit");
+        }
+
         string materialModel = Path.Combine(directory, "material-model.obj");
         string materialFile = Path.Combine(directory, "material-model.mtl");
         await File.WriteAllTextAsync(materialFile, "newmtl ruby\nKd 1.0 0.0 0.0\n");
@@ -93,12 +117,44 @@ internal static class ObjSmoke
             texturedHtml.Contains("texture(uTexture", StringComparison.Ordinal),
             "OBJ imports UV coordinates and embeds a safe MTL map_Kd texture into its WebGL renderer");
 
+        await File.WriteAllTextAsync(texturedMaterial, "newmtl painted\nKd 1 1 1\nmap_Kd albedo.png\nnewmtl plain\nKd 1 1 1\n");
+        await File.WriteAllTextAsync(texturedModel, """
+            mtllib textured-model.mtl
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            v 1 1 0
+            vt 0 0
+            vt 1 0
+            vt 0 1
+            vt 1 1
+            usemtl painted
+            f 1/1 2/2 3/3
+            usemtl plain
+            f 2/2 4/4 3/3
+            usemtl painted
+            f 1/1 2/2 3/3
+            """);
+        Wallpaper sharedTextureWallpaper = await importer.Import(texturedModel);
+        ExportVisualFixture("obj-shared-texture", sharedTextureWallpaper);
+        string sharedTextureHtml = await File.ReadAllTextAsync(sharedTextureWallpaper.File);
+        int sharedStart = sharedTextureHtml.IndexOf(",groups=", StringComparison.Ordinal) + ",groups=".Length;
+        int sharedEnd = sharedTextureHtml.IndexOf(",canvas=", sharedStart, StringComparison.Ordinal);
+        using (JsonDocument sharedGroups = JsonDocument.Parse(sharedTextureHtml[sharedStart..sharedEnd]))
+        {
+            JsonElement[] items = sharedGroups.RootElement.EnumerateArray().ToArray();
+            Check(items.Length == 3 && items[0].GetProperty("TextureData").GetString() is { } data &&
+                items[1].GetProperty("TextureData").ValueKind == JsonValueKind.Null &&
+                items[2].GetProperty("TextureData").GetString() == data,
+                "OBJ visual fixture has two groups sharing a texture and one untextured group");
+        }
+
         string multiMaterialModel = Path.Combine(directory, "multi-material.obj");
         string multiMaterialFile = Path.Combine(directory, "multi-material.mtl");
         await File.WriteAllBytesAsync(Path.Combine(directory, "first.png"), Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8ryHyn4GBgYGJAQoAIsMCPoVXKDMAAAAASUVORK5CYII="));
         await File.WriteAllBytesAsync(Path.Combine(directory, "second.webp"), Convert.FromBase64String(
-            "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA=="));
+            "UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAAAdQmZrXqP+BiOh/AAA="));
         await File.WriteAllTextAsync(multiMaterialFile,
             "newmtl painted metal\nKd 1 1 1\nmap_Kd first.png\nnewmtl second\nKd 1 1 1\nmap_Kd second.webp\n");
         await File.WriteAllTextAsync(multiMaterialModel, """
@@ -129,6 +185,109 @@ internal static class ObjSmoke
                 groupItems[1].GetProperty("TextureData").GetString()?.StartsWith("data:image/webp;base64,", StringComparison.Ordinal) == true &&
                 multiMaterialHtml.Contains("gl.drawArrays(gl.TRIANGLES,group.start,group.count)", StringComparison.Ordinal),
                 "OBJ renders separate material groups with independent MTL diffuse textures");
+        }
+
+        string textureBudgetDirectory = Path.Combine(directory, "texture-budget");
+        Directory.CreateDirectory(textureBudgetDirectory);
+        byte[] largeTexture = new byte[4 * 1024 * 1024];
+        File.ReadAllBytes(Path.Combine(directory, "first.png")).CopyTo(largeTexture, 0);
+        var manyMaterials = new StringBuilder();
+        for (int i = 0; i < 9; i++)
+        {
+            string textureName = $"texture-{i}.png";
+            await File.WriteAllBytesAsync(Path.Combine(textureBudgetDirectory, textureName), largeTexture);
+            manyMaterials.AppendLine($"newmtl material-{i}").AppendLine($"map_Kd {textureName}");
+        }
+        await File.WriteAllTextAsync(Path.Combine(textureBudgetDirectory, "materials.mtl"), manyMaterials.ToString());
+        string textureBudgetModel = Path.Combine(textureBudgetDirectory, "model.obj");
+        await File.WriteAllTextAsync(textureBudgetModel, "mtllib materials.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        try
+        {
+            await importer.Import(textureBudgetModel);
+            throw new Exception("Excessive OBJ texture data was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("текстур OBJ", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects OBJ materials exceeding the aggregate texture budget");
+        }
+        var sharedMaterials = new StringBuilder();
+        for (int i = 0; i < 9; i++)
+            sharedMaterials.AppendLine($"newmtl shared-{i}").AppendLine("map_Kd texture-0.png");
+        await File.WriteAllTextAsync(Path.Combine(textureBudgetDirectory, "shared.mtl"), sharedMaterials.ToString());
+        string sharedModel = Path.Combine(textureBudgetDirectory, "shared.obj");
+        await File.WriteAllTextAsync(sharedModel,
+            "mtllib shared.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl shared-0\nf 1 2 3\n");
+        Wallpaper sharedWallpaper = await importer.Import(sharedModel);
+        Check(File.Exists(sharedWallpaper.File), "Repeated references to one OBJ texture use the shared texture budget");
+        await File.WriteAllTextAsync(Path.Combine(textureBudgetDirectory, "repeated.mtl"), "newmtl shared\nmap_Kd texture-0.png\n");
+        string repeatedTextureModel = Path.Combine(textureBudgetDirectory, "repeated.obj");
+        await File.WriteAllTextAsync(repeatedTextureModel,
+            "mtllib repeated.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl shared\nf 1 2 3\nusemtl shared\nf 1 2 3\n");
+        try
+        {
+            await importer.Import(repeatedTextureModel);
+            throw new Exception("Excessive repeated OBJ texture data was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("превышает 7 МиБ", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects oversized OBJ previews before serializing repeated textures");
+        }
+        string largeMaterial = Path.Combine(textureBudgetDirectory, "large.mtl");
+        await File.WriteAllTextAsync(largeMaterial, "#" + new string(' ', 4 * 1024 * 1024 - 1));
+        string repeatedMaterialModel = Path.Combine(textureBudgetDirectory, "repeated-material.obj");
+        await File.WriteAllTextAsync(repeatedMaterialModel,
+            string.Concat(Enumerable.Repeat("mtllib large.mtl\n", 17)) + "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        try
+        {
+            await importer.Import(repeatedMaterialModel);
+            throw new Exception("Excessive MTL reading was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("лимит чтения файлов MTL", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects repeated OBJ material libraries exceeding the read budget");
+        }
+        string missingLibrariesModel = Path.Combine(textureBudgetDirectory, "missing-libraries.obj");
+        await File.WriteAllTextAsync(missingLibrariesModel,
+            string.Concat(Enumerable.Repeat("mtllib missing.mtl\n", 1025)) + "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        try
+        {
+            await importer.Import(missingLibrariesModel);
+            throw new Exception("Excessive MTL references were accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("число библиотек MTL", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects excessive missing OBJ material library references");
+        }
+        string oversizedMaterialLine = Path.Combine(textureBudgetDirectory, "oversized-material-line.obj");
+        await File.WriteAllTextAsync(oversizedMaterialLine, "mtllib " + new string('a', 1_000_000));
+        try
+        {
+            await importer.Import(oversizedMaterialLine);
+            throw new Exception("Oversized OBJ material line was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("Слишком длинная строка OBJ", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects oversized OBJ material lines before resolving library paths");
+        }
+        string boundaryGroupsPath = Path.Combine(directory, "boundary-groups.obj");
+        await File.WriteAllTextAsync(boundaryGroupsPath, "v 0 0 0\nv 1 0 0\nv 0 1 0\n" +
+            string.Concat(Enumerable.Repeat("usemtl missing\nf 1 2 3\n", 4096)));
+        Wallpaper boundaryGroups = await importer.Import(boundaryGroupsPath);
+        Check(File.Exists(boundaryGroups.File), "Accepts an OBJ preview at the material group limit");
+        foreach (int groupCount in new[] { 4097, 4098 })
+        {
+            string manyGroupsPath = Path.Combine(directory, "many-groups.obj");
+            await File.WriteAllTextAsync(manyGroupsPath, "v 0 0 0\nv 1 0 0\nv 0 1 0\n" +
+                string.Concat(Enumerable.Repeat("usemtl missing\nf 1 2 3\n", groupCount)));
+            try
+            {
+                await importer.Import(manyGroupsPath);
+                throw new Exception("Excessive OBJ material groups were accepted.");
+            }
+            catch (InvalidDataException error) when (error.Message.Contains("слишком много групп материалов", StringComparison.Ordinal))
+            {
+                Check(true, "Rejects OBJ previews with " + groupCount + " material groups");
+            }
         }
 
 
@@ -165,6 +324,110 @@ internal static class ObjSmoke
         await File.WriteAllTextAsync(gltfPath, gltfJson);
         Wallpaper gltfWallpaper = await importer.Import(gltfPath);
         ExportVisualFixture("gltf-static", gltfWallpaper);
+        JsonNode sharedImageGltf = JsonNode.Parse(gltfJson)!;
+        JsonArray sharedPrimitives = sharedImageGltf["meshes"]![0]!["primitives"]!.AsArray();
+        JsonNode secondPrimitive = sharedPrimitives[0]!.DeepClone();
+        secondPrimitive["material"] = 1;
+        sharedPrimitives.Add(secondPrimitive);
+        JsonArray gltfSharedMaterials = sharedImageGltf["materials"]!.AsArray();
+        gltfSharedMaterials.Add(gltfSharedMaterials[0]!.DeepClone());
+        string sharedImagePath = Path.Combine(directory, "shared-image.gltf");
+        await File.WriteAllTextAsync(sharedImagePath, sharedImageGltf.ToJsonString());
+        Wallpaper sharedImageWallpaper = await importer.Import(sharedImagePath);
+        ExportVisualFixture("gltf-shared-image", sharedImageWallpaper);
+        string sharedImageHtml = await File.ReadAllTextAsync(sharedImageWallpaper.File);
+        int sharedGroupsStart = sharedImageHtml.IndexOf(",groups=", StringComparison.Ordinal) + ",groups=".Length;
+        int sharedGroupsEnd = sharedImageHtml.IndexOf(",canvas=", sharedGroupsStart, StringComparison.Ordinal);
+        using (JsonDocument sharedGroups = JsonDocument.Parse(sharedImageHtml[sharedGroupsStart..sharedGroupsEnd]))
+        {
+            JsonElement[] values = sharedGroups.RootElement.EnumerateArray().ToArray();
+            string? firstTexture = values[0].GetProperty("TextureData").GetString();
+            Check(values.Length == 2 && firstTexture?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true &&
+                values[1].GetProperty("TextureData").GetString() == firstTexture,
+                "glTF materials sharing an image preserve both textured groups");
+        }
+        JsonNode oversizedOffset = JsonNode.Parse(gltfJson)!;
+        oversizedOffset["accessors"]![1]!["byteOffset"] = int.MaxValue;
+        string oversizedOffsetPath = Path.Combine(directory, "oversized-offset.gltf");
+        await File.WriteAllTextAsync(oversizedOffsetPath, oversizedOffset.ToJsonString());
+        try
+        {
+            await importer.Import(oversizedOffsetPath);
+            throw new Exception("Out-of-range glTF accessor offset was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "Rejects glTF accessor offsets outside the buffer view");
+        }
+        JsonNode oversizedVertexOffset = JsonNode.Parse(gltfJson)!;
+        oversizedVertexOffset["bufferViews"]![0]!["byteOffset"] = 1;
+        oversizedVertexOffset["bufferViews"]![0]!["byteLength"] = 35;
+        oversizedVertexOffset["accessors"]![0]!["byteOffset"] = int.MaxValue;
+        string oversizedVertexPath = Path.Combine(directory, "oversized-vertex-offset.gltf");
+        await File.WriteAllTextAsync(oversizedVertexPath, oversizedVertexOffset.ToJsonString());
+        try
+        {
+            await importer.Import(oversizedVertexPath);
+            throw new Exception("Out-of-range glTF vertex offset was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "Rejects glTF vertex offsets outside the buffer view");
+        }
+        byte[] oversizedIndexBuffer = new byte[48];
+        Array.Copy(gltfBuffer, oversizedIndexBuffer, 36);
+        BinaryPrimitives.WriteUInt32LittleEndian(oversizedIndexBuffer.AsSpan(36, 4), uint.MaxValue);
+        JsonNode oversizedIndex = JsonNode.Parse(gltfJson)!;
+        oversizedIndex["buffers"]![0]!["byteLength"] = oversizedIndexBuffer.Length;
+        oversizedIndex["buffers"]![0]!["uri"] = "data:application/octet-stream;base64," + Convert.ToBase64String(oversizedIndexBuffer);
+        oversizedIndex["bufferViews"]![1]!["byteLength"] = 12;
+        oversizedIndex["accessors"]![1]!["componentType"] = 5125;
+        string oversizedIndexPath = Path.Combine(directory, "oversized-index.gltf");
+        await File.WriteAllTextAsync(oversizedIndexPath, oversizedIndex.ToJsonString());
+        try
+        {
+            await importer.Import(oversizedIndexPath);
+            throw new Exception("Out-of-range glTF index was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(true, "Rejects glTF indices larger than the supported range");
+        }
+        foreach (bool vertexAccessor in new[] { true, false })
+        {
+            JsonNode invalidAccessor = JsonNode.Parse(gltfJson)!;
+            JsonNode primitive = invalidAccessor["meshes"]![0]!["primitives"]![0]!;
+            if (vertexAccessor) primitive["attributes"]!["POSITION"] = int.MaxValue;
+            else primitive["indices"] = int.MaxValue;
+            string invalidAccessorPath = Path.Combine(directory, "invalid-accessor.gltf");
+            await File.WriteAllTextAsync(invalidAccessorPath, invalidAccessor.ToJsonString());
+            try
+            {
+                await importer.Import(invalidAccessorPath);
+                throw new Exception("Out-of-range glTF accessor was accepted.");
+            }
+            catch (InvalidDataException)
+            {
+                Check(true, "Rejects out-of-range glTF " + (vertexAccessor ? "vertex" : "index") + " accessor");
+            }
+        }
+        JsonNode repeatedNodes = JsonNode.Parse(gltfJson)!;
+        repeatedNodes["nodes"]!.AsArray().Add(new JsonObject { ["children"] = new JsonArray(2) });
+        repeatedNodes["nodes"]!.AsArray().Add(new JsonObject());
+        var manyRoots = new JsonArray();
+        for (int i = 0; i <= 50_000; i++) manyRoots.Add(1);
+        repeatedNodes["scenes"]![0]!["nodes"] = manyRoots;
+        string repeatedPath = Path.Combine(directory, "repeated-nodes.gltf");
+        await File.WriteAllTextAsync(repeatedPath, repeatedNodes.ToJsonString());
+        try
+        {
+            await importer.Import(repeatedPath);
+            throw new Exception("Excessive glTF node traversal was accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("лимит обхода", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects excessive glTF node traversal");
+        }
         string gltfHtml = await File.ReadAllTextAsync(gltfWallpaper.File);
         int gltfMeshStart = gltfHtml.IndexOf("const mesh=", StringComparison.Ordinal) + "const mesh=".Length;
         int gltfMeshEnd = gltfHtml.IndexOf(",groups=", gltfMeshStart, StringComparison.Ordinal);
@@ -230,6 +493,22 @@ internal static class ObjSmoke
         Check(glbHtml.Contains("WebGL 2", StringComparison.Ordinal) &&
             glbHtml.Contains("drawArrays(gl.TRIANGLES", StringComparison.Ordinal) && glbNodeScaleApplied,
             "GLB v2 binary chunk imports with its node scale applied in the WebGL 2 renderer");
+        foreach (uint invalidLength in new[] { (uint)int.MaxValue, uint.MaxValue })
+        {
+            byte[] malformedGlb = (byte[])glbBytes.Clone();
+            BinaryPrimitives.WriteUInt32LittleEndian(malformedGlb.AsSpan(12, 4), invalidLength);
+            string malformedPath = Path.Combine(directory, "malformed.glb");
+            await File.WriteAllBytesAsync(malformedPath, malformedGlb);
+            try
+            {
+                await importer.Import(malformedPath);
+                throw new Exception("Malformed GLB was accepted.");
+            }
+            catch (InvalidDataException)
+            {
+                Check(true, "Rejects GLB chunk length " + invalidLength + " outside the file");
+            }
+        }
 
 
         string gltfArchive = Path.Combine(directory, "gltf-external.zip");

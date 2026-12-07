@@ -11,6 +11,7 @@ internal static class GltfImporter
     private const int FileLimit = 64 * 1024 * 1024;
     private const int BufferLimit = 64 * 1024 * 1024;
     private const int PrimitiveLimit = 100_000;
+    private const int NodeVisitLimit = 100_000;
     private const long ResourceLimit = 128L * 1024 * 1024;
     private sealed record ImageData(byte[] Bytes, string Extension);
     private readonly record struct MeshInstance(int Mesh, Matrix4x4 Transform);
@@ -34,11 +35,12 @@ internal static class GltfImporter
             jsonBytes = [];
             while (offset + 8 <= source.Length)
             {
-                int length = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(offset, 4)));
+                uint declaredLength = BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(offset, 4));
                 uint type = BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan(offset + 4, 4));
                 offset += 8;
-                if (length < 0 || offset + length > source.Length)
+                if (declaredLength > source.Length - offset)
                     throw new InvalidDataException("Повреждённый блок GLB.");
+                int length = (int)declaredLength;
                 if (type == 0x4E4F534A)
                 {
                     if (jsonBytes.Length != 0) throw new InvalidDataException("В GLB несколько JSON-блоков.");
@@ -79,6 +81,7 @@ internal static class GltfImporter
             int positionBase = 0, uvBase = 0, normalBase = 0, materialCount = 0, primitiveCount = 0;
             long totalTriangles = 0, totalPositions = 0;
             var materialNames = new Dictionary<int, string>();
+            var writtenImages = new HashSet<int>();
             foreach (MeshInstance instance in GetMeshInstances(root, meshes.GetArrayLength()))
             {
                 JsonElement primitives = GetArray(meshes[instance.Mesh], "primitives");
@@ -121,7 +124,7 @@ internal static class GltfImporter
                     if (!materialNames.ContainsKey(materialIndex))
                     {
                         materialNames[materialIndex] = materialName;
-                        WriteMaterial(mtl, materialName, materialIndex, materials, textures, images, work);
+                        WriteMaterial(mtl, materialName, materialIndex, materials, textures, images, work, writtenImages);
                     }
                     else
                     {
@@ -208,6 +211,8 @@ internal static class GltfImporter
             if (sceneIndex < 0 || sceneIndex >= scenes.GetArrayLength())
                 throw new InvalidDataException("GLTF default scene не существует.");
             JsonElement sceneNodes = GetOptionalArray(scenes[sceneIndex], "nodes");
+            if (sceneNodes.GetArrayLength() > NodeVisitLimit)
+                throw new InvalidDataException("Превышен лимит обхода узлов GLTF.");
             foreach (JsonElement node in sceneNodes.EnumerateArray())
             {
                 int index = node.GetInt32();
@@ -224,12 +229,15 @@ internal static class GltfImporter
 
         var result = new List<MeshInstance>();
         var visiting = new bool[nodes.GetArrayLength()];
+        int visited = 0;
         foreach (int rootNode in roots)
             Visit(rootNode, Matrix4x4.Identity, 0);
         return result;
 
         void Visit(int index, Matrix4x4 parent, int depth)
         {
+            if (++visited > NodeVisitLimit)
+                throw new InvalidDataException("Превышен лимит обхода узлов GLTF.");
             if (depth > 64 || visiting[index])
                 throw new InvalidDataException("GLTF содержит циклическую или слишком глубокую иерархию узлов.");
             visiting[index] = true;
@@ -367,7 +375,7 @@ internal static class GltfImporter
     }
 
     private static void WriteMaterial(StringBuilder output, string name, int index, JsonElement materials,
-        JsonElement textures, ImageData[] images, string directory)
+        JsonElement textures, ImageData[] images, string directory, HashSet<int> writtenImages)
     {
         output.Append("newmtl ").AppendLine(name);
         float r = 1, g = 1, b = 1;
@@ -393,7 +401,7 @@ internal static class GltfImporter
                         {
                             ImageData image = images[imageIndex];
                             string filename = "texture-" + imageIndex + image.Extension;
-                            File.WriteAllBytes(Path.Combine(directory, filename), image.Bytes);
+                            if (writtenImages.Add(imageIndex)) File.WriteAllBytes(Path.Combine(directory, filename), image.Bytes);
                             output.Append("map_Kd ").AppendLine(filename);
                         }
                     }
@@ -423,38 +431,47 @@ internal static class GltfImporter
 
     private static int[] ReadIndices(JsonElement root, byte[][] buffers, int accessor)
     {
-        if (accessor < 0) throw new InvalidDataException("Некорректный GLTF accessor.");
-        JsonElement a = GetArray(root, "accessors")[accessor];
+        JsonElement accessors = GetArray(root, "accessors");
+        if (accessor < 0 || accessor >= accessors.GetArrayLength()) throw new InvalidDataException("Некорректный GLTF accessor.");
+        JsonElement a = accessors[accessor];
         int component = GetInt(a, "componentType", -1);
         if (!a.TryGetProperty("type", out JsonElement type) || type.GetString() != "SCALAR")
             throw new InvalidDataException("GLTF indices должны иметь тип SCALAR.");
         int size = component switch { 5121 => 1, 5123 => 2, 5125 => 4, _ => 0 };
         if (size == 0) throw new InvalidDataException("Тип GLTF indices не поддерживается.");
         (byte[] data, int offset, int length) = GetBufferView(root, buffers, GetInt(a, "bufferView", -1));
-        int start = checked(offset + GetInt(a, "byteOffset", 0));
+        long startValue = offset + (long)GetInt(a, "byteOffset", 0);
         int count = GetInt(a, "count", -1);
-        if (count < 1 || count > 3_000_000 || start < offset || start + (long)count * size > offset + length)
+        if (count < 1 || count > 3_000_000 || startValue < offset || startValue + (long)count * size > offset + (long)length)
             throw new InvalidDataException("GLTF indices выходят за границы bufferView.");
+        int start = (int)startValue;
         var result = new int[count];
         for (int i = 0; i < count; i++)
-            result[i] = size switch { 1 => data[start + i], 2 => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(start + i * 2, 2)), _ => checked((int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(start + i * 4, 4))) };
+        {
+            uint value = size switch { 1 => data[start + i], 2 => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(start + i * 2, 2)), _ => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(start + i * 4, 4)) };
+            if (value > int.MaxValue) throw new InvalidDataException("GLTF index превышает допустимый диапазон.");
+            result[i] = (int)value;
+        }
         return result;
     }
 
     private static (JsonElement Accessor, byte[] Data, int Offset, int Stride) Accessor(
         JsonElement root, byte[][] buffers, int index, int components, int componentType)
     {
-        JsonElement a = GetArray(root, "accessors")[index];
+        JsonElement accessors = GetArray(root, "accessors");
+        if (index < 0 || index >= accessors.GetArrayLength()) throw new InvalidDataException("Некорректный GLTF accessor.");
+        JsonElement a = accessors[index];
         if (GetInt(a, "componentType", -1) != componentType || GetString(a, "type") != (components == 3 ? "VEC3" : "VEC2") ||
             a.TryGetProperty("sparse", out _))
             throw new InvalidDataException("Формат GLTF vertex accessor пока не поддерживается.");
         (byte[] data, int offset, int length) = GetBufferView(root, buffers, GetInt(a, "bufferView", -1));
         int stride = GetInt(GetArray(root, "bufferViews")[GetInt(a, "bufferView", -1)], "byteStride", components * 4);
-        int start = checked(offset + GetInt(a, "byteOffset", 0));
+        long startValue = offset + (long)GetInt(a, "byteOffset", 0);
         int count = GetInt(a, "count", -1);
         if (count < 1 || count > 1_000_000 || stride < components * 4 ||
-            start < offset || start + (long)(count - 1) * stride + components * 4 > offset + length)
+            startValue < offset || startValue + (long)(count - 1) * stride + components * 4 > offset + (long)length)
             throw new InvalidDataException("GLTF accessor выходит за границы bufferView.");
+        int start = (int)startValue;
         return (a, data, start, stride);
     }
 

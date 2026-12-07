@@ -9,8 +9,13 @@ internal static class ObjImporter
 {
     private const int FileLimit = 64 * 1024 * 1024;
     private const int MaterialLimit = 4 * 1024 * 1024;
+    private const long TotalMaterialReadLimit = 64L * 1024 * 1024;
+    private const int MaterialLibraryLimit = 1024;
     private const int TextureLimit = 4 * 1024 * 1024;
+    private const long TotalTextureLimit = 32L * 1024 * 1024;
     private const int TriangleLimit = 500_000;
+    private const int GroupLimit = 4096;
+    private const long TriangulationWorkLimit = 10_000_000;
     private readonly record struct Corner(int Position, int TexCoord, int Normal);
     private sealed record Material(Vector3 Color, string? TextureData);
     private sealed record MeshGroup(int Start, int Count, string? TextureData);
@@ -31,6 +36,7 @@ internal static class ObjImporter
         string? currentTexture = null;
         int groupStart = 0;
         int triangles = 0;
+        long triangulationWork = 0;
         using (var reader = new StreamReader(input, new UTF8Encoding(false, true), true))
         {
             string? line;
@@ -63,7 +69,11 @@ internal static class ObjImporter
                     else if (fields[0] == "usemtl" && fields.Length >= 2)
                     {
                         if (vertices.Count > groupStart)
+                        {
                             groups.Add(new(groupStart / 11, vertices.Count / 11 - groupStart / 11, currentTexture));
+                            if (groups.Count > GroupLimit)
+                                throw new InvalidDataException("В OBJ слишком много групп материалов для предпросмотра.");
+                        }
                         groupStart = vertices.Count;
                         string materialName = string.Join(" ", fields.Skip(1));
                         if (materials.TryGetValue(materialName, out Material? material))
@@ -82,7 +92,7 @@ internal static class ObjImporter
                         var face = new Corner[fields.Length - 1];
                         for (int i = 1; i < fields.Length; i++)
                             face[i - 1] = ParseCorner(fields[i], positions.Count, texCoords.Count, normals.Count);
-                        foreach (var triangle in TriangulateFace(face, positions))
+                        foreach (var triangle in TriangulateFace(face, positions, ref triangulationWork))
                         {
                             if (++triangles > TriangleLimit) throw new InvalidDataException("В OBJ слишком много полигонов.");
                             AddTriangle(face[triangle.A], face[triangle.B], face[triangle.C],
@@ -101,6 +111,14 @@ internal static class ObjImporter
             throw new InvalidDataException("В OBJ не найдена геометрия с гранями.");
         if (vertices.Count > groupStart)
             groups.Add(new(groupStart / 11, vertices.Count / 11 - groupStart / 11, currentTexture));
+        if (groups.Count > GroupLimit)
+            throw new InvalidDataException("В OBJ слишком много групп материалов для предпросмотра.");
+        // Each numeric vertex value needs at least one character and a separator.
+        // Texture data is ASCII, so these lower bounds cannot reject a preview
+        // that would fit the final UTF-8 size limit.
+        long minimumSize = (long)vertices.Count * 2 - 1 + groups.Sum(group => (long)(group.TextureData?.Length ?? 0));
+        if (minimumSize > 7 * 1024 * 1024)
+            throw new InvalidDataException("Предпросмотр OBJ превышает 7 МиБ. Уменьшите модель или размер текстуры.");
         Normalize(vertices);
         string html = Html
             .Replace("__MESH_DATA__", JsonSerializer.Serialize(vertices), StringComparison.Ordinal)
@@ -116,9 +134,16 @@ internal static class ObjImporter
     private static Dictionary<string, Material> LoadMaterials(string input)
     {
         var materials = new Dictionary<string, Material>(StringComparer.Ordinal);
+        var textures = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        long textureBytes = 0;
+        long materialBytes = 0;
+        int materialReads = 0;
         string directory = Path.GetDirectoryName(Path.GetFullPath(input))!;
+        int lineNumber = 0;
         foreach (string line in File.ReadLines(input))
         {
+            lineNumber++;
+            if (line.Length > 1_000_000) throw new InvalidDataException($"Слишком длинная строка OBJ: {lineNumber}.");
             string trimmed = line.Trim();
             if (!trimmed.StartsWith("mtllib ", StringComparison.Ordinal)) continue;
             string[] libraries = trimmed[7..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -128,10 +153,16 @@ internal static class ObjImporter
                 if (name.Length == 0 || name != Path.GetFileName(name))
                     throw new InvalidDataException("MTL должен находиться рядом с OBJ-файлом.");
                 string path = Path.Combine(directory, name);
+                if (++materialReads > MaterialLibraryLimit)
+                    throw new InvalidDataException("Превышено допустимое число библиотек MTL для модели OBJ.");
                 if (!File.Exists(path)) continue;
                 RejectReparsePoint(path, "MTL");
-                if (new FileInfo(path).Length > MaterialLimit)
+                long materialSize = new FileInfo(path).Length;
+                if (materialSize > MaterialLimit)
                     throw new InvalidDataException("MTL превышает 4 МиБ.");
+                materialBytes += materialSize;
+                if (materialBytes > TotalMaterialReadLimit)
+                    throw new InvalidDataException("Превышен лимит чтения файлов MTL для модели OBJ.");
 
                 string? current = null;
                 Vector3 color = new(.30f, .58f, .91f);
@@ -162,7 +193,14 @@ internal static class ObjImporter
                     {
                         string mapName = ParseMapPath(value[7..].Trim());
                         string mapPath = ResolveSafeTexture(directory, mapName);
-                        currentTexture = ReadTextureDataUri(mapPath);
+                        if (!textures.TryGetValue(mapPath, out currentTexture))
+                        {
+                            textureBytes += new FileInfo(mapPath).Length;
+                            if (textureBytes > TotalTextureLimit)
+                                throw new InvalidDataException("Суммарный размер текстур OBJ превышает 32 МиБ.");
+                            currentTexture = ReadTextureDataUri(mapPath);
+                            textures.Add(mapPath, currentTexture);
+                        }
                     }
                 }
                 if (current is not null) materials[current] = new(color, currentTexture);
@@ -268,7 +306,7 @@ internal static class ObjImporter
         return result;
     }
 
-    private static List<(int A, int B, int C)> TriangulateFace(Corner[] face, List<Vector3> positions)
+    private static List<(int A, int B, int C)> TriangulateFace(Corner[] face, List<Vector3> positions, ref long work)
     {
         if (face.Length == 3) return new() { (0, 1, 2) };
 
@@ -316,12 +354,13 @@ internal static class ObjImporter
 
         var remaining = Enumerable.Range(0, face.Length).ToList();
         var result = new List<(int A, int B, int C)>(face.Length - 2);
-        int guard = face.Length * face.Length;
-        while (remaining.Count > 3 && guard-- > 0)
+        while (remaining.Count > 3)
         {
             bool clipped = false;
             for (int i = 0; i < remaining.Count; i++)
             {
+                if (++work > TriangulationWorkLimit)
+                    throw new InvalidDataException("Превышен лимит вычислений при триангуляции OBJ.");
                 int previous = remaining[(i + remaining.Count - 1) % remaining.Count];
                 int current = remaining[i];
                 int next = remaining[(i + 1) % remaining.Count];
@@ -331,6 +370,8 @@ internal static class ObjImporter
                 bool containsVertex = false;
                 foreach (int candidate in remaining)
                 {
+                    if (++work > TriangulationWorkLimit)
+                        throw new InvalidDataException("Превышен лимит вычислений при триангуляции OBJ.");
                     if (candidate == previous || candidate == current || candidate == next) continue;
                     if (Inside(points[candidate], points[previous], points[current], points[next]))
                     {
@@ -347,8 +388,6 @@ internal static class ObjImporter
             if (!clipped)
                 throw new InvalidDataException("Не удалось триангулировать грань OBJ: проверьте самопересечения и дублирующиеся вершины.");
         }
-        if (remaining.Count != 3)
-            throw new InvalidDataException("Не удалось завершить триангуляцию грани OBJ.");
         result.Add((remaining[0], remaining[1], remaining[2]));
         return result;
     }
@@ -412,22 +451,31 @@ internal static class ObjImporter
             const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mesh),gl.STATIC_DRAW);
             const stride=44,p=gl.getAttribLocation(program,'aPosition'),n=gl.getAttribLocation(program,'aNormal'),c=gl.getAttribLocation(program,'aColor'),uv=gl.getAttribLocation(program,'aUv');
             gl.enableVertexAttribArray(p);gl.vertexAttribPointer(p,3,gl.FLOAT,false,stride,0);gl.enableVertexAttribArray(n);gl.vertexAttribPointer(n,3,gl.FLOAT,false,stride,12);gl.enableVertexAttribArray(c);gl.vertexAttribPointer(c,3,gl.FLOAT,false,stride,24);gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,stride,36);
-            const resources=groups.map(group=>{const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));const resource={start:group.Start,count:group.Count,texture,useTexture:false};if(group.TextureData){const image=new Image();image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);resource.useTexture=true;};image.onerror=()=>{document.getElementById('hint').textContent='Не удалось декодировать одну из текстур MTL';};image.src=group.TextureData;}return resource;});
+            const textures=new Map();
+            function getTexture(data){
+              const key=data||null;if(textures.has(key))return textures.get(key);
+              const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
+              const state={texture,useTexture:false};textures.set(key,state);
+              if(data){const image=new Image();image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);state.useTexture=true;};image.onerror=()=>{document.getElementById('hint').textContent='Не удалось декодировать одну из текстур MTL';};image.src=data;}return state;
+            }
+            const resources=groups.map(group=>({start:group.Start,count:group.Count,textureState:getTexture(group.TextureData)}));
             const projection=gl.getUniformLocation(program,'uProjection'),yawLoc=gl.getUniformLocation(program,'uYaw'),pitchLoc=gl.getUniformLocation(program,'uPitch'),distanceLoc=gl.getUniformLocation(program,'uDistance');
             gl.uniform1i(gl.getUniformLocation(program,'uTexture'),0);
-            let yaw=.55,pitch=.28,distance=3.2,drag=false,lastX=0,lastY=0,last=performance.now();
+            let yaw=.55,pitch=.28,distance=3.2,drag=false,lastX=0,lastY=0,last=performance.now(),nextFrame=0,frameLimit=null;
             canvas.addEventListener('pointerdown',e=>{drag=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId);});
             canvas.addEventListener('pointerup',()=>drag=false);canvas.addEventListener('pointercancel',()=>drag=false);
             canvas.addEventListener('pointermove',e=>{if(!drag)return;yaw+=(e.clientX-lastX)*.008;pitch=Math.max(-1.45,Math.min(1.45,pitch+(e.clientY-lastY)*.008));lastX=e.clientX;lastY=e.clientY;});
             canvas.addEventListener('wheel',e=>{distance=Math.max(1.4,Math.min(9,distance+e.deltaY*.003));e.preventDefault();},{passive:false});
-            function draw(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(!drag)yaw+=dt*.18;
+            function draw(now){const fps=window.liveDesk?.fps??0;if(fps!==frameLimit){frameLimit=fps;nextFrame=now;}
+              if(fps>0){const interval=1000/fps;if(now+.01<nextFrame){requestAnimationFrame(draw);return;}if(now-nextFrame>interval)nextFrame=now;nextFrame+=interval;}
+              const dt=Math.min(.1,(now-last)/1000);last=now;if(!drag)yaw+=dt*.18;
               const w=Math.max(1,Math.floor(canvas.clientWidth*Math.min(devicePixelRatio||1,2))),h=Math.max(1,Math.floor(canvas.clientHeight*Math.min(devicePixelRatio||1,2)));
               if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
               const f=1/Math.tan(Math.PI/8),aspect=w/h,near=.1,far=100;
               gl.uniformMatrix4fv(projection,false,new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,(2*far*near)/(near-far),0]));
               gl.uniform1f(yawLoc,yaw);gl.uniform1f(pitchLoc,pitch);gl.uniform1f(distanceLoc,distance);
               gl.clearColor(.035,.055,.095,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
-              for(const group of resources){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,group.texture);gl.uniform1i(gl.getUniformLocation(program,'uUseTexture'),group.useTexture?1:0);gl.drawArrays(gl.TRIANGLES,group.start,group.count);}
+              for(const group of resources){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,group.textureState.texture);gl.uniform1i(gl.getUniformLocation(program,'uUseTexture'),group.textureState.useTexture?1:0);gl.drawArrays(gl.TRIANGLES,group.start,group.count);}
               requestAnimationFrame(draw);
             }requestAnimationFrame(draw);
           }catch(error){document.body.insertAdjacentHTML('beforeend','<div id="error"></div>');document.getElementById('error').textContent='Ошибка 3D-предпросмотра: '+error.message;}

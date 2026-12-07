@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using Brushes = System.Windows.Media.Brushes;
@@ -40,8 +41,13 @@ internal sealed class WallpaperEngine : IDisposable
     private bool disposed;
     private bool dirty = true;
     private int synchronizationFailures;
+    private readonly RendererRecoveryBudget rendererRecovery = new();
     private bool retryBlocked;
     private const int MaximumSynchronizationAttempts = 3;
+    private static readonly Assembly BuildAssembly = typeof(WallpaperEngine).Assembly;
+    private static readonly string BuildVersion = BuildAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? BuildAssembly.GetName().Version?.ToString()
+        ?? "не указана";
     private bool locked;
     private bool displayOff;
     private bool sleeping;
@@ -113,6 +119,7 @@ internal sealed class WallpaperEngine : IDisposable
     }
 
     public string SceneLogPath => sceneLog.Path;
+    public void AppendSceneLog(System.Text.StringBuilder report) => sceneLog.AppendSnapshot(report);
 
     public void SetPaused(bool value)
     {
@@ -120,27 +127,36 @@ internal sealed class WallpaperEngine : IDisposable
         if (!value && memoryPaused)
         {
             memoryPaused = false;
-            dirty = true;
+            Invalidate();
         }
         StateChanged?.Invoke();
     }
 
-    public void Apply(string target, Wallpaper item)
+    public bool Apply(string target, Wallpaper item, bool manual = true)
     {
         if (!item.CanApply) throw new InvalidOperationException(item.CompatibilityNotice);
-        var assignments = store.Settings.Assignments;
-        if (target == Store.Span) assignments.Clear();
-        else assignments.Remove(Store.Span);
-        assignments[target] = item.Id;
+        var connectedDisplays = manual && target != Store.Span
+            ? Forms.Screen.AllScreens.Select(screen => screen.DeviceName)
+            : null;
+        if (!DesktopAssignments.TrySet(store.Settings.Assignments, target, item.Id, connectedDisplays))
+        {
+            sceneLog.Write($"Назначение не изменено: экран {target} недоступен.");
+            return false;
+        }
         store.Save();
-        stage = "Назначение сохранено. Проверяю создание окна и загрузку.";
-        sceneLog.Write($"Назначены {item.Name} ({item.Kind}), экран {target}.");
-        lastError = null;
-        synchronizationFailures = 0;
-        retryBlocked = false;
-        dirty = false;
+        if (manual || !retryBlocked) stage = "Назначение сохранено. Проверяю создание окна и загрузку.";
+        sceneLog.Write($"Назначены {item.Name} ({item.Kind}, ID {item.Id}), экран {target}.");
+        if (manual)
+        {
+            lastError = null;
+            synchronizationFailures = 0;
+            rendererRecovery.Reset();
+            retryBlocked = false;
+            dirty = false;
+        }
         Invalidate();
         StateChanged?.Invoke();
+        return true;
     }
 
     public void Clear(string? target = null)
@@ -149,6 +165,7 @@ internal sealed class WallpaperEngine : IDisposable
         else store.Settings.Assignments.Remove(target);
         store.Save();
         synchronizationFailures = 0;
+        rendererRecovery.Reset();
         retryBlocked = false;
         lastError = null;
         stage = "Назначение обоев снято.";
@@ -260,6 +277,7 @@ internal sealed class WallpaperEngine : IDisposable
             {
                 dirty = false;
                 await Synchronize();
+                if (disposed) return;
                 synchronizationFailures = 0;
                 retryBlocked = false;
                 foregroundChanged = true;
@@ -303,7 +321,7 @@ internal sealed class WallpaperEngine : IDisposable
         catch (Exception error) when (!disposed)
         {
             synchronizationFailures++;
-            PublishError(error.Message);
+            PublishError($"{stage} {error.Message}");
             if (synchronizationFailures >= MaximumSynchronizationAttempts)
             {
                 dirty = false;
@@ -326,11 +344,34 @@ internal sealed class WallpaperEngine : IDisposable
 
     private void CheckDesktopWindows()
     {
+        if (retryBlocked) return;
         foreach (var output in outputs.Values)
         {
-            if (output.Surface.Failed || !Desktop.IsWindow(output.Handle))
+            if (output.Surface.Failed)
             {
                 if (output.Surface.Failure is { } failure) PublishError(failure);
+                int previousFailures = rendererRecovery.Failures;
+                bool exhausted = rendererRecovery.RecordFailure(output.Surface);
+                if (rendererRecovery.Failures != previousFailures)
+                    sceneLog.Write($"Отказ рендерера {output.Id}: {rendererRecovery.Failures}/{RendererRecoveryBudget.MaximumFailures}.");
+                if (exhausted)
+                {
+                    dirty = false;
+                    retryBlocked = true;
+                    stage = $"Автоматическое восстановление остановлено после {RendererRecoveryBudget.MaximumFailures} отказов рендерера. Нажмите «Применить» или «Перезапустить движок» для новой попытки.";
+                    foreach (var failed in outputs.Where(pair => pair.Value.Surface.Failed).ToArray())
+                    {
+                        outputs.Remove(failed.Key);
+                        failed.Value.Close();
+                    }
+                    PublishError(stage);
+                    return;
+                }
+                Invalidate();
+                continue;
+            }
+            if (!Desktop.IsWindow(output.Handle))
+            {
                 Invalidate();
                 continue;
             }
@@ -347,7 +388,7 @@ internal sealed class WallpaperEngine : IDisposable
                 {
                     sceneLog.Write($"Слой Explorer изменился. HWND {Desktop.Handle(output.Handle)}: {restoreError.Message}");
                     restartDesktop = true;
-                    dirty = true;
+                    Invalidate();
                 }
             }
         }
@@ -363,25 +404,13 @@ internal sealed class WallpaperEngine : IDisposable
 
     private async Task Synchronize()
     {
-        var desired = new Dictionary<string, (Wallpaper Item, Rectangle Bounds)>();
-        var items = store.List().ToDictionary(item => item.Id);
         IEnumerable<KeyValuePair<string, string>> assignments = acceptanceTest
             ? testAssignment is { } test ? [new(test.Target, test.Item.Id)] : []
             : store.Settings.Assignments;
-        var screens = Forms.Screen.AllScreens;
-        foreach ((string key, string id) in assignments)
-        {
-            if (!items.TryGetValue(id, out var item))
-                throw new InvalidOperationException($"Назначенные обои с идентификатором {id} не найдены в библиотеке. Повторно импортируйте обои и назначьте их заново.");
-            if (!item.CanApply)
-                throw new InvalidOperationException(item.CompatibilityNotice ?? $"Формат обоев «{item.Name}» пока нельзя применить.");
-            if (key == Store.Span)
-                desired[key] = (item, Forms.SystemInformation.VirtualScreen);
-            else if (screens.FirstOrDefault(screen => screen.DeviceName == key) is { } screen)
-                desired[key] = (item, screen.Bounds);
-            else
-                throw new InvalidOperationException($"Монитор «{key}» из назначения обоев не найден. Проверьте подключение монитора и назначьте обои повторно.");
-        }
+        var screens = Forms.Screen.AllScreens.ToDictionary(screen => screen.DeviceName, screen => screen.Bounds);
+        var plan = DesktopAssignments.Resolve(assignments, screens, Forms.SystemInformation.VirtualScreen, store.Find);
+        var desired = plan.Outputs;
+        if (plan.Notice is not null) sceneLog.Write(plan.Notice);
 
         stage = "Поиск окна Explorer.";
         IReadOnlyList<DesktopShell.Host> hosts = desired.Count == 0 ? [] : DesktopShell.FindHosts(sceneLog.Write);
@@ -407,72 +436,99 @@ internal sealed class WallpaperEngine : IDisposable
         }
         if (desired.Count == 0)
         {
-            stage = store.Settings.Assignments.Count == 0 ? "Экран не назначен." : "Назначенный монитор сейчас недоступен.";
+            stage = plan.Notice ?? "Экран не назначен.";
+            StateChanged?.Invoke();
             return;
         }
         sceneLog.Write(hostDetails);
         if (hosts.Count == 0) throw new InvalidOperationException("Слой рабочего стола Explorer недоступен. " + hostDetails);
-        stage = "Запуск WebView2.";
+        stage = "Подготовка среды WebView2.";
+        sceneLog.Write(stage);
         var webEnvironment = await EnvironmentTask().WaitAsync(TimeSpan.FromSeconds(20));
         sceneLog.Write("WebView2: " + webEnvironment.BrowserVersionString);
+        var loadErrors = new List<string>();
         foreach ((string key, var wanted) in desired)
         {
             if (disposed) return;
             if (outputs.ContainsKey(key)) continue;
-            HwndSource? window = null;
-            DesktopShell.Host selected = default;
-            var failures = new List<string>();
-            foreach (var candidate in hosts)
+            try { await OpenOutput(key, wanted, hosts, webEnvironment); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
+                or ArgumentException or COMException or TimeoutException or System.ComponentModel.Win32Exception)
             {
-                try
-                {
-                    sceneLog.Write("Проверка привязки: " + candidate);
-                    window = Desktop.CreateChild(candidate, wanted.Bounds, sceneLog.Write);
-                    selected = candidate;
-                    break;
-                }
-                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException)
-                {
-                    string failure = candidate.Method + ": " + error.Message;
-                    failures.Add(failure);
-                    sceneLog.Write(failure);
-                }
-            }
-            if (window is null)
-                throw new InvalidOperationException("Все попытки привязки отклонены: " + string.Join(" | ", failures));
-            var surface = new Surface(window.Handle, wanted.Bounds.Size, sceneLog.Write);
-            var output = new Output(window, selected, surface, wanted.Item.Id, wanted.Bounds,
-                wanted.Item.Kind == "HTML" && wanted.Item.Details.Unsupported is null);
-            try
-            {
-                outputs.Add(key, output);
-                stage = "Загрузка " + wanted.Item.Kind + " для " + key + ".";
-                sceneLog.Write($"Создано окно {Desktop.Handle(window.Handle)}, {wanted.Bounds}.");
-                await surface.Open(webEnvironment, wanted.Item).WaitAsync(TimeSpan.FromSeconds(32));
                 if (disposed) return;
-                DesktopShell.Verify(output.Host, output.Handle, wanted.Bounds);
-                sceneLog.Write($"Win32 подтвердил родителя, видимость и границы окна {Desktop.Handle(output.Handle)}; WebView2 подтвердил готовность {wanted.Item.Kind}.");
-            }
-            catch
-            {
-                if (outputs.Remove(key) || !disposed) output.Close();
-                throw;
+                loadErrors.Add($"{key}: {error.Message}");
             }
         }
-        stage = "WebView2 и окна заднего плана готовы. Фактические пиксели проверяются отдельным тестом.";
+        if (loadErrors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, loadErrors));
+        stage = plan.Notice ?? "WebView2 и окна заднего плана готовы. Фактические пиксели проверяются отдельным тестом.";
         StateChanged?.Invoke();
+    }
+
+    private async Task OpenOutput(string key, (Wallpaper Item, Rectangle Bounds) wanted,
+        IReadOnlyList<DesktopShell.Host> hosts, CoreWebView2Environment webEnvironment)
+    {
+        stage = $"Привязка окна к рабочему столу для {key}.";
+        HwndSource? window = null;
+        DesktopShell.Host selected = default;
+        var failures = new List<string>();
+        foreach (var candidate in hosts)
+        {
+            try
+            {
+                sceneLog.Write("Проверка привязки: " + candidate);
+                window = Desktop.CreateChild(candidate, wanted.Bounds, sceneLog.Write);
+                selected = candidate;
+                break;
+            }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException)
+            {
+                string failure = candidate.Method + ": " + error.Message;
+                failures.Add(failure);
+                sceneLog.Write(failure);
+            }
+        }
+        if (window is null)
+            throw new InvalidOperationException("Все попытки привязки отклонены: " + string.Join(" | ", failures));
+        var surface = new Surface(window.Handle, wanted.Bounds.Size, sceneLog.Write);
+        var output = new Output(window, selected, surface, wanted.Item.Id, wanted.Bounds,
+            wanted.Item.Kind == "HTML" && wanted.Item.Details.Unsupported is null);
+        try
+        {
+            outputs.Add(key, output);
+            stage = "Загрузка " + wanted.Item.Kind + " для " + key + ".";
+            sceneLog.Write($"Создано окно {Desktop.Handle(window.Handle)}, {wanted.Bounds}.");
+            await surface.Open(webEnvironment, wanted.Item).WaitAsync(TimeSpan.FromSeconds(32));
+            if (disposed) return;
+            stage = $"Проверка окна Explorer для {key}.";
+            DesktopShell.Verify(output.Host, output.Handle, wanted.Bounds);
+            sceneLog.Write($"Win32 подтвердил родителя, видимость и границы окна {Desktop.Handle(output.Handle)}; WebView2 подтвердил готовность {wanted.Item.Kind}.");
+        }
+        catch (Exception error)
+        {
+            if (outputs.Remove(key) || !disposed) output.Close();
+            if (disposed) throw;
+            throw new InvalidOperationException($"Экран {key}, этап «{surface.StartupStage}»: {error.Message}", error);
+        }
     }
 
     public string Diagnostics()
     {
-        string browser = environment is { IsCompletedSuccessfully: true } ? environment.Result.BrowserVersionString :
-            environment is { IsFaulted: true } ? "ошибка запуска" : "ещё не создан";
+        string browser = environment switch
+        {
+            null => "ещё не создан",
+            { IsCompletedSuccessfully: true } => environment.Result.BrowserVersionString,
+            { IsFaulted: true } => "ошибка запуска",
+            { IsCanceled: true } => "создание отменено",
+            _ => "создаётся"
+        };
         var lines = new List<string>
         {
+            "Сборка LiveDesk Engine: " + BuildVersion,
             "Windows: " + RuntimeInformation.OSDescription,
             "WebView2: " + browser,
             "Движок: " + stage,
             $"Повторные попытки синхронизации: {synchronizationFailures}/{MaximumSynchronizationAttempts}; автоматический повтор заблокирован={retryBlocked}.",
+            $"Отказы рендерера: {rendererRecovery.Failures}/{RendererRecoveryBudget.MaximumFailures} с последнего ручного сброса.",
             hostDetails,
             DesktopSystem.AnimationStatus(),
             DesktopSystem.ConcurrentWallpapers(),
@@ -481,7 +537,17 @@ internal sealed class WallpaperEngine : IDisposable
             "Последняя ошибка: " + (lastError ?? "нет")
         };
         foreach ((string target, Output output) in outputs)
-            lines.Add($"{target}: {output.Host.Method}, HWND {Desktop.Handle(output.Handle)}, {output.Bounds}, медиа={output.Surface.Ready}, приостановлено={output.Surface.IsSuspended}");
+            lines.Add($"{target}: обои {output.Id}, {output.Host.Method}, HWND {Desktop.Handle(output.Handle)}, " +
+                $"{output.Bounds}, этап WebView2: {output.Surface.StartupStage}, документ готов={output.Surface.Ready}, " +
+                $"приостановлено={output.Surface.IsSuspended}");
+        var displays = Forms.Screen.AllScreens.Select(screen => $"{screen.DeviceName} {screen.Bounds}");
+        lines.Add("Подключённые экраны: " + string.Join(", ", displays));
+        if (testAssignment is { } test)
+            lines.Add($"Диагностическое назначение: {test.Target} → {test.Item.Id}");
+        if (store.Settings.Assignments.Count == 0) lines.Add("Сохранённых назначений нет.");
+        foreach (var assignment in store.Settings.Assignments)
+            lines.Add($"Сохранённое назначение: {assignment.Key} → {assignment.Value}");
+        lines.Add("Готовность документа и HWND не подтверждает видимость. Для проверки пикселей запустите тест рабочего стола.");
         if (outputs.Count == 0) lines.Add("Активных окон рендеринга нет.");
         return string.Join(Environment.NewLine, lines);
     }
@@ -493,6 +559,7 @@ internal sealed class WallpaperEngine : IDisposable
         restartDesktop = true;
         lastError = null;
         synchronizationFailures = 0;
+        rendererRecovery.Reset();
         retryBlocked = false;
         dirty = false;
         Invalidate();
@@ -504,6 +571,7 @@ internal sealed class WallpaperEngine : IDisposable
         acceptanceTest = active;
         testAssignment = null;
         synchronizationFailures = 0;
+        rendererRecovery.Reset();
         retryBlocked = false;
         dirty = false;
         Invalidate();
@@ -515,6 +583,7 @@ internal sealed class WallpaperEngine : IDisposable
         testAssignment = (target, item);
         lastError = null;
         synchronizationFailures = 0;
+        rendererRecovery.Reset();
         retryBlocked = false;
         dirty = false;
         Invalidate();
@@ -602,9 +671,9 @@ internal sealed class WallpaperEngine : IDisposable
             string target = selection.Entry.Target;
             string key = $"{selection.Entry.Name}|{selection.Started:O}|{selection.Index}|{selection.Id}";
             if (activeSchedules.TryGetValue(target, out var current) && current == key) continue;
-            if (store.List().FirstOrDefault(item => item.Id == selection.Id && item.CanApply) is { } wallpaper)
+            if (store.Find(selection.Id) is { CanApply: true } wallpaper)
             {
-                Apply(target, wallpaper);
+                Apply(target, wallpaper, manual: false);
                 activeSchedules[target] = key;
             }
         }

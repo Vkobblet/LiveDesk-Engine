@@ -22,8 +22,18 @@ internal static class VsThemesSmoke
             <a href="/uploads/one.zip" download>Download</a><a href="/uploads/two.zip" download>Download</a>
             """) is null, "VSThemes rejects ambiguous downloads");
         Check(VsThemes.FindDownload(Page, """
-            <a href="/uploads/thumb.gif">Preview</a><a href="/ru/download/file.zip" download>Download</a>
+            <a href="/uploads/thumb.gif">Preview</a><a href="/uploads/thumb.webp">Preview</a>
+            <a href="/uploads/thumb.bmp">Preview</a><a href="/ru/download/file.zip" download>Download</a>
             """) is null, "VSThemes ignores thumbnails and gated endpoints");
+        foreach (string extension in new[] { "webp", "bmp" })
+        {
+            string url = "https://vsthemes.org/uploads/wallpaper." + extension;
+            Check(VsThemes.FindDownload(Page, $"<a href='{url}' download>Download</a>")?.AbsoluteUri == url,
+                "VSThemes accepts explicitly labelled " + extension.ToUpperInvariant() + " downloads");
+        }
+        Check(VsThemes.FindDownload(Page, """
+            <a href="/uploads/%252e%252e%252fdnew/file.zip" download>Download</a>
+            """) is null, "VSThemes rejects ambiguously encoded traversal towards gated endpoints");
 
         using var valid = Create((Page.AbsoluteUri, Html(html)), (Asset, File("FromServer.zip")));
         var download = await VsThemes.Open(valid, Page, CancellationToken.None);

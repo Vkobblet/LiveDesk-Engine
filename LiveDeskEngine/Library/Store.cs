@@ -23,7 +23,7 @@ public record Wallpaper(string Id, string Name, string Category, string File, bo
     {
         ".html" or ".htm" => "HTML",
         ".gif" => "GIF",
-        ".png" or ".jpg" or ".jpeg" => "Image",
+        ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" => "Image",
         _ => "Video"
     };
     public override string ToString() => Name;
@@ -65,11 +65,13 @@ public sealed class Store : IDisposable
     public Settings Settings { get; }
     private readonly SqliteConnection database;
 
-    public Store()
-    {
-        Root = File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag"))
+    public Store() : this(File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag"))
             ? Path.Combine(AppContext.BaseDirectory, "Data")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LiveDeskEngine");
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LiveDeskEngine")) { }
+
+    internal Store(string root)
+    {
+        Root = root;
         Directory.CreateDirectory(Media);
         database = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(Root, "library.db") }.ToString());
         database.Open();
@@ -128,21 +130,36 @@ public sealed class Store : IDisposable
         transaction.Commit();
     }
 
+    private const string SelectWallpapers = """
+        SELECT w.id,w.name,w.category,w.file,w.builtin,w.favorite,d.value
+        FROM wallpapers w LEFT JOIN wallpaper_details d ON d.id=w.id
+        """;
+
+    public Wallpaper? Find(string id)
+    {
+        using var command = Command(SelectWallpapers + " WHERE w.id=$id");
+        command.Parameters.AddWithValue("$id", id);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadWallpaper(reader) : null;
+    }
+
     public List<Wallpaper> List()
     {
-        using var command = Command("SELECT w.id,w.name,w.category,w.file,w.builtin,w.favorite,d.value FROM wallpapers w LEFT JOIN wallpaper_details d ON d.id=w.id");
+        using var command = Command(SelectWallpapers);
         using var reader = command.ExecuteReader();
         var items = new List<Wallpaper>();
-        while (reader.Read())
-        {
-            bool builtIn = reader.GetBoolean(4);
-            items.Add(new Wallpaper(reader.GetString(0), reader.GetString(1), reader.GetString(2),
-                Path.Combine(builtIn ? AppContext.BaseDirectory : Media, reader.GetString(3)), builtIn, reader.GetBoolean(5))
-            {
-                Details = reader.IsDBNull(6) ? new() : JsonSerializer.Deserialize<WallpaperDetails>(reader.GetString(6)) ?? new()
-            });
-        }
+        while (reader.Read()) items.Add(ReadWallpaper(reader));
         return items;
+    }
+
+    private Wallpaper ReadWallpaper(SqliteDataReader reader)
+    {
+        bool builtIn = reader.GetBoolean(4);
+        return new Wallpaper(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+            Path.Combine(builtIn ? AppContext.BaseDirectory : Media, reader.GetString(3)), builtIn, reader.GetBoolean(5))
+        {
+            Details = reader.IsDBNull(6) ? new() : JsonSerializer.Deserialize<WallpaperDetails>(reader.GetString(6)) ?? new()
+        };
     }
 
     public void SetDetails(Wallpaper item)

@@ -8,6 +8,237 @@ internal static class SceneSmoke
 {
     public static async Task Run(Importer importer, Store store, string directory)
     {
+        byte[] pngHeader = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZsAAAAASUVORK5CYII=");
+        byte[] expandedPng = (byte[])pngHeader.Clone();
+        BinaryPrimitives.WriteUInt32BigEndian(expandedPng.AsSpan(16), 4096);
+        BinaryPrimitives.WriteUInt32BigEndian(expandedPng.AsSpan(20), 4096);
+        long imageBudget = 128L * 1024 * 1024;
+        SceneTexture.AccountImage(expandedPng, ref imageBudget);
+        Check(imageBudget == 0, "PNG scene budget accounts for decoded canvas dimensions");
+        try
+        {
+            SceneTexture.AccountImage(pngHeader, ref imageBudget);
+            throw new Exception("Scene PNG exceeded its image budget.");
+        }
+        catch (InvalidDataException) { Check(true, "PNG scenes reject aggregate image budget exhaustion"); }
+        BinaryPrimitives.WriteUInt32BigEndian(expandedPng.AsSpan(16), uint.MaxValue);
+        long oversizedBudget = long.MaxValue;
+        try
+        {
+            SceneTexture.AccountImage(expandedPng, ref oversizedBudget);
+            throw new Exception("Oversized PNG scene image was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "PNG scene rejects oversized dimensions without overflow"); }
+        try
+        {
+            SceneTexture.AccountImage(pngHeader.AsSpan(0, 16), ref oversizedBudget);
+            throw new Exception("Truncated PNG header was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "PNG scene rejects truncated IHDR"); }
+        byte[] embedded = MakeEmbeddedImageTexture();
+        pngHeader.CopyTo(embedded, embedded.Length - pngHeader.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(embedded.AsSpan(embedded.Length - pngHeader.Length + 16), 9000);
+        string embeddedOutput = Path.Combine(directory, "oversized-embedded");
+        try
+        {
+            SceneTexture.Convert(embedded, embeddedOutput, ref oversizedBudget);
+            throw new Exception("Oversized PNG inside TEX was accepted.");
+        }
+        catch (InvalidDataException) { Check(!File.Exists(embeddedOutput + ".png"), "TEX embedded PNG dimensions are checked before writing"); }
+
+        byte[] apng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAQAAAAEAAAAAAAAAAAAAEACgAAY0bPJQAAAB1JREFUeJxj/M/A8J+BAsBEieZRA0YNGDVgMBkAAFhtAh71zM+iAAAAGmZjVEwAAAABAAAAEAAAABAAAAAAAAAAAAABAAoAAPg1JfEAAAAhZmRBVAAAAAJ4nGNkYPj/n4ECwESJ5lEDRg0YNWAwGQAAVm8CHmvSlJMAAAAASUVORK5CYII=");
+        long apngBudget = 4096;
+        SceneTexture.AccountImage(apng, ref apngBudget);
+        Check(apngBudget == 0, "Scene APNG charges both decoded frames to the budget");
+        byte[] excessFrames = (byte[])apng.Clone();
+        int animationControl = excessFrames.AsSpan().IndexOf("acTL"u8) + 4;
+        BinaryPrimitives.WriteUInt32BigEndian(excessFrames.AsSpan(animationControl), 1025);
+        RejectScenePng(excessFrames, "Scene APNG rejects excessive declared frame count");
+        byte[] invalidRectangle = (byte[])apng.Clone();
+        int frameControl = invalidRectangle.AsSpan().IndexOf("fcTL"u8) + 4;
+        BinaryPrimitives.WriteUInt32BigEndian(invalidRectangle.AsSpan(frameControl + 12), uint.MaxValue);
+        RejectScenePng(invalidRectangle, "Scene APNG rejects a frame beyond the canvas");
+        RejectScenePng(apng[..^1], "Scene APNG rejects a truncated end marker");
+
+        static void RejectScenePng(byte[] image, string message)
+        {
+            long budget = long.MaxValue;
+            try { SceneTexture.AccountImage(image, ref budget); }
+            catch (InvalidDataException) { Check(true, message); return; }
+            Check(false, message);
+        }
+
+        // A minimal frame header exercises bounded marker parsing without decoding the payload.
+        byte[] jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0xff, 0xd9,
+            0xff, 0xc0, 0, 11, 8, 0, 100, 0, 100, 1, 1, 0x11, 0];
+        long jpegBudget = 80_000;
+        SceneTexture.AccountImage(jpeg, ref jpegBudget);
+        Check(jpegBudget == 0, "JPEG scene budget accounts for decoded frame dimensions");
+        byte[] progressiveJpeg = (byte[])jpeg.Clone();
+        progressiveJpeg[9] = 0xc2;
+        long progressiveBudget = 80_000;
+        SceneTexture.AccountImage(progressiveJpeg, ref progressiveBudget);
+        Check(progressiveBudget == 0, "Progressive JPEG frame dimensions count against the scene budget");
+        long insufficientJpegBudget = 79_999;
+        try
+        {
+            SceneTexture.AccountImage(jpeg, ref insufficientJpegBudget);
+            throw new Exception("JPEG exceeded the scene budget.");
+        }
+        catch (InvalidDataException) { Check(true, "JPEG scene rejects aggregate budget exhaustion"); }
+        byte[] largeJpeg = (byte[])jpeg.Clone();
+        BinaryPrimitives.WriteUInt16BigEndian(largeJpeg.AsSpan(15), 8193);
+        try
+        {
+            SceneTexture.AccountImage(largeJpeg, ref oversizedBudget);
+            throw new Exception("Oversized JPEG was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "JPEG scene rejects oversized frame dimensions"); }
+        try
+        {
+            SceneTexture.AccountImage(jpeg.AsSpan(0, 12), ref oversizedBudget);
+            throw new Exception("Truncated JPEG frame was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "JPEG scene rejects truncated frame headers"); }
+        byte[] realJpeg = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Wallpapers", "orbital", "poster.jpg"));
+        long realJpegBudget = 128L * 1024 * 1024;
+        SceneTexture.AccountImage(realJpeg, ref realJpegBudget);
+        Check(realJpegBudget < 128L * 1024 * 1024, "A real bundled JPEG passes scene header accounting");
+
+        byte[] gif = Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+        byte[] expandedGif = (byte[])gif.Clone();
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(6), 4096);
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(8), 4096);
+        long gifBudget = 64L * 1024 * 1024;
+        SceneTexture.AccountImage(expandedGif, ref gifBudget);
+        Check(gifBudget == 0, "GIF scene budget accounts for logical canvas dimensions");
+        try
+        {
+            SceneTexture.AccountImage(gif, ref gifBudget);
+            throw new Exception("Scene GIF exceeded its image budget.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF scene rejects aggregate image budget exhaustion"); }
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(6), 8193);
+        try
+        {
+            SceneTexture.AccountImage(expandedGif, ref oversizedBudget);
+            throw new Exception("Oversized GIF scene image was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF scene rejects oversized logical canvas"); }
+        try
+        {
+            SceneTexture.AccountImage(gif.AsSpan(0, 10), ref oversizedBudget);
+            throw new Exception("Truncated GIF header was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF scene rejects truncated logical screen descriptor"); }
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(6), 0);
+        try
+        {
+            SceneTexture.AccountImage(expandedGif, ref oversizedBudget);
+            throw new Exception("Zero-width GIF scene image was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF scene rejects zero dimensions"); }
+        BinaryPrimitives.WriteUInt16LittleEndian(expandedGif.AsSpan(6), 8193);
+        string embeddedGifOutput = Path.Combine(directory, "oversized-embedded-gif");
+        try
+        {
+            SceneTexture.Convert(MakeEmbeddedImageTexture(expandedGif), embeddedGifOutput, ref oversizedBudget);
+            throw new Exception("Oversized GIF inside TEX was accepted.");
+        }
+        catch (InvalidDataException) { Check(!File.Exists(embeddedGifOutput + ".gif"), "TEX embedded GIF canvas is checked before writing"); }
+        string validGifOutput = Path.Combine(directory, "valid-embedded-gif");
+        long validGifBudget = gif.Length;
+        var convertedGif = SceneTexture.Convert(MakeEmbeddedImageTexture(gif), validGifOutput, ref validGifBudget);
+        Check(convertedGif.Extension == ".gif" && validGifBudget == 0 && File.ReadAllBytes(validGifOutput + ".gif").SequenceEqual(gif),
+            "TEX embedded valid GIF is preserved and charged to the scene budget");
+        int frameStart = Array.IndexOf(gif, (byte)0x2c);
+        byte[] frame = gif[frameStart..^1];
+        byte[] twoFrames = [.. gif[..^1], .. frame, 0x3b];
+        long animationBudget = twoFrames.Length;
+        SceneTexture.AccountImage(twoFrames, ref animationBudget);
+        Check(animationBudget == 0, "Two-frame GIF is accepted and charged to scene budget");
+        byte[] largerAnimation = (byte[])twoFrames.Clone();
+        BinaryPrimitives.WriteUInt16LittleEndian(largerAnimation.AsSpan(6), 100);
+        BinaryPrimitives.WriteUInt16LittleEndian(largerAnimation.AsSpan(8), 100);
+        long animationCanvasBudget = 80_000;
+        SceneTexture.AccountImage(largerAnimation, ref animationCanvasBudget);
+        Check(animationCanvasBudget == 0, "GIF budget accounts for a full logical canvas per frame");
+        byte[] outsideCanvas = (byte[])gif.Clone();
+        BinaryPrimitives.WriteUInt16LittleEndian(outsideCanvas.AsSpan(frameStart + 5), 2);
+        try
+        {
+            SceneTexture.AccountImage(outsideCanvas, ref oversizedBudget);
+            throw new Exception("GIF frame outside canvas was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF rejects frame rectangles exceeding logical canvas"); }
+        byte[] manyFrames = [.. gif[..^1], .. Enumerable.Range(0, 1024).SelectMany(_ => frame), 0x3b];
+        try
+        {
+            SceneTexture.AccountImage(manyFrames, ref oversizedBudget);
+            throw new Exception("GIF exceeded frame count budget.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF rejects more than 1024 frames"); }
+        byte[] fiveLargeFrames = [.. gif[..^1], .. Enumerable.Range(0, 4).SelectMany(_ => frame), 0x3b];
+        BinaryPrimitives.WriteUInt16LittleEndian(fiveLargeFrames.AsSpan(6), 4096);
+        BinaryPrimitives.WriteUInt16LittleEndian(fiveLargeFrames.AsSpan(8), 4096);
+        try
+        {
+            SceneTexture.AccountImage(fiveLargeFrames, ref oversizedBudget);
+            throw new Exception("GIF exceeded decoded frame budget.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF rejects animations above 256 MiB estimated canvas storage"); }
+        try
+        {
+            SceneTexture.AccountImage(gif.AsSpan(0, gif.Length - 2), ref oversizedBudget);
+            throw new Exception("Truncated GIF data was accepted.");
+        }
+        catch (InvalidDataException) { Check(true, "GIF rejects truncated sub-blocks or missing trailer"); }
+
+        string audioRoot = Path.Combine(directory, "audio-budget");
+        Directory.CreateDirectory(audioRoot);
+        File.WriteAllBytes(Path.Combine(audioRoot, "source.ogg"), "OggSfixture"u8.ToArray());
+        var audioResources = new LooseScene(audioRoot);
+        long audioBudget = 11;
+        Check(SceneImporter.TryExportAudio(audioResources, "source.ogg", audioRoot, 0, ref audioBudget, out _) && audioBudget == 0,
+            "Scene audio export accounts for bytes against the resource budget");
+        try
+        {
+            SceneImporter.TryExportAudio(audioResources, "source.ogg", audioRoot, 1, ref audioBudget, out _);
+            throw new Exception("Scene audio exceeded its resource budget.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(!File.Exists(Path.Combine(audioRoot, "ambient-1.ogg")), "Repeated scene audio cannot exceed the resource budget");
+        }
+        File.WriteAllBytes(Path.Combine(audioRoot, "invalid.ogg"), new byte[11]);
+        long invalidAudioBudget = 11;
+        Check(!SceneImporter.TryExportAudio(audioResources, "invalid.ogg", audioRoot, 0, ref invalidAudioBudget, out _) &&
+            invalidAudioBudget == 0, "Invalid audio still consumes the resource read budget");
+        long lastTrackBudget = 11;
+        Check(SceneImporter.TryExportAudio(audioResources, "source.ogg", audioRoot, 63, ref lastTrackBudget, out _) &&
+            File.Exists(Path.Combine(audioRoot, "ambient-63.ogg")), "Scene audio accepts the last permitted track");
+        long trackBudget = 11;
+        try
+        {
+            SceneImporter.TryExportAudio(audioResources, "source.ogg", audioRoot, 64, ref trackBudget, out _);
+            throw new Exception("Excessive scene audio tracks were accepted.");
+        }
+        catch (InvalidDataException)
+        {
+            Check(!File.Exists(Path.Combine(audioRoot, "ambient-64.ogg")), "Scene audio track limit prevents excess file creation");
+        }
+        string manyAudioReferences = Path.Combine(audioRoot, "scene.json");
+        await File.WriteAllTextAsync(manyAudioReferences,
+            "{\"objects\":[{\"sound\":[" + string.Join(',', Enumerable.Repeat("\"missing.ogg\"", 1025)) + "]}]} ");
+        try
+        {
+            await importer.Import(manyAudioReferences);
+            throw new Exception("Excessive scene audio references were accepted.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("слишком много ссылок на аудиоресурсы", StringComparison.Ordinal))
+        {
+            Check(true, "Rejects excessive missing scene audio references");
+        }
         string package = Path.Combine(directory, "scene.pkg");
         byte[] baseTexture = MakeTexture([16, 96, 224, 255, 40, 0, 0, 255], format: 0, width: 2, height: 1);
         byte[] bc1 = MakeTextureV4([0, 248, 0, 0, 0, 0, 0, 0], format: 7, width: 4, height: 4);
@@ -135,12 +366,14 @@ internal static class SceneSmoke
         }
         animatedFiles.Add(("particles/workshop/2478413376/Bird.json", Bytes("""{"material":"materials/workshop/2478413376/particle/halo_1.json","renderer":[{"name":"sprite"}],"emitter":[{"name":"sphererandom","rate":1}]}""")));
         animatedFiles.Add(("materials/workshop/2478413376/particle/halo_1.json", Bytes("""{"passes":[{"textures":["workshop/2478413376/particle/bird sprite sheet"]}]}""")));
-        animatedFiles.Add(("materials/workshop/2478413376/particle/bird sprite sheet.tex", MakeEmbeddedPngTexture()));
+        animatedFiles.Add(("materials/workshop/2478413376/particle/bird sprite sheet.tex", MakeEmbeddedImageTexture()));
         WritePackage(animatedPackage, animatedFiles.ToArray(), version: "PKGV0024");
         Wallpaper animated = await importer.Import(animatedPackage);
         ExportVisualFixture("scene-workshop", animated);
         string animatedHtml = File.ReadAllText(animated.File);
         Check(animated.CanApply && !animated.PartialScene, "Recognized workshop scene features are installable");
+        Check(animatedHtml.Contains("class='scene-audio'") && !animatedHtml.Contains(" autoplay loop", StringComparison.Ordinal),
+            "Scene audio markup does not bypass runtime pause with autoplay");
         Check(animatedHtml.Contains("id='scene-fx'") && animatedHtml.Contains("\"kind\":\"rain\"") &&
             animatedHtml.Contains("\"kind\":\"fog\"") && animatedHtml.Contains("\"kind\":\"leaves\"") &&
             animatedHtml.Contains("\"kind\":\"lightning\"") && animatedHtml.Contains("\"kind\":\"bird\"") &&
@@ -198,9 +431,9 @@ internal static class SceneSmoke
         }
     }
 
-    private static byte[] MakeEmbeddedPngTexture()
+    private static byte[] MakeEmbeddedImageTexture(byte[]? image = null)
     {
-        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZsAAAAASUVORK5CYII=");
+        byte[] png = image ?? Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZsAAAAASUVORK5CYII=");
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         writer.Write(Bytes("TEXV0005\0TEXI0001\0"));

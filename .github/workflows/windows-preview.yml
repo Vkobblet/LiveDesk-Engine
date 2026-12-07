@@ -6,12 +6,30 @@ on:
     tags: ["v*-alpha.*", "v*-beta.*", "v*-rc.*", "beta-*-alpha-*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      obj_basic:
+        description: Run only the Chromium obj-basic replay
+        type: boolean
+        default: false
+      obj_boundary:
+        description: Compare reusing and restarting Chromium after Workshop
+        type: boolean
+        default: false
+      obj_fresh_full:
+        description: Run the full visual suite with a fresh Chromium process after Workshop
+        type: boolean
+        default: false
+      obj_pr:
+        description: PR number whose merge ref should be used for the boundary comparison
+        type: number
+        default: 0
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || (!inputs.obj_basic && !inputs.obj_boundary && !inputs.obj_fresh_full)
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -34,6 +52,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/playback-bridge.mjs | Tee-Object -FilePath tests-report.txt -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/fps-scheduling.mjs | Tee-Object -FilePath tests-report.txt -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --check LiveDeskEngine/Wallpapers/editor/scene.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/editor-effects.mjs | Tee-Object -FilePath tests-report.txt -Append
@@ -49,12 +69,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Render and inspect wallpaper frames
         shell: pwsh
+        env:
+          LIVEDESK_RESTART_CHROMIUM_AFTER_WORKSHOP: '1'
         run: |
           node tests/render.mjs | Tee-Object -FilePath tests-report.txt -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install NSIS
         run: choco install nsis --yes --no-progress
-      - name: Build Windows x64 preview
+      - name: Build Windows x64 online installer
         shell: pwsh
         run: |
           $version = ''
@@ -69,8 +91,26 @@ jobs:
               $version = $env:GITHUB_REF_NAME -replace '^beta-v?', ''
             }
           }
-          if ($version) { ./build.ps1 -GoogleDrivePackage -Version $version }
-          else { ./build.ps1 -GoogleDrivePackage }
+          $preview = $env:GITHUB_REF_TYPE -ne 'tag'
+          if ($version) { ./build.ps1 -GoogleDrivePackage -Version $version -CiPreview:$preview }
+          else { ./build.ps1 -GoogleDrivePackage -CiPreview:$preview }
+      - name: Build Windows x64 offline installer
+        id: offline
+        if: github.ref_type != 'tag'
+        shell: pwsh
+        run: ./build.ps1 -CiPreview
+      - uses: actions/upload-artifact@v4
+        if: steps.offline.outcome == 'success'
+        with:
+          name: LiveDeskEngine-preview-offline
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/*_Offline.zip
+            dist/*_Offline.zip.sha256
+            dist/*_Offline_Setup.exe
+            dist/*_Offline_Setup.exe.sha256
+            dist/*_Offline_Setup.exe.build-info.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -79,42 +119,111 @@ jobs:
             dist/*_GoogleDrive.zip
             dist/*_GoogleDrive.zip.sha256
             dist/*_Online_Setup.exe
+            dist/*_Online_Setup.exe.sha256
+            dist/*_Online_Setup.exe.build-info.json
             dist/DesktopDiagnostic.exe
             tests-report.txt
             TestResults/visual/**
             TestResults/visual-fixtures/**
-  publish:
-    if: startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/beta-')
-    needs: build
+  obj-basic:
+    if: github.event_name == 'workflow_dispatch' && (inputs.obj_basic || inputs.obj_boundary || inputs.obj_fresh_full)
+    runs-on: windows-latest
+    timeout-minutes: ${{ (inputs.obj_boundary || inputs.obj_fresh_full) && 25 || 15 }}
+    env:
+      LIVEDESK_VISUAL_FIXTURES: TestResults/visual-fixtures
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ (inputs.obj_boundary || inputs.obj_fresh_full) && inputs.obj_pr && format('refs/pull/{0}/merge', inputs.obj_pr) || github.sha }}
+          persist-credentials: false
+      - name: Record diagnostic checkout
+        run: |
+          git log -1 --format="Checkout %H tree %T"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate importer fixture
+        run: dotnet run --project tests/LibrarySmoke -c Release
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Replay obj-basic
+        if: '!inputs.obj_boundary && !inputs.obj_fresh_full'
+        run: node tests/render.mjs --obj-basic
+      - name: Replay Workshop to OBJ with the same Chromium process
+        id: boundary_reuse
+        if: inputs.obj_boundary && !inputs.obj_fresh_full
+        run: node tests/render.mjs --obj-boundary=reuse
+      - name: Replay Workshop to OBJ with a fresh Chromium process
+        if: ${{ !cancelled() && inputs.obj_boundary && !inputs.obj_fresh_full && (steps.boundary_reuse.outcome == 'success' || steps.boundary_reuse.outcome == 'failure') }}
+        run: node tests/render.mjs --obj-boundary=restart
+      - name: Run the full visual suite with fresh Chromium after Workshop
+        id: fresh_full
+        if: inputs.obj_fresh_full
+        run: node tests/render.mjs --fresh-after-workshop
+      - name: Verify a missing canvas still fails
+        if: ${{ !cancelled() && inputs.obj_fresh_full && (steps.fresh_full.outcome == 'success' || steps.fresh_full.outcome == 'failure') }}
+        run: |
+          $env:LIVEDESK_VISUAL_FIXTURES = Join-Path $PWD 'TestResults/missing-model-canvas'
+          $env:LIVEDESK_VISUAL_OUTPUT = Join-Path $PWD 'TestResults/visual-missing-model-canvas'
+          New-Item -ItemType Directory -Force -Path $env:LIVEDESK_VISUAL_FIXTURES, $env:LIVEDESK_VISUAL_OUTPUT | Out-Null
+          '<!doctype html><title>Missing model canvas</title>' | Set-Content -LiteralPath (Join-Path $env:LIVEDESK_VISUAL_FIXTURES 'obj-basic.html')
+          $PSNativeCommandUseErrorActionPreference = $false
+          $consoleLog = Join-Path $env:LIVEDESK_VISUAL_OUTPUT 'console.txt'
+          node tests/render.mjs --obj-basic *> $consoleLog
+          if ($LASTEXITCODE -eq 0) { throw 'Expected a failure for a missing model canvas.' }
+          $report = Get-Content -LiteralPath (Join-Path $env:LIVEDESK_VISUAL_OUTPUT 'visual-report.txt') -Raw
+          if ((Get-Content -LiteralPath $consoleLog -Raw) -notmatch 'locator\.evaluate: Timeout 15000ms exceeded' -or
+              $report -notmatch '"readyState":"complete"') {
+            throw 'Missing-canvas control failed for an unexpected reason.'
+          }
+          Write-Host 'PASS missing model canvas was rejected at the existing readiness timeout'
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obj-basic-replay
+          path: |
+            TestResults/visual-fixtures/obj-basic.html
+            TestResults/visual-obj-basic/**
+            TestResults/visual-obj-boundary-reuse/**
+            TestResults/visual-obj-boundary-restart/**
+            TestResults/visual-fresh-after-workshop/**
+            TestResults/visual-missing-model-canvas/**
+  test-publish:
+    if: github.event_name != 'workflow_dispatch' || (!inputs.obj_basic && !inputs.obj_boundary && !inputs.obj_fresh_full)
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash tests/release-publish.sh
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [build, test-publish]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: livedesk-preview-publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: LiveDeskEngine-preview
-      - name: Publish or update prerelease
+      - name: Publish new tagged prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: |
-          if [[ "${GITHUB_REF_NAME}" =~ ^beta-([0-9]+)-alpha-([0-9]+)$ ]]; then
-            tag="${GITHUB_REF_NAME}"
-            title="Beta ${BASH_REMATCH[1]} – Alpha ${BASH_REMATCH[2]}"
-          else
-            if [[ "${GITHUB_REF}" == refs/heads/beta-* ]]; then
-              version="${GITHUB_REF_NAME#beta-}"
-            else
-              version="${GITHUB_REF_NAME#v}"
-            fi
-            version="${version#v}"
-            tag="v${version}"
-            title="${tag}"
-          fi
-          assets=(dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/*_Online_Setup.exe dist/DesktopDiagnostic.exe tests-report.txt)
-          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release edit "${tag}" --repo "${GITHUB_REPOSITORY}" --title "${title}" --prerelease
-            gh release upload "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
-          else
-            gh release create "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --title "${title}" --prerelease --generate-notes
-          fi
+        run: bash .github/scripts/publish-preview.sh
