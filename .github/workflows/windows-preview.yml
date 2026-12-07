@@ -6,12 +6,18 @@ on:
     tags: ["v*-alpha.*", "v*-beta.*", "v*-rc.*", "beta-*-alpha-*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      obj_basic:
+        description: Run only the Chromium obj-basic replay
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || !inputs.obj_basic
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -105,7 +111,41 @@ jobs:
             tests-report.txt
             TestResults/visual/**
             TestResults/visual-fixtures/**
+  obj-basic:
+    if: github.event_name == 'workflow_dispatch' && inputs.obj_basic
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      LIVEDESK_VISUAL_FIXTURES: TestResults/visual-fixtures
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Generate importer fixture
+        run: dotnet run --project tests/LibrarySmoke -c Release
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Replay obj-basic
+        run: node tests/render.mjs --obj-basic
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obj-basic-replay
+          path: |
+            TestResults/visual-fixtures/obj-basic.html
+            TestResults/visual-obj-basic/**
   test-publish:
+    if: github.event_name != 'workflow_dispatch' || !inputs.obj_basic
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
