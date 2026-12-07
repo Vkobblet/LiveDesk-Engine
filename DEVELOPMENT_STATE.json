@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-07T13:25:12.308405+00:00",
+  "updated_at": "2026-12-07T15:21:49+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",
   "completed_tasks": [
@@ -68,20 +68,20 @@
     "Integrate PR 22 layer drop ordering with the existing editor list history and same-list drag scope",
     "Compare actual branch and PR checkouts and add a measured boundary replay on the PR merge ref",
     "Extend the opt-in fresh Chromium diagnostic to the full visual suite and add a missing-canvas negative control",
-    "Enable one fresh Chromium process after Workshop for the standard Windows CI visual step"
+    "Enable one fresh Chromium process after Workshop for the standard Windows CI visual step",
+    "Document offline Windows acceptance with existing and absent WebView2 Runtime as separate scenarios"
   ],
   "unfinished_tasks": [
-    "Windows desktop acceptance including exhausted recovery retries",
+    "Windows desktop acceptance including exhausted recovery retries and both offline scenarios",
+    "Build a read-only WebView2 acceptance preflight and test classification of machine and user registry readings with synthetic inputs",
     "Windows editor-close-during-copy regression and integration with PR 21 and 22",
     "Reconcile local checkpoint files with open PR 40 before integration",
     "Continue priority stability/security audit",
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "45ffd38",
+  "last_commit": "a7e4ba2",
   "modified_files": [
-    ".github/workflows/windows-preview.yml",
-    "tests/render.mjs",
     "TESTING.md",
     "NEXT_STEPS.md",
     "DEVELOPMENT_STATE.json"
@@ -95,7 +95,7 @@
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "45ffd38 standard push passed, PR timed out in obj-basic; full fresh Chromium diagnostic passed all 67 scenarios and rejected a missing canvas at the existing timeout.",
+    "windows_ci": "a7e4ba2 push 47830361570 passed with 268 PASS, 0 FAIL and both installers. PR 47830373607 timed out in scene-workshop 1280x540 before the planned Chromium restart. The documentation checkpoint did not manually repeat Windows CI.",
     "webview_task_model": "Repeated timeout and Restart reused one pending operation; late success was reused; a completed fault allowed one replacement.",
     "scene_layer_order": "42,640 modeled moves passed undo/redo and selection; 3,280 no-op combinations passed. No WPF integration from PR 22 yet."
   },
