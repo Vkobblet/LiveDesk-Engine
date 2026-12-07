@@ -145,7 +145,7 @@ internal sealed class WallpaperEngine : IDisposable
         }
         store.Save();
         if (manual || !retryBlocked) stage = "Назначение сохранено. Проверяю создание окна и загрузку.";
-        sceneLog.Write($"Назначены {item.Name} ({item.Kind}), экран {target}.");
+        sceneLog.Write($"Назначены {item.Name} ({item.Kind}, ID {item.Id}), экран {target}.");
         if (manual)
         {
             lastError = null;

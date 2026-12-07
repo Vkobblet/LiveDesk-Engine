@@ -403,23 +403,30 @@ public partial class MainWindow : Window
     {
         if (selected is null || previewContainer is null) return;
         ClosePreview();
-        var surface = new Surface();
+        Wallpaper item = selected;
+        string previewLabel = $"Предпросмотр {item.Id} ({item.Kind})";
+        var surface = new Surface(message => engine.LogDiagnostic($"{previewLabel}: {message}"));
         preview = surface;
         engine.SetAudioPreview(true);
         previewContainer.Child = surface.View;
-        Wallpaper item = selected;
+        const string environmentStage = "Подготовка среды WebView2";
+        engine.LogDiagnostic($"{previewLabel}: {environmentStage}.");
+        bool environmentReady = false;
         try
         {
             var environment = await engine.EnvironmentTask();
             if (preview == surface)
             {
+                environmentReady = true;
                 await surface.Open(environment, item);
                 if (preview == surface) previewTimer.Start();
             }
         }
-        catch
+        catch (Exception error)
         {
             if (preview != surface) return;
+            string stage = environmentReady ? surface.StartupStage : environmentStage;
+            engine.LogDiagnostic($"{previewLabel}: ошибка на этапе «{stage}» ({error.GetType().Name}).");
             ClosePreview();
             if (previewContainer is not null) previewContainer.Child = null;
             throw;

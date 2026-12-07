@@ -193,8 +193,9 @@ internal sealed class Surface : IDisposable
     private CoreWebView2Controller? controller;
     private readonly Action<string>? log;
 
-    public Surface()
+    public Surface(Action<string>? log = null)
     {
+        this.log = log;
         view = new() { DefaultBackgroundColor = System.Drawing.Color.FromArgb(9, 8, 17) };
     }
 
@@ -223,7 +224,9 @@ internal sealed class Surface : IDisposable
     private void SetStartupStage(string value)
     {
         StartupStage = value;
-        log?.Invoke($"WebView2, HWND {Desktop.Handle(parent)}: {value}.");
+        if (log is null) return;
+        string target = view is null ? $"WebView2, HWND {Desktop.Handle(parent)}" : "WebView2";
+        log($"{target}: {value}.");
     }
     public string? Failure { get; private set; }
     public bool IsSuspended => suspended;
