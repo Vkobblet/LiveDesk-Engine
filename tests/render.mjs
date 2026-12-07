@@ -9,10 +9,11 @@ import { promisify } from 'node:util';
 
 const args = process.argv.slice(2);
 const objBasicOnly = args.length === 1 && args[0] === '--obj-basic';
+const freshAfterWorkshop = args.length === 1 && args[0] === '--fresh-after-workshop';
 const boundaryMode = args.length === 1 && args[0].startsWith('--obj-boundary=')
   ? args[0].slice('--obj-boundary='.length) : null;
-assert.ok(args.length === 0 || objBasicOnly || ['reuse', 'restart'].includes(boundaryMode),
-  'Usage: node tests/render.mjs [--obj-basic | --obj-boundary=reuse | --obj-boundary=restart]');
+assert.ok(args.length === 0 || objBasicOnly || freshAfterWorkshop || ['reuse', 'restart'].includes(boundaryMode),
+  'Usage: node tests/render.mjs [--obj-basic | --obj-boundary=reuse | --obj-boundary=restart | --fresh-after-workshop]');
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.LIVEDESK_PLAYWRIGHT || 'playwright');
@@ -20,7 +21,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const base = path.join(root, 'LiveDeskEngine', 'Wallpapers');
 const fixtures = process.env.LIVEDESK_VISUAL_FIXTURES || path.join(root, 'TestResults', 'visual-fixtures');
 const reportDirectory = boundaryMode ? 'visual-obj-boundary-' + boundaryMode
-  : objBasicOnly ? 'visual-obj-basic' : 'visual';
+  : objBasicOnly ? 'visual-obj-basic' : freshAfterWorkshop ? 'visual-fresh-after-workshop' : 'visual';
 const output = process.env.LIVEDESK_VISUAL_OUTPUT || path.join(root, 'TestResults', reportDirectory);
 const viewports = [
   { width: 640, height: 360 },
@@ -94,7 +95,7 @@ async function renderModels(names) {
     const file = path.join(fixtures, name + '.html');
     const fixture = await readFile(file);
     const sha256 = createHash('sha256').update(fixture).digest('hex');
-    if (objBasicOnly || boundaryMode)
+    if (objBasicOnly || boundaryMode || freshAfterWorkshop)
       note(`${name}: Chromium ${browser.version()}, fixture SHA-256 ${sha256}`);
     for (const viewport of [viewports[0], viewports[1], viewports[3]]) {
       const page = await browser.newPage({ viewport });
@@ -557,24 +558,29 @@ async function renderSuite() {
     }
   }
 
-  if (boundaryMode) {
-    note('Workshop to obj-basic: ' + boundaryMode);
-    if (boundaryMode === 'restart') {
+  const models = boundaryMode ? ['obj-basic']
+    : ['obj-basic', 'obj-textured', 'obj-shared-texture', 'gltf-static', 'gltf-shared-image', 'glb-static'];
+  if (boundaryMode || freshAfterWorkshop) {
+    const stage = boundaryMode ? 'obj-basic' : 'model group';
+    note(`Workshop to ${stage}: ${boundaryMode || 'restart (full suite)'}`);
+    if (boundaryMode === 'restart' || freshAfterWorkshop) {
       const started = performance.now();
       await browser.close();
       browser = await launchBrowser();
       note(`Chromium restarted in ${Math.round(performance.now() - started)} ms`);
     }
-    await recordChromiumProcesses('before obj-basic');
+    const started = performance.now();
+    await recordChromiumProcesses('before ' + stage);
     try {
-      await renderModels(['obj-basic']);
+      await renderModels(models);
     } finally {
-      await recordChromiumProcesses('after obj-basic');
+      note(`${stage} elapsed ${Math.round(performance.now() - started)} ms`);
+      await recordChromiumProcesses('after ' + stage);
     }
-    return;
+  } else {
+    await renderModels(models);
   }
-
-  await renderModels(['obj-basic', 'obj-textured', 'obj-shared-texture', 'gltf-static', 'gltf-shared-image', 'glb-static']);
+  if (boundaryMode) return;
 
   // Drive the generated renderers with deterministic display timestamps.
   for (const [name, file] of [
@@ -794,8 +800,10 @@ async function renderSuite() {
 }
 
 try {
+  const started = performance.now();
   if (objBasicOnly) await renderModels(['obj-basic']);
   else await renderSuite();
+  if (freshAfterWorkshop) note(`Full suite elapsed ${Math.round(performance.now() - started)} ms`);
 } catch (error) {
   report.push('FAIL ' + String(error?.stack || error));
   throw error;

@@ -15,6 +15,10 @@ on:
         description: Compare reusing and restarting Chromium after Workshop
         type: boolean
         default: false
+      obj_fresh_full:
+        description: Run the full visual suite with a fresh Chromium process after Workshop
+        type: boolean
+        default: false
       obj_pr:
         description: PR number whose merge ref should be used for the boundary comparison
         type: number
@@ -25,7 +29,7 @@ permissions:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.obj_basic && !inputs.obj_boundary)
+    if: github.event_name != 'workflow_dispatch' || (!inputs.obj_basic && !inputs.obj_boundary && !inputs.obj_fresh_full)
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -120,15 +124,15 @@ jobs:
             TestResults/visual/**
             TestResults/visual-fixtures/**
   obj-basic:
-    if: github.event_name == 'workflow_dispatch' && (inputs.obj_basic || inputs.obj_boundary)
+    if: github.event_name == 'workflow_dispatch' && (inputs.obj_basic || inputs.obj_boundary || inputs.obj_fresh_full)
     runs-on: windows-latest
-    timeout-minutes: ${{ inputs.obj_boundary && 25 || 15 }}
+    timeout-minutes: ${{ (inputs.obj_boundary || inputs.obj_fresh_full) && 25 || 15 }}
     env:
       LIVEDESK_VISUAL_FIXTURES: TestResults/visual-fixtures
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.obj_boundary && inputs.obj_pr && format('refs/pull/{0}/merge', inputs.obj_pr) || github.sha }}
+          ref: ${{ (inputs.obj_boundary || inputs.obj_fresh_full) && inputs.obj_pr && format('refs/pull/{0}/merge', inputs.obj_pr) || github.sha }}
           persist-credentials: false
       - name: Record diagnostic checkout
         run: |
@@ -149,15 +153,37 @@ jobs:
           npx playwright install chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Replay obj-basic
-        if: '!inputs.obj_boundary'
+        if: '!inputs.obj_boundary && !inputs.obj_fresh_full'
         run: node tests/render.mjs --obj-basic
       - name: Replay Workshop to OBJ with the same Chromium process
         id: boundary_reuse
-        if: inputs.obj_boundary
+        if: inputs.obj_boundary && !inputs.obj_fresh_full
         run: node tests/render.mjs --obj-boundary=reuse
       - name: Replay Workshop to OBJ with a fresh Chromium process
-        if: ${{ !cancelled() && inputs.obj_boundary && (steps.boundary_reuse.outcome == 'success' || steps.boundary_reuse.outcome == 'failure') }}
+        if: ${{ !cancelled() && inputs.obj_boundary && !inputs.obj_fresh_full && (steps.boundary_reuse.outcome == 'success' || steps.boundary_reuse.outcome == 'failure') }}
         run: node tests/render.mjs --obj-boundary=restart
+      - name: Run the full visual suite with fresh Chromium after Workshop
+        id: fresh_full
+        if: inputs.obj_fresh_full
+        run: node tests/render.mjs --fresh-after-workshop
+      - name: Verify a missing canvas still fails
+        if: ${{ !cancelled() && inputs.obj_fresh_full && (steps.fresh_full.outcome == 'success' || steps.fresh_full.outcome == 'failure') }}
+        run: |
+          $env:LIVEDESK_VISUAL_FIXTURES = Join-Path $PWD 'TestResults/missing-model-canvas'
+          $env:LIVEDESK_VISUAL_OUTPUT = Join-Path $PWD 'TestResults/visual-missing-model-canvas'
+          New-Item -ItemType Directory -Force -Path $env:LIVEDESK_VISUAL_FIXTURES, $env:LIVEDESK_VISUAL_OUTPUT | Out-Null
+          '<!doctype html><title>Missing model canvas</title>' | Set-Content -LiteralPath (Join-Path $env:LIVEDESK_VISUAL_FIXTURES 'obj-basic.html')
+          $PSNativeCommandUseErrorActionPreference = $false
+          $consoleLog = Join-Path $env:LIVEDESK_VISUAL_OUTPUT 'console.txt'
+          node tests/render.mjs --obj-basic *> $consoleLog
+          if ($LASTEXITCODE -eq 0) { throw 'Expected a failure for a missing model canvas.' }
+          $report = Get-Content -LiteralPath (Join-Path $env:LIVEDESK_VISUAL_OUTPUT 'visual-report.txt') -Raw
+          if ((Get-Content -LiteralPath $consoleLog -Raw) -notmatch 'locator\.evaluate: Timeout 15000ms exceeded' -or
+              $report -notmatch '"readyState":"complete"') {
+            throw 'Missing-canvas control failed for an unexpected reason.'
+          }
+          Write-Host 'PASS missing model canvas was rejected at the existing readiness timeout'
+          exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -167,8 +193,10 @@ jobs:
             TestResults/visual-obj-basic/**
             TestResults/visual-obj-boundary-reuse/**
             TestResults/visual-obj-boundary-restart/**
+            TestResults/visual-fresh-after-workshop/**
+            TestResults/visual-missing-model-canvas/**
   test-publish:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.obj_basic && !inputs.obj_boundary)
+    if: github.event_name != 'workflow_dispatch' || (!inputs.obj_basic && !inputs.obj_boundary && !inputs.obj_fresh_full)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
