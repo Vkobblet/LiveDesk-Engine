@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-07T12:27:44.193672+00:00",
+  "updated_at": "2026-12-07T13:25:12.308405+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",
   "completed_tasks": [
@@ -67,7 +67,8 @@
     "Check PR 22 pure layer destination calculation against current undo/redo history for lists up to 40 layers",
     "Integrate PR 22 layer drop ordering with the existing editor list history and same-list drag scope",
     "Compare actual branch and PR checkouts and add a measured boundary replay on the PR merge ref",
-    "Extend the opt-in fresh Chromium diagnostic to the full visual suite and add a missing-canvas negative control"
+    "Extend the opt-in fresh Chromium diagnostic to the full visual suite and add a missing-canvas negative control",
+    "Enable one fresh Chromium process after Workshop for the standard Windows CI visual step"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -77,7 +78,7 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "48b7ba5",
+  "last_commit": "45ffd38",
   "modified_files": [
     ".github/workflows/windows-preview.yml",
     "tests/render.mjs",
@@ -94,7 +95,7 @@
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "48b7ba5 push timed out before pixel checks. PR merge ff161d9 passed and packaged both installers; both measured merge-ref variants passed.",
+    "windows_ci": "45ffd38 standard push passed, PR timed out in obj-basic; full fresh Chromium diagnostic passed all 67 scenarios and rejected a missing canvas at the existing timeout.",
     "webview_task_model": "Repeated timeout and Restart reused one pending operation; late success was reused; a completed fault allowed one replacement.",
     "scene_layer_order": "42,640 modeled moves passed undo/redo and selection; 3,280 no-op combinations passed. No WPF integration from PR 22 yet."
   },
@@ -115,7 +116,7 @@
     "Windows CI obj-basic canvas readiness timed out in both initial runs of 320c9eb. Cause unconfirmed. Failed PR artifact download returned HTTP 403; follow Model load diagnostics in the next run."
   ],
   "stop_reason": "No new report for 1a73111; PR 14 comparison required no runtime changes.",
-  "next_action": "Check one full fresh Chromium Windows replay and its negative control; compare report coverage with standard full CI. Do not change the required CI based on one passing replay. Prioritize the owner log when available.",
+  "next_action": "Compare push and PR at the same new SHA with exactly one restart after Workshop. If either fails, record the stage without repeating unchanged runs. Prioritize the owner desktop evidence when available.",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

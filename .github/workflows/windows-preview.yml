@@ -69,6 +69,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Render and inspect wallpaper frames
         shell: pwsh
+        env:
+          LIVEDESK_RESTART_CHROMIUM_AFTER_WORKSHOP: '1'
         run: |
           node tests/render.mjs | Tee-Object -FilePath tests-report.txt -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

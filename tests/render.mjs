@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 const args = process.argv.slice(2);
 const objBasicOnly = args.length === 1 && args[0] === '--obj-basic';
 const freshAfterWorkshop = args.length === 1 && args[0] === '--fresh-after-workshop';
+const restartAfterWorkshop = freshAfterWorkshop || process.env.LIVEDESK_RESTART_CHROMIUM_AFTER_WORKSHOP === '1';
 const boundaryMode = args.length === 1 && args[0].startsWith('--obj-boundary=')
   ? args[0].slice('--obj-boundary='.length) : null;
 assert.ok(args.length === 0 || objBasicOnly || freshAfterWorkshop || ['reuse', 'restart'].includes(boundaryMode),
@@ -560,22 +561,22 @@ async function renderSuite() {
 
   const models = boundaryMode ? ['obj-basic']
     : ['obj-basic', 'obj-textured', 'obj-shared-texture', 'gltf-static', 'gltf-shared-image', 'glb-static'];
-  if (boundaryMode || freshAfterWorkshop) {
+  if (boundaryMode || restartAfterWorkshop) {
     const stage = boundaryMode ? 'obj-basic' : 'model group';
     note(`Workshop to ${stage}: ${boundaryMode || 'restart (full suite)'}`);
-    if (boundaryMode === 'restart' || freshAfterWorkshop) {
+    if (boundaryMode === 'restart' || (!boundaryMode && restartAfterWorkshop)) {
       const started = performance.now();
       await browser.close();
       browser = await launchBrowser();
       note(`Chromium restarted in ${Math.round(performance.now() - started)} ms`);
     }
     const started = performance.now();
-    await recordChromiumProcesses('before ' + stage);
+    if (boundaryMode || freshAfterWorkshop) await recordChromiumProcesses('before ' + stage);
     try {
       await renderModels(models);
     } finally {
       note(`${stage} elapsed ${Math.round(performance.now() - started)} ms`);
-      await recordChromiumProcesses('after ' + stage);
+      if (boundaryMode || freshAfterWorkshop) await recordChromiumProcesses('after ' + stage);
     }
   } else {
     await renderModels(models);
@@ -803,7 +804,8 @@ try {
   const started = performance.now();
   if (objBasicOnly) await renderModels(['obj-basic']);
   else await renderSuite();
-  if (freshAfterWorkshop) note(`Full suite elapsed ${Math.round(performance.now() - started)} ms`);
+  if (!objBasicOnly && !boundaryMode && restartAfterWorkshop)
+    note(`Full suite elapsed ${Math.round(performance.now() - started)} ms`);
 } catch (error) {
   report.push('FAIL ' + String(error?.stack || error));
   throw error;
