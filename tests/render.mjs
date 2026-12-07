@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 
 const args = process.argv.slice(2);
 const objBasicOnly = args.length === 1 && args[0] === '--obj-basic';
@@ -37,6 +39,20 @@ const report = [];
 function note(message) {
   report.push(message);
   console.log(message);
+}
+const sampleProcesses = promisify(execFile);
+async function recordChromiumProcesses(stage) {
+  if (process.platform !== 'win32') return;
+  try {
+    const { stdout } = await sampleProcesses('pwsh', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `$processes = @(Get-Process -Name 'chrome','chrome-headless-shell' -ErrorAction SilentlyContinue)
+      ConvertTo-Json -Compress -InputObject @($processes | Select-Object Id, CPU, WorkingSet64, PrivateMemorySize64)`
+    ], { timeout: 5000, windowsHide: true });
+    note('Chromium processes ' + JSON.stringify({ stage, at: new Date().toISOString(), processes: JSON.parse(stdout) }));
+  } catch (error) {
+    note('Chromium process sample unavailable (' + stage + '): ' + error.message);
+  }
 }
 function pass(message) {
   report.push('PASS ' + message);
@@ -549,7 +565,12 @@ async function renderSuite() {
       browser = await launchBrowser();
       note(`Chromium restarted in ${Math.round(performance.now() - started)} ms`);
     }
-    await renderModels(['obj-basic']);
+    await recordChromiumProcesses('before obj-basic');
+    try {
+      await renderModels(['obj-basic']);
+    } finally {
+      await recordChromiumProcesses('after obj-basic');
+    }
     return;
   }
 

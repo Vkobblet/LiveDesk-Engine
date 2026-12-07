@@ -15,6 +15,10 @@ on:
         description: Compare reusing and restarting Chromium after Workshop
         type: boolean
         default: false
+      obj_pr:
+        description: PR number whose merge ref should be used for the boundary comparison
+        type: number
+        default: 0
 
 permissions:
   contents: read
@@ -124,7 +128,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.obj_boundary && inputs.obj_pr && format('refs/pull/{0}/merge', inputs.obj_pr) || github.sha }}
           persist-credentials: false
+      - name: Record diagnostic checkout
+        run: |
+          git log -1 --format="Checkout %H tree %T"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
