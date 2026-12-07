@@ -55,12 +55,16 @@ internal sealed class EditorView : StackPanel, IDisposable
     private readonly Border previewBox;
     private readonly StackPanel properties;
     private readonly ObservableCollection<SceneLayer> model = [];
+    private readonly SceneHistory<LayerListState> layerHistory = new(state => state with { Layers = state.Layers.ToArray() });
+    private readonly Button undoLayers;
+    private readonly Button redoLayers;
     private readonly DispatcherTimer timer;
     private Surface? surface;
     private bool modified = true;
     private string? lastProject;
     private readonly ExclusiveOperation session;
     private long previewGeneration;
+    private sealed record LayerListState(SceneLayer[] Layers, int SelectedIndex);
 
     public EditorView(MainWindow owner, Store store, Importer importer, WallpaperEngine engine)
     {
@@ -93,6 +97,17 @@ internal sealed class EditorView : StackPanel, IDisposable
         var kind = Choice(Types.Select(TypeLabel));
         commands.Children.Add(kind);
         commands.Children.Add(owner.AsyncButton(T("Добавить слой", "Add layer"), () => RunCommand(token => Add(Types[kind.SelectedIndex], token))));
+        undoLayers = owner.Button(T("Отменить изменение списка", "Undo layer list change"), () =>
+        {
+            if (layerHistory.CanUndo) RestoreLayerList(layerHistory.Undo(CaptureLayerList()));
+        });
+        redoLayers = owner.Button(T("Повторить изменение списка", "Redo layer list change"), () =>
+        {
+            if (layerHistory.CanRedo) RestoreLayerList(layerHistory.Redo(CaptureLayerList()));
+        });
+        RefreshLayerHistoryButtons();
+        commands.Children.Add(undoLayers);
+        commands.Children.Add(redoLayers);
         commands.Children.Add(owner.Button("↑", () => Move(-1)));
         commands.Children.Add(owner.Button("↓", () => Move(1)));
         commands.Children.Add(owner.Button(T("Дублировать слой", "Duplicate layer"), Duplicate));
@@ -100,6 +115,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         {
             if (layers?.SelectedIndex is >= 0 and int index)
             {
+                RecordLayerList();
                 model.RemoveAt(index);
                 if (model.Count > 0) layers.SelectedIndex = Math.Min(index, model.Count - 1);
                 modified = true;
@@ -208,6 +224,7 @@ internal sealed class EditorView : StackPanel, IDisposable
                     kind == "GLSL" ? 128 * 1024 : AssetLimit, token);
         }
         token.ThrowIfCancellationRequested();
+        RecordLayerList();
         model.Add(layer);
         layers.SelectedItem = layer;
         modified = true;
@@ -218,6 +235,7 @@ internal sealed class EditorView : StackPanel, IDisposable
         int from = layers.SelectedIndex;
         int to = from + step;
         if (from < 0 || to < 0 || to >= model.Count) return;
+        RecordLayerList();
         model.Move(from, to);
         layers.SelectedIndex = to;
         modified = true;
@@ -246,9 +264,33 @@ internal sealed class EditorView : StackPanel, IDisposable
             Glow = source.Glow
         };
 
+        RecordLayerList();
         model.Insert(index + 1, copy);
         layers.SelectedIndex = index + 1;
         modified = true;
+    }
+
+    private LayerListState CaptureLayerList() => new(model.ToArray(), layers.SelectedIndex);
+
+    private void RecordLayerList()
+    {
+        layerHistory.Record(CaptureLayerList());
+        RefreshLayerHistoryButtons();
+    }
+
+    private void RestoreLayerList(LayerListState state)
+    {
+        model.Clear();
+        foreach (var layer in state.Layers) model.Add(layer);
+        layers.SelectedIndex = state.SelectedIndex;
+        modified = true;
+        RefreshLayerHistoryButtons();
+    }
+
+    private void RefreshLayerHistoryButtons()
+    {
+        undoLayers.IsEnabled = layerHistory.CanUndo;
+        redoLayers.IsEnabled = layerHistory.CanRedo;
     }
 
     private void ShowLayer()
@@ -437,6 +479,8 @@ internal sealed class EditorView : StackPanel, IDisposable
             StopPreview();
             Directory.Delete(projectFolder, true);
             projectFolder = safe;
+            layerHistory.Clear();
+            RefreshLayerHistoryButtons();
             title.Text = project.Name;
             background.Text = project.Background;
             model.Clear();

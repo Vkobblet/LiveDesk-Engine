@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using LiveDeskEngine.Library;
 using LiveDeskEngine.Engine;
+using LiveDeskEngine.Views;
 using System.Drawing;
 using System.Buffers.Binary;
 using System.Text;
@@ -23,6 +24,30 @@ if (args is ["--benchmark-library"])
     LibraryLookupBenchmark.Run();
     return;
 }
+
+var layerHistory = new SceneHistory<(List<string> Layers, int Selection)>(
+    state => (state.Layers.ToList(), state.Selection), capacity: 2);
+var layerList = new List<string> { "wallpaper", "clock" };
+layerHistory.Record((layerList, 0));
+layerList.Reverse();
+var previousLayers = layerHistory.Undo((layerList, 1));
+Check(previousLayers.Layers.SequenceEqual(new[] { "wallpaper", "clock" }) && previousLayers.Selection == 0,
+    "Layer list undo restores the captured order and selection");
+layerList.Clear();
+var reordered = layerHistory.Redo(previousLayers);
+Check(reordered.Layers.SequenceEqual(new[] { "clock", "wallpaper" }) && reordered.Selection == 1,
+    "Layer list redo restores a snapshot independent of later changes");
+layerHistory.Record(previousLayers);
+layerHistory.Record(reordered);
+layerHistory.Record((new List<string> { "clock" }, 0));
+layerHistory.Undo((new List<string>(), -1));
+var lastRetained = layerHistory.Undo((new List<string> { "clock" }, 0));
+Check(!layerHistory.CanUndo && layerHistory.CanRedo && lastRetained.Layers.SequenceEqual(reordered.Layers),
+    "Layer list history discards the oldest snapshot when it exceeds capacity");
+layerHistory.Record(reordered);
+Check(!layerHistory.CanRedo, "A new layer list edit invalidates redo");
+layerHistory.Clear();
+Check(!layerHistory.CanUndo && !layerHistory.CanRedo, "Opening a project can clear both layer history stacks");
 
 var diagnosticDirectory = Directory.CreateTempSubdirectory("livedesk-log-");
 try

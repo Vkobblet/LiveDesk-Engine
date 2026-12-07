@@ -22,6 +22,12 @@ node tests/render.mjs --obj-basic
 
 Эта проверка использует headless Chromium и SwiftShader: она подтверждает декодирование и программный рендеринг, но не реальное ускорение GPU, встраивание окна за значками Explorer, HDR, физические мониторы или поведение WebView2 в пользовательском рабочем столе. Для этого нужна ручная приёмка на Windows 11 25H2 и реальном оборудовании.
 
+## История списка слоёв
+
+На Linux прошли сборка Windows x64 без предупреждений и 188 проверок LibrarySmoke. Пять новых проверок покрывают снимки порядка и выделения, независимость списков, предел истории, сброс повтора после новой операции и очистку при смене проекта.
+
+Для интерактивной проверки добавьте изображение, дублируйте его слой, переставьте и удалите один слой. Пройдите цепочку назад и вперёд кнопками отмены и повтора. Проверьте порядок, выделение и сохранность изображения. После отмены выполните новую операцию со списком и проверьте сброс повтора. Откройте другой ZIP-проект и проверьте, что обе кнопки недоступны. Свойства слоя редактируются отдельно от истории списка.
+
 ## Unity WebGL archives
 
 `tests/LibrarySmoke/WebGlWallpaperSmoke.cs` builds a project ZIP with `project.json`, `index.html`, `Build/*.data`, `Build/*.wasm`, loader/framework JavaScript and a preview. The smoke test confirms project selection, safe extraction, byte-for-byte resource preservation and the WebAssembly CSP permission. `tests/render.mjs` then loads that exact importer output in Chromium, fetches the `.data` and `.wasm` resources, instantiates a valid WebAssembly module, and checks animated WebGL pixels. This synthetic fixture verifies the Unity WebGL loading pipeline; it does not claim that every third-party Unity build or every Wallpaper Engine audio/settings API is fully compatible.

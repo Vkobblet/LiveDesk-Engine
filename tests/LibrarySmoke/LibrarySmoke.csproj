@@ -8,6 +8,7 @@
   <ItemGroup>
     <Content Include="../../LiveDeskEngine/Wallpapers/orbital/poster.jpg" Link="Wallpapers/orbital/poster.jpg" CopyToOutputDirectory="PreserveNewest"/>
     <Compile Include="../../LiveDeskEngine/Views/ExclusiveOperation.cs" Link="Views/ExclusiveOperation.cs"/>
+    <Compile Include="../../LiveDeskEngine/Views/SceneHistory.cs" Link="Views/SceneHistory.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/DesktopAssignments.cs" Link="Engine/DesktopAssignments.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/SceneLog.cs" Link="Engine/SceneLog.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/WallpaperPlayback.cs" Link="Engine/WallpaperPlayback.cs"/>
