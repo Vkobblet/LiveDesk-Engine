@@ -11,13 +11,17 @@ on:
         description: Run only the Chromium obj-basic replay
         type: boolean
         default: false
+      obj_boundary:
+        description: Compare reusing and restarting Chromium after Workshop
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || !inputs.obj_basic
+    if: github.event_name != 'workflow_dispatch' || (!inputs.obj_basic && !inputs.obj_boundary)
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -112,9 +116,9 @@ jobs:
             TestResults/visual/**
             TestResults/visual-fixtures/**
   obj-basic:
-    if: github.event_name == 'workflow_dispatch' && inputs.obj_basic
+    if: github.event_name == 'workflow_dispatch' && (inputs.obj_basic || inputs.obj_boundary)
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.obj_boundary && 25 || 15 }}
     env:
       LIVEDESK_VISUAL_FIXTURES: TestResults/visual-fixtures
     steps:
@@ -136,7 +140,15 @@ jobs:
           npx playwright install chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Replay obj-basic
+        if: '!inputs.obj_boundary'
         run: node tests/render.mjs --obj-basic
+      - name: Replay Workshop to OBJ with the same Chromium process
+        id: boundary_reuse
+        if: inputs.obj_boundary
+        run: node tests/render.mjs --obj-boundary=reuse
+      - name: Replay Workshop to OBJ with a fresh Chromium process
+        if: ${{ !cancelled() && inputs.obj_boundary && (steps.boundary_reuse.outcome == 'success' || steps.boundary_reuse.outcome == 'failure') }}
+        run: node tests/render.mjs --obj-boundary=restart
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -144,8 +156,10 @@ jobs:
           path: |
             TestResults/visual-fixtures/obj-basic.html
             TestResults/visual-obj-basic/**
+            TestResults/visual-obj-boundary-reuse/**
+            TestResults/visual-obj-boundary-restart/**
   test-publish:
-    if: github.event_name != 'workflow_dispatch' || !inputs.obj_basic
+    if: github.event_name != 'workflow_dispatch' || (!inputs.obj_basic && !inputs.obj_boundary)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

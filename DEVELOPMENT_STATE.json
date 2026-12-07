@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-07T07:22:07.694356+00:00",
+  "updated_at": "2026-12-07T09:28:23.930214+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",
   "completed_tasks": [
@@ -62,7 +62,9 @@
     "Make the standalone obj-basic replay dispatchable on Windows CI without rebuilding preview installers",
     "Replace model canvas readiness polling after navigation with direct locator dimensions",
     "Compare PR 14 normal Apply readiness, cancellation and visible desktop guarantees",
-    "Port bounded SceneHistory from PR 21 and connect undo/redo for layer list operations"
+    "Port bounded SceneHistory from PR 21 and connect undo/redo for layer list operations",
+    "Locate fa443fa obj-basic timeout after both navigation and successful canvas lookup; add a browser-reuse vs restart experiment",
+    "Check PR 22 pure layer destination calculation against current undo/redo history for lists up to 40 layers"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -72,16 +74,14 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "318bcf2",
+  "last_commit": "fa443fa",
   "modified_files": [
-    "LiveDeskEngine/Views/EditorView.cs",
-    "LiveDeskEngine/Views/SceneHistory.cs",
-    "tests/LibrarySmoke/LibrarySmoke.csproj",
-    "tests/LibrarySmoke/Program.cs",
-    "DEVELOPMENT_STATE.json",
-    "NEXT_STEPS.md",
+    ".github/workflows/windows-preview.yml",
+    "tests/render.mjs",
+    "TESTING.md",
     "PROGRESS.md",
-    "TESTING.md"
+    "NEXT_STEPS.md",
+    "DEVELOPMENT_STATE.json"
   ],
   "test_results": {
     "git_diff_check": "passed",
@@ -92,8 +92,9 @@
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "318bcf2 passed two full Windows workflows and the focused obj-basic dispatch. Verify the layer-list history preview.",
-    "webview_task_model": "Repeated timeout and Restart reused one pending operation; late success was reused; a completed fault allowed one replacement."
+    "windows_ci": "fa443fa: first branch run timed out in locator.evaluate after canvas lookup; same-SHA retry, PR, and isolated OBJ succeeded. Check the next boundary experiment.",
+    "webview_task_model": "Repeated timeout and Restart reused one pending operation; late success was reused; a completed fault allowed one replacement.",
+    "scene_layer_order": "42,640 modeled moves passed undo/redo and selection; 3,280 no-op combinations passed. No WPF integration from PR 22 yet."
   },
   "known_issues": [
     "Scheduled execution on 2026-12-06 accessed the requested shared checkout and acquired its lock; future scheduled executions are not guaranteed",
@@ -112,7 +113,7 @@
     "Windows CI obj-basic canvas readiness timed out in both initial runs of 320c9eb. Cause unconfirmed. Failed PR artifact download returned HTTP 403; follow Model load diagnostics in the next run."
   ],
   "stop_reason": "No new report for 1a73111; PR 14 comparison required no runtime changes.",
-  "next_action": "Verify Windows CI and interactively exercise layer list undo/redo and project switching. If the affected Windows log arrives, prioritize 1a73111.",
+  "next_action": "Inspect the two Windows obj_boundary reports, preserving the result of each variant. Continue PR 22 WPF acceptance separately, or prioritize 1a73111 if the owner log arrives.",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",
