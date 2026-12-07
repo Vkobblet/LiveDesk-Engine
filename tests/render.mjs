@@ -112,10 +112,12 @@ async function renderModels(names) {
       try {
         response = await page.goto(pathToFileURL(file).href);
         navigationMs = Math.round(performance.now() - started);
-        await page.waitForFunction(() => {
-          const canvas = document.querySelector('#view');
-          return canvas && canvas.width > 0 && canvas.height > 0;
-        }, null, { timeout: 15000, polling: 100 });
+        // The importer writes the canvas into the HTML, so it is present after navigation.
+        const size = await page.locator('#view').evaluate(canvas => ({
+          width: canvas.width,
+          height: canvas.height
+        }), undefined, { timeout: 15000 });
+        assert.ok(size.width > 0 && size.height > 0, 'Model canvas has no drawable area: ' + JSON.stringify(size));
       } catch (error) {
         let timer;
         let documentState;

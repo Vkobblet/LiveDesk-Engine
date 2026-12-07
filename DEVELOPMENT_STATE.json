@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-07T03:24:24.532712+00:00",
+  "updated_at": "2026-12-07T03:30:58.941558+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",
   "completed_tasks": [
@@ -59,7 +59,8 @@
     "Log catalog preview WebView2 stages and link preview and desktop assignment by wallpaper ID",
     "Reproduce WebView2 task caching, repeated timeout and Restart with a controlled pending task",
     "Add standalone obj-basic Chromium reproduction with fixture SHA-256 and browser version",
-    "Make the standalone obj-basic replay dispatchable on Windows CI without rebuilding preview installers"
+    "Make the standalone obj-basic replay dispatchable on Windows CI without rebuilding preview installers",
+    "Replace model canvas readiness polling after navigation with direct locator dimensions"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -69,23 +70,23 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "d0289a7",
+  "last_commit": "b438608",
   "modified_files": [
-    ".github/workflows/windows-preview.yml",
+    "tests/render.mjs",
     "TESTING.md",
-    "NEXT_STEPS.md",
+    "PROGRESS.md",
     "DEVELOPMENT_STATE.json"
   ],
   "test_results": {
     "git_diff_check": "passed",
     "build": "Windows-targeted Release build on Linux passed with 0 warnings or errors",
     "automated_tests": "Linux: 183 LibrarySmoke checks and playback bridge passed; Windows-targeted Release build passed without warnings.",
-    "browser_visual": "The Linux standalone obj-basic run passed all 3 sizes in Chromium 159.0.8154.6 using fixture SHA-256 dd61f0fb4ae3f9d7f1f24ea60b10e7041fc8e2dd77c40d620028c3cfac69c874.",
+    "browser_visual": "Linux focused run passed all sizes after the readiness change. A fixture missing the canvas still failed at 15 seconds and wrote diagnostics.",
     "windows_desktop": "Not run on Windows 11 25H2 or Windows 10",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "Both d0289a7 Windows workflows passed. Verify the optional Windows obj-basic replay and full CI at the next workflow revision.",
+    "windows_ci": "At b438608, focused Windows run 47742209339 passed; full push run 47742188595 timed out in obj-basic with identical Chromium and fixture SHA-256. Diagnostics immediately showed complete DOM and 640x360 canvas.",
     "webview_task_model": "Repeated timeout and Restart reused one pending operation; late success was reused; a completed fault allowed one replacement."
   },
   "known_issues": [
@@ -105,7 +106,7 @@
     "Windows CI obj-basic canvas readiness timed out in both initial runs of 320c9eb. Cause unconfirmed. Failed PR artifact download returned HTTP 403; follow Model load diagnostics in the next run."
   ],
   "stop_reason": "Pending-task behavior reproduced. Native WebView2 initialization and resource cleanup need interactive Windows evidence.",
-  "next_action": "Dispatch the Windows obj-basic job and compare its fixture digest/Chromium with the same-SHA full run. With a desktop report, investigate 1a73111 first.",
+  "next_action": "Compare new Windows full CI and targeted replay. A repeated timeout or pixel failure requires investigation. Return to the original desktop failure on receipt of an interactive report.",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",
