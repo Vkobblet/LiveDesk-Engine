@@ -5,12 +5,17 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+const args = process.argv.slice(2);
+const objBasicOnly = args.length === 1 && args[0] === '--obj-basic';
+assert.ok(args.length === 0 || objBasicOnly, 'Usage: node tests/render.mjs [--obj-basic]');
+
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.LIVEDESK_PLAYWRIGHT || 'playwright');
 const root = fileURLToPath(new URL('../', import.meta.url));
 const base = path.join(root, 'LiveDeskEngine', 'Wallpapers');
 const fixtures = process.env.LIVEDESK_VISUAL_FIXTURES || path.join(root, 'TestResults', 'visual-fixtures');
-const output = process.env.LIVEDESK_VISUAL_OUTPUT || path.join(root, 'TestResults', 'visual');
+const output = process.env.LIVEDESK_VISUAL_OUTPUT ||
+  path.join(root, 'TestResults', objBasicOnly ? 'visual-obj-basic' : 'visual');
 const viewports = [
   { width: 640, height: 360 },
   { width: 800, height: 600 },
@@ -58,7 +63,153 @@ async function collectErrors(page, errors) {
   });
 }
 
-try {
+async function renderModels(names) {
+  // Render the exact self-contained documents emitted by OBJ/glTF/GLB importers.
+  for (const name of names) {
+    const file = path.join(fixtures, name + '.html');
+    const fixture = await readFile(file);
+    const sha256 = createHash('sha256').update(fixture).digest('hex');
+    if (objBasicOnly) {
+      const identity = `${name}: Chromium ${browser.version()}, fixture SHA-256 ${sha256}`;
+      report.push(identity);
+      console.log(identity);
+    }
+    for (const viewport of [viewports[0], viewports[1], viewports[3]]) {
+      const page = await browser.newPage({ viewport });
+      const errors = [];
+      const failures = [];
+      await collectErrors(page, errors);
+      page.on('requestfailed', request => failures.push({ url: request.url(), error: request.failure()?.errorText }));
+      page.on('crash', () => failures.push({ error: 'Page renderer crashed' }));
+      await page.addInitScript(() => {
+        window.__liveDeskGlErrors = [];
+        const proto = WebGL2RenderingContext.prototype;
+        window.__liveDeskTextureCreations = 0;
+        window.__liveDeskImageUploads = 0;
+        const createTexture = proto.createTexture;
+        proto.createTexture = function(...args) { window.__liveDeskTextureCreations++; return createTexture.apply(this, args); };
+        const originalGetError = proto.getError;
+        for (const method of ['texImage2D', 'generateMipmap', 'texParameteri', 'pixelStorei', 'drawArrays',
+          'vertexAttribPointer', 'uniformMatrix4fv', 'uniform1f', 'uniform1i', 'readPixels']) {
+          const original = proto[method];
+          proto[method] = function(...args) {
+            if (method === 'texImage2D' && args.at(-1) instanceof HTMLImageElement) window.__liveDeskImageUploads++;
+            const result = original.apply(this, args);
+            const error = originalGetError.call(this);
+            if (error !== this.NO_ERROR) window.__liveDeskGlErrors.push({ method, error });
+            return result;
+          };
+        }
+        const original = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, options) {
+          if (type === 'webgl2') options = { ...options, preserveDrawingBuffer: true };
+          return original.call(this, type, options);
+        };
+      });
+      const started = performance.now();
+      let response;
+      let navigationMs;
+      try {
+        response = await page.goto(pathToFileURL(file).href);
+        navigationMs = Math.round(performance.now() - started);
+        await page.waitForFunction(() => {
+          const canvas = document.querySelector('#view');
+          return canvas && canvas.width > 0 && canvas.height > 0;
+        }, null, { timeout: 15000, polling: 100 });
+      } catch (error) {
+        let timer;
+        let documentState;
+        try {
+          documentState = await Promise.race([
+            page.evaluate(() => {
+              const canvas = document.querySelector('#view');
+              return { readyState: document.readyState, width: canvas?.width, height: canvas?.height,
+                rendererError: document.querySelector('#error')?.textContent?.slice(0, 500) };
+            }),
+            new Promise(resolve => { timer = setTimeout(() => resolve({ error: 'Page evaluation timed out' }), 3000); })
+          ]);
+        } catch (diagnosticError) {
+          documentState = { error: String(diagnosticError) };
+        } finally {
+          clearTimeout(timer);
+        }
+        const diagnostics = JSON.stringify({ name, viewport, file, sha256, browserVersion: browser.version(),
+          url: page.url(), responseStatus: response?.status(), navigationMs, elapsedMs: Math.round(performance.now() - started),
+          documentState, failures, errors });
+        report.push('Model load diagnostics: ' + diagnostics);
+        throw new Error('Model load diagnostics: ' + diagnostics, { cause: error });
+      }
+      await page.waitForTimeout(900);
+      const pixels = await page.evaluate(() => {
+        const canvas = document.querySelector('#view');
+        const gl = canvas.getContext('webgl2');
+        if (!gl) return { webgl: false, count: 0, error: 'WebGL 2 unavailable' };
+        const rendererErrors = [];
+        let pending;
+        while ((pending = gl.getError()) !== gl.NO_ERROR && rendererErrors.length < 16) rendererErrors.push(pending);
+        const data = new Uint8Array(canvas.width * canvas.height * 4);
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        const readError = gl.getError();
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) count++;
+        }
+        return { webgl: true, count, width: canvas.width, height: canvas.height, rendererErrors, readError,
+          methodErrors: window.__liveDeskGlErrors, hint: document.querySelector('#hint')?.textContent || '' };
+      });
+      assert.equal(pixels.webgl, true, name + ' failed to create WebGL 2');
+      assert.ok(pixels.count > 20, name + ' rendered no visible geometry: ' + JSON.stringify(pixels));
+      assert.deepEqual(pixels.rendererErrors, [], name + ' renderer WebGL errors: ' + JSON.stringify(pixels));
+      assert.deepEqual(pixels.methodErrors, [], name + ' WebGL operation errors: ' + JSON.stringify(pixels));
+      assert.equal(pixels.readError, 0, name + ' readPixels WebGL error');
+      assert.ok(!pixels.hint.includes('Не удалось декодировать'), name + ' texture decode failed');
+      if (name === 'obj-shared-texture') {
+        const textureCounts = await page.evaluate(() => [window.__liveDeskTextureCreations, window.__liveDeskImageUploads]);
+        assert.deepEqual(textureCounts, [2, 1], 'OBJ groups should share one image upload and one untextured fallback');
+      }
+      assert.equal(await page.locator('#error').count(), 0, name + ' displayed a renderer error');
+      await page.waitForTimeout(900);
+      if (viewport === viewports[0]) {
+        const first = await captureFrame(page);
+        await page.waitForTimeout(900);
+        const second = await captureFrame(page);
+        assert.ok(!first.equals(second), name + ' animation/camera frame remained frozen');
+        await save(page, name + '-' + viewport.width + 'x' + viewport.height);
+        // Keep the 3D renderer alive for a longer interval and confirm the scene still has visible pixels.
+        await page.waitForTimeout(10000);
+        const finalState = await page.evaluate(() => {
+          const canvas = document.querySelector('#view');
+          const gl = canvas.getContext('webgl2');
+          const rendererErrors = [];
+          let pending;
+          while ((pending = gl.getError()) !== gl.NO_ERROR && rendererErrors.length < 16) rendererErrors.push(pending);
+          gl.finish();
+          const data = new Uint8Array(canvas.width * canvas.height * 4);
+          gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+          const readError = gl.getError();
+          let visible = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) visible++;
+          }
+          return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, visible, rendererErrors, readError,
+            methodErrors: window.__liveDeskGlErrors, hint: document.querySelector('#hint')?.textContent || '' };
+        });
+        assert.equal(finalState.contextLost, false, name + ' lost its WebGL context during the 10-second playback soak');
+        assert.deepEqual(finalState.rendererErrors, [], name + ' renderer produced WebGL errors during the 10-second playback soak: ' + JSON.stringify(finalState));
+        assert.deepEqual(finalState.methodErrors, [], name + ' WebGL operation errors during the 10-second playback soak: ' + JSON.stringify(finalState));
+        assert.equal(finalState.readError, 0, name + ' pixel readback failed during the 10-second playback soak: ' + JSON.stringify(finalState));
+        assert.ok(finalState.width > 0 && finalState.height > 0 && finalState.visible > 20,
+          name + ' geometry disappeared or rendering stopped during the 10-second playback soak: ' + JSON.stringify(finalState));
+        await save(page, name + '-soak-' + viewport.width + 'x' + viewport.height);
+      }
+      assert.deepEqual(errors, [], name + ' browser errors');
+      pass(name + ' WebGL 2 rendered ' + pixels.count + ' non-background pixels at ' + viewport.width + 'x' + viewport.height);
+      await page.close();
+    }
+  }
+}
+
+async function renderSuite() {
   // Existing interactive scenes: real browser layout, canvas rendering and changing frames.
   for (const name of ['orbital', 'rain', 'spectrum', 'prism', 'editor']) {
     for (const viewport of (name === 'editor' ? [viewports[0]] : viewports)) {
@@ -382,144 +533,7 @@ try {
     }
   }
 
-  // Render the exact self-contained documents emitted by OBJ/glTF/GLB importers.
-  for (const name of ['obj-basic', 'obj-textured', 'obj-shared-texture', 'gltf-static', 'gltf-shared-image', 'glb-static']) {
-    const file = path.join(fixtures, name + '.html');
-    const fixture = await readFile(file);
-    const sha256 = createHash('sha256').update(fixture).digest('hex');
-    for (const viewport of [viewports[0], viewports[1], viewports[3]]) {
-      const page = await browser.newPage({ viewport });
-      const errors = [];
-      const failures = [];
-      await collectErrors(page, errors);
-      page.on('requestfailed', request => failures.push({ url: request.url(), error: request.failure()?.errorText }));
-      page.on('crash', () => failures.push({ error: 'Page renderer crashed' }));
-      await page.addInitScript(() => {
-        window.__liveDeskGlErrors = [];
-        const proto = WebGL2RenderingContext.prototype;
-        window.__liveDeskTextureCreations = 0;
-        window.__liveDeskImageUploads = 0;
-        const createTexture = proto.createTexture;
-        proto.createTexture = function(...args) { window.__liveDeskTextureCreations++; return createTexture.apply(this, args); };
-        const originalGetError = proto.getError;
-        for (const method of ['texImage2D', 'generateMipmap', 'texParameteri', 'pixelStorei', 'drawArrays',
-          'vertexAttribPointer', 'uniformMatrix4fv', 'uniform1f', 'uniform1i', 'readPixels']) {
-          const original = proto[method];
-          proto[method] = function(...args) {
-            if (method === 'texImage2D' && args.at(-1) instanceof HTMLImageElement) window.__liveDeskImageUploads++;
-            const result = original.apply(this, args);
-            const error = originalGetError.call(this);
-            if (error !== this.NO_ERROR) window.__liveDeskGlErrors.push({ method, error });
-            return result;
-          };
-        }
-        const original = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = function(type, options) {
-          if (type === 'webgl2') options = { ...options, preserveDrawingBuffer: true };
-          return original.call(this, type, options);
-        };
-      });
-      const started = performance.now();
-      let response;
-      let navigationMs;
-      try {
-        response = await page.goto(pathToFileURL(file).href);
-        navigationMs = Math.round(performance.now() - started);
-        await page.waitForFunction(() => {
-          const canvas = document.querySelector('#view');
-          return canvas && canvas.width > 0 && canvas.height > 0;
-        }, null, { timeout: 15000, polling: 100 });
-      } catch (error) {
-        let timer;
-        let documentState;
-        try {
-          documentState = await Promise.race([
-            page.evaluate(() => {
-              const canvas = document.querySelector('#view');
-              return { readyState: document.readyState, width: canvas?.width, height: canvas?.height,
-                rendererError: document.querySelector('#error')?.textContent?.slice(0, 500) };
-            }),
-            new Promise(resolve => { timer = setTimeout(() => resolve({ error: 'Page evaluation timed out' }), 3000); })
-          ]);
-        } catch (diagnosticError) {
-          documentState = { error: String(diagnosticError) };
-        } finally {
-          clearTimeout(timer);
-        }
-        const diagnostics = JSON.stringify({ name, viewport, file, sha256, browserVersion: browser.version(),
-          url: page.url(), responseStatus: response?.status(), navigationMs, elapsedMs: Math.round(performance.now() - started),
-          documentState, failures, errors });
-        report.push('Model load diagnostics: ' + diagnostics);
-        throw new Error('Model load diagnostics: ' + diagnostics, { cause: error });
-      }
-      await page.waitForTimeout(900);
-      const pixels = await page.evaluate(() => {
-        const canvas = document.querySelector('#view');
-        const gl = canvas.getContext('webgl2');
-        if (!gl) return { webgl: false, count: 0, error: 'WebGL 2 unavailable' };
-        const rendererErrors = [];
-        let pending;
-        while ((pending = gl.getError()) !== gl.NO_ERROR && rendererErrors.length < 16) rendererErrors.push(pending);
-        const data = new Uint8Array(canvas.width * canvas.height * 4);
-        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-        const readError = gl.getError();
-        let count = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) count++;
-        }
-        return { webgl: true, count, width: canvas.width, height: canvas.height, rendererErrors, readError,
-          methodErrors: window.__liveDeskGlErrors, hint: document.querySelector('#hint')?.textContent || '' };
-      });
-      assert.equal(pixels.webgl, true, name + ' failed to create WebGL 2');
-      assert.ok(pixels.count > 20, name + ' rendered no visible geometry: ' + JSON.stringify(pixels));
-      assert.deepEqual(pixels.rendererErrors, [], name + ' renderer WebGL errors: ' + JSON.stringify(pixels));
-      assert.deepEqual(pixels.methodErrors, [], name + ' WebGL operation errors: ' + JSON.stringify(pixels));
-      assert.equal(pixels.readError, 0, name + ' readPixels WebGL error');
-      assert.ok(!pixels.hint.includes('Не удалось декодировать'), name + ' texture decode failed');
-      if (name === 'obj-shared-texture') {
-        const textureCounts = await page.evaluate(() => [window.__liveDeskTextureCreations, window.__liveDeskImageUploads]);
-        assert.deepEqual(textureCounts, [2, 1], 'OBJ groups should share one image upload and one untextured fallback');
-      }
-      assert.equal(await page.locator('#error').count(), 0, name + ' displayed a renderer error');
-      await page.waitForTimeout(900);
-      if (viewport === viewports[0]) {
-        const first = await captureFrame(page);
-        await page.waitForTimeout(900);
-        const second = await captureFrame(page);
-        assert.ok(!first.equals(second), name + ' animation/camera frame remained frozen');
-        await save(page, name + '-' + viewport.width + 'x' + viewport.height);
-        // Keep the 3D renderer alive for a longer interval and confirm the scene still has visible pixels.
-        await page.waitForTimeout(10000);
-        const finalState = await page.evaluate(() => {
-          const canvas = document.querySelector('#view');
-          const gl = canvas.getContext('webgl2');
-          const rendererErrors = [];
-          let pending;
-          while ((pending = gl.getError()) !== gl.NO_ERROR && rendererErrors.length < 16) rendererErrors.push(pending);
-          gl.finish();
-          const data = new Uint8Array(canvas.width * canvas.height * 4);
-          gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-          const readError = gl.getError();
-          let visible = 0;
-          for (let i = 0; i < data.length; i += 4) {
-            if (Math.abs(data[i] - 9) + Math.abs(data[i + 1] - 14) + Math.abs(data[i + 2] - 24) > 24) visible++;
-          }
-          return { contextLost: gl.isContextLost(), width: canvas.width, height: canvas.height, visible, rendererErrors, readError,
-            methodErrors: window.__liveDeskGlErrors, hint: document.querySelector('#hint')?.textContent || '' };
-        });
-        assert.equal(finalState.contextLost, false, name + ' lost its WebGL context during the 10-second playback soak');
-        assert.deepEqual(finalState.rendererErrors, [], name + ' renderer produced WebGL errors during the 10-second playback soak: ' + JSON.stringify(finalState));
-        assert.deepEqual(finalState.methodErrors, [], name + ' WebGL operation errors during the 10-second playback soak: ' + JSON.stringify(finalState));
-        assert.equal(finalState.readError, 0, name + ' pixel readback failed during the 10-second playback soak: ' + JSON.stringify(finalState));
-        assert.ok(finalState.width > 0 && finalState.height > 0 && finalState.visible > 20,
-          name + ' geometry disappeared or rendering stopped during the 10-second playback soak: ' + JSON.stringify(finalState));
-        await save(page, name + '-soak-' + viewport.width + 'x' + viewport.height);
-      }
-      assert.deepEqual(errors, [], name + ' browser errors');
-      pass(name + ' WebGL 2 rendered ' + pixels.count + ' non-background pixels at ' + viewport.width + 'x' + viewport.height);
-      await page.close();
-    }
-  }
+  await renderModels(['obj-basic', 'obj-textured', 'obj-shared-texture', 'gltf-static', 'gltf-shared-image', 'glb-static']);
 
   // Drive the generated renderers with deterministic display timestamps.
   for (const [name, file] of [
@@ -736,6 +750,11 @@ try {
   assert.deepEqual(audioErrors, [], 'Scene audio browser errors');
   pass('Scene audio honored initial mute and paused start');
   await audioPage.close();
+}
+
+try {
+  if (objBasicOnly) await renderModels(['obj-basic']);
+  else await renderSuite();
 } catch (error) {
   report.push('FAIL ' + String(error?.stack || error));
   throw error;

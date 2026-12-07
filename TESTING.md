@@ -2,6 +2,18 @@
 
 ## Автоматическая визуальная приёмка (Windows CI)
 
+Для отдельного прогона `obj-basic` на Windows используйте команды из корня репозитория. Если HTML уже извлечён из артефакта исходного CI, укажите его каталог в `LIVEDESK_VISUAL_FIXTURES` и пропустите генерацию.
+
+```powershell
+$env:LIVEDESK_VISUAL_FIXTURES = Join-Path $PWD 'TestResults/visual-fixtures'
+dotnet run --project tests/LibrarySmoke -c Release
+npm install --no-save --no-package-lock playwright
+npx playwright install chromium
+node tests/render.mjs --obj-basic
+```
+
+По умолчанию отчёт и кадры отдельного прогона попадают в `TestResults/visual-obj-basic`. Отчёт содержит версию Chromium и SHA-256 HTML. Сценарий проверяет те же три разрешения, WebGL, видимые пиксели, движение и 10 секунд воспроизведения, что и обычный запуск без аргументов. Для сравнения с полным прогоном используйте тот же HTML, версию Chromium и параметры запуска.
+
 Каждый CI-прогон устанавливает Playwright Chromium и запускает `tests/render.mjs` после `tests/LibrarySmoke`. Smoke-тесты экспортируют реальные HTML-документы, созданные импортёрами OBJ, glTF и GLB, в `TestResults/visual-fixtures`. Браузер открывает эти документы, проверяет WebGL 2, ошибки JavaScript/WebGL, наличие нарисованной геометрии и изменение кадров камеры. Также проверяются встроенные сцены редактора и медиатесты PNG/GIF/MP4/HTML при нескольких размерах окна. Скриншоты и `visual-report.txt` сохраняются как CI artifact даже при падении теста.
 
 Эта проверка использует headless Chromium и SwiftShader: она подтверждает декодирование и программный рендеринг, но не реальное ускорение GPU, встраивание окна за значками Explorer, HDR, физические мониторы или поведение WebView2 в пользовательском рабочем столе. Для этого нужна ручная приёмка на Windows 11 25H2 и реальном оборудовании.
