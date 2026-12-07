@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-07T09:28:23.930214+00:00",
+  "updated_at": "2026-12-07T10:30:31.200202+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",
   "completed_tasks": [
@@ -64,7 +64,8 @@
     "Compare PR 14 normal Apply readiness, cancellation and visible desktop guarantees",
     "Port bounded SceneHistory from PR 21 and connect undo/redo for layer list operations",
     "Locate fa443fa obj-basic timeout after both navigation and successful canvas lookup; add a browser-reuse vs restart experiment",
-    "Check PR 22 pure layer destination calculation against current undo/redo history for lists up to 40 layers"
+    "Check PR 22 pure layer destination calculation against current undo/redo history for lists up to 40 layers",
+    "Integrate PR 22 layer drop ordering with the existing editor list history and same-list drag scope"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries",
@@ -74,25 +75,27 @@
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
   "branch": "fix/import-validation",
-  "last_commit": "fa443fa",
+  "last_commit": "167eee5",
   "modified_files": [
-    ".github/workflows/windows-preview.yml",
-    "tests/render.mjs",
-    "TESTING.md",
-    "PROGRESS.md",
+    "LiveDeskEngine/Views/EditorView.cs",
+    "LiveDeskEngine/Views/SceneLayerOrder.cs",
+    "tests/LibrarySmoke/LibrarySmoke.csproj",
+    "tests/LibrarySmoke/Program.cs",
+    "DEVELOPMENT_STATE.json",
     "NEXT_STEPS.md",
-    "DEVELOPMENT_STATE.json"
+    "PROGRESS.md",
+    "TESTING.md"
   ],
   "test_results": {
     "git_diff_check": "passed",
     "build": "Windows-targeted Release build on Linux passed with 0 warnings or errors",
-    "automated_tests": "Linux: Windows-targeted Release build with zero warnings/errors; all 188 LibrarySmoke checks passed.",
+    "automated_tests": "Linux: Windows-targeted Release build with zero warnings/errors and all 194 LibrarySmoke checks passed.",
     "browser_visual": "Linux focused run passed all sizes after the readiness change. A fixture missing the canvas still failed at 15 seconds and wrote diagnostics.",
     "windows_desktop": "Not run on Windows 11 25H2 or Windows 10",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "fa443fa: first branch run timed out in locator.evaluate after canvas lookup; same-SHA retry, PR, and isolated OBJ succeeded. Check the next boundary experiment.",
+    "windows_ci": "167eee5 passed full branch and PR Windows CI, and both manual obj_boundary variants passed. Verify the layer drag preview.",
     "webview_task_model": "Repeated timeout and Restart reused one pending operation; late success was reused; a completed fault allowed one replacement.",
     "scene_layer_order": "42,640 modeled moves passed undo/redo and selection; 3,280 no-op combinations passed. No WPF integration from PR 22 yet."
   },
@@ -113,7 +116,7 @@
     "Windows CI obj-basic canvas readiness timed out in both initial runs of 320c9eb. Cause unconfirmed. Failed PR artifact download returned HTTP 403; follow Model load diagnostics in the next run."
   ],
   "stop_reason": "No new report for 1a73111; PR 14 comparison required no runtime changes.",
-  "next_action": "Inspect the two Windows obj_boundary reports, preserving the result of each variant. Continue PR 22 WPF acceptance separately, or prioritize 1a73111 if the owner log arrives.",
+  "next_action": "Verify new Windows CI and interactively exercise the editor drag/drop, Undo/Redo, and project switching. Prioritize the 1a73111 desktop report if it arrives.",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

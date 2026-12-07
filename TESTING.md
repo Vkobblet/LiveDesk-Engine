@@ -32,6 +32,8 @@ node tests/render.mjs --obj-basic
 
 Для интерактивной проверки добавьте изображение, дублируйте его слой, переставьте и удалите один слой. Пройдите цепочку назад и вперёд кнопками отмены и повтора. Проверьте порядок, выделение и сохранность изображения. После отмены выполните новую операцию со списком и проверьте сброс повтора. Откройте другой ZIP-проект и проверьте, что обе кнопки недоступны. Свойства слоя редактируются отдельно от истории списка.
 
+Для перетаскивания сбросьте слой выше и ниже соседнего элемента и в пустую часть списка после строк. Проверьте, что каждое изменение отменяется за один шаг и возвращает выделение. Самосброс, сброс между соседями в ту же позицию и сброс за пределами списка должны сохранять порядок и возможность повтора предыдущей операции. Отдельно проверьте редактирование текстового поля мышью. На Linux пройдены Windows-targeted сборка и 194 проверки LibrarySmoke, включая шесть новых проверок расчёта индекса, отмены и повтора. Интерактивное перетаскивание WPF ожидает Windows.
+
 ## Unity WebGL archives
 
 `tests/LibrarySmoke/WebGlWallpaperSmoke.cs` builds a project ZIP with `project.json`, `index.html`, `Build/*.data`, `Build/*.wasm`, loader/framework JavaScript and a preview. The smoke test confirms project selection, safe extraction, byte-for-byte resource preservation and the WebAssembly CSP permission. `tests/render.mjs` then loads that exact importer output in Chromium, fetches the `.data` and `.wasm` resources, instantiates a valid WebAssembly module, and checks animated WebGL pixels. This synthetic fixture verifies the Unity WebGL loading pipeline; it does not claim that every third-party Unity build or every Wallpaper Engine audio/settings API is fully compatible.

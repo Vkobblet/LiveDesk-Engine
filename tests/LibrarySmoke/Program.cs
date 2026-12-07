@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Collections.ObjectModel;
 using LiveDeskEngine.Library;
 using LiveDeskEngine.Engine;
 using LiveDeskEngine.Views;
@@ -48,6 +49,35 @@ layerHistory.Record(reordered);
 Check(!layerHistory.CanRedo, "A new layer list edit invalidates redo");
 layerHistory.Clear();
 Check(!layerHistory.CanUndo && !layerHistory.CanRedo, "Opening a project can clear both layer history stacks");
+
+var dragLayers = new ObservableCollection<string> { "A", "B", "C", "D" };
+var dragHistory = new SceneHistory<(string[] Layers, int Selection)>(state => (state.Layers.ToArray(), state.Selection));
+int capturedMoves = 0;
+bool DropLayer(int source, int target, bool after)
+{
+    int destination = SceneLayerOrder.DestinationIndex(source, target, after, dragLayers.Count);
+    return SceneLayerOrder.Move(dragLayers, source, destination, () =>
+    {
+        capturedMoves++;
+        dragHistory.Record((dragLayers.ToArray(), source));
+    });
+}
+Check(DropLayer(3, 0, false) && dragLayers.SequenceEqual(new[] { "D", "A", "B", "C" }),
+    "Layer drop above an earlier row moves upward");
+Check(DropLayer(0, 1, true) && dragLayers.SequenceEqual(new[] { "A", "D", "B", "C" }),
+    "Layer drop below a later row moves downward");
+Check(DropLayer(1, -1, false) && dragLayers.SequenceEqual(new[] { "A", "B", "C", "D" }),
+    "Layer drop inside the list after the rows moves to the end");
+var beforeDrop = dragHistory.Undo((dragLayers.ToArray(), 3));
+Check(beforeDrop.Layers.SequenceEqual(new[] { "A", "D", "B", "C" }) && beforeDrop.Selection == 1,
+    "Layer drop Undo restores the prior order and selection in one step");
+Check(!DropLayer(3, 3, false) && !DropLayer(3, 2, true) &&
+    !SceneLayerOrder.Move(dragLayers, 1, dragLayers.Count, () => capturedMoves++) &&
+    capturedMoves == 3 && dragHistory.CanRedo,
+    "Self drop, adjacent no-op and invalid destination do not record history or clear Redo");
+var afterDrop = dragHistory.Redo(beforeDrop);
+Check(afterDrop.Layers.SequenceEqual(new[] { "A", "B", "C", "D" }) && afterDrop.Selection == 3,
+    "Layer drop Redo restores the final order and selection");
 
 var diagnosticDirectory = Directory.CreateTempSubdirectory("livedesk-log-");
 try

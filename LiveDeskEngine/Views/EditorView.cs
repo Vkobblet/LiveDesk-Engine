@@ -42,6 +42,7 @@ public sealed class SceneProject
 internal sealed class EditorView : StackPanel, IDisposable
 {
     private const long AssetLimit = 512L * 1024 * 1024;
+    private const string LayerDragFormat = "LiveDeskEngine.Editor.SceneLayer";
     private static readonly string[] Types = ["Text", "Clock", "Date", "Calendar", "Countdown", "Image", "Video", "Particles", "Snow", "Rain", "Fog", "Water", "Aurora", "Stars", "Fireflies", "Galaxy", "Bubbles", "Embers", "Smoke", "Clouds", "Lightning", "Comets", "MeteorShower", "Plasma", "Lava", "Matrix", "DigitalRain", "Circuit", "HexGrid", "Waveform", "Equalizer", "Rings", "Ripples", "Vortex", "Tunnel", "Fractal", "Mandala", "NeonGrid", "CityLights", "Ocean", "Underwater", "Leaves", "Petals", "Sakura", "Dandelions", "Dust", "Confetti", "Bokeh", "Geometric", "Orbs", "Energy", "Spectrum", "GLSL"];
     private readonly MainWindow owner;
     private readonly Importer importer;
@@ -64,6 +65,9 @@ internal sealed class EditorView : StackPanel, IDisposable
     private string? lastProject;
     private readonly ExclusiveOperation session;
     private long previewGeneration;
+    private SceneLayer? dragLayer;
+    private Point dragStart;
+    private string? dragToken;
     private sealed record LayerListState(SceneLayer[] Layers, int SelectedIndex);
 
     public EditorView(MainWindow owner, Store store, Importer importer, WallpaperEngine engine)
@@ -122,7 +126,22 @@ internal sealed class EditorView : StackPanel, IDisposable
             }
         }));
         Children.Add(commands);
-        layers = new ListBox { Height = 112, ItemsSource = model, DisplayMemberPath = "Kind" };
+        layers = new ListBox { Height = 112, ItemsSource = model, DisplayMemberPath = "Kind", AllowDrop = true };
+        layers.PreviewMouseLeftButtonDown += BeginLayerDrag;
+        layers.PreviewMouseLeftButtonUp += (_, _) => { if (dragToken is null) dragLayer = null; };
+        layers.PreviewMouseMove += StartLayerDrag;
+        layers.DragOver += (_, e) =>
+        {
+            e.Effects = LayerDropIndices(e) is { } move && move.From != move.To
+                ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        };
+        layers.Drop += (_, e) =>
+        {
+            e.Effects = LayerDropIndices(e) is { } move && MoveLayer(move.From, move.To)
+                ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        };
         Children.Add(layers);
         properties = new StackPanel();
         Children.Add(properties);
@@ -230,15 +249,65 @@ internal sealed class EditorView : StackPanel, IDisposable
         modified = true;
     }
 
-    private void Move(int step)
+    private void BeginLayerDrag(object sender, MouseButtonEventArgs e)
     {
-        int from = layers.SelectedIndex;
-        int to = from + step;
-        if (from < 0 || to < 0 || to >= model.Count) return;
-        RecordLayerList();
-        model.Move(from, to);
+        if (dragToken is not null) return;
+        var row = ItemsControl.ContainerFromElement(layers, e.OriginalSource as DependencyObject) as ListBoxItem;
+        dragLayer = row?.DataContext as SceneLayer;
+        dragStart = e.GetPosition(layers);
+    }
+
+    private void StartLayerDrag(object sender, MouseEventArgs e)
+    {
+        if (dragToken is not null || dragLayer is null || session.Closed || !IsEnabled) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            dragLayer = null;
+            return;
+        }
+        Point position = e.GetPosition(layers);
+        if (Math.Abs(position.X - dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(position.Y - dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        dragToken = Guid.NewGuid().ToString("N");
+        try
+        {
+            var data = new DataObject();
+            data.SetData(LayerDragFormat, dragToken, false);
+            DragDrop.DoDragDrop(layers, data, DragDropEffects.Move);
+        }
+        finally
+        {
+            dragToken = null;
+            dragLayer = null;
+        }
+    }
+
+    private (int From, int To)? LayerDropIndices(DragEventArgs e)
+    {
+        if (session.Closed || !IsEnabled || dragLayer is null || dragToken is null ||
+            (e.AllowedEffects & DragDropEffects.Move) == 0 ||
+            e.Data.GetData(LayerDragFormat, false) as string != dragToken) return null;
+        Point position = e.GetPosition(layers);
+        if (!new Rect(layers.RenderSize).Contains(position)) return null;
+        int from = model.IndexOf(dragLayer);
+        if (from < 0) return null;
+        var row = ItemsControl.ContainerFromElement(layers, e.OriginalSource as DependencyObject) as ListBoxItem;
+        int target = -1;
+        if (row is not null && (row.DataContext is not SceneLayer targetLayer ||
+            (target = model.IndexOf(targetLayer)) < 0)) return null;
+        bool after = row is not null && e.GetPosition(row).Y >= row.ActualHeight / 2;
+        return (from, SceneLayerOrder.DestinationIndex(from, target, after, model.Count));
+    }
+
+    private void Move(int step) => MoveLayer(layers.SelectedIndex, layers.SelectedIndex + step);
+
+    private bool MoveLayer(int from, int to)
+    {
+        if (!SceneLayerOrder.Move(model, from, to, RecordLayerList)) return false;
         layers.SelectedIndex = to;
         modified = true;
+        return true;
     }
 
     private void Duplicate()
