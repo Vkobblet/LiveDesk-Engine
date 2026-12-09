@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Release the obsolete startup wait after Apply, Clear or Restart without cancelling shared WebView2 initialization.
+
 - Stop pixel diagnostics if the primary monitor changes, and replace stale reports with the current interrupted result.
 - Allow the desktop test to wait for both WebView2 startup stages without relaxing either stage's limit.
 

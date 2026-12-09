@@ -99,6 +99,41 @@ Check(!syncRevision.IsCurrent(firstAttempt) && !syncRevision.IsCurrent(newerAtte
       syncRevision.IsCurrent(syncRevision.Current),
     "Clearing or restarting invalidates all previously captured output requests");
 
+var startupScope = new WallpaperSyncRevision();
+var stalledSurface = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+WallpaperSyncRevision.ObserveFault(stalledSurface.Task);
+var pendingStartup = startupScope.Capture().WaitAsync(stalledSurface.Task, TimeSpan.FromMinutes(1));
+Check(!pendingStartup.IsCompleted, "The original wallpaper startup is waiting for its own surface");
+startupScope.Supersede();
+static async Task<bool> WaitWasCancelled(Task wait)
+{
+    try { await wait.WaitAsync(TimeSpan.FromSeconds(5)); }
+    catch (OperationCanceledException) { return true; }
+    return false;
+}
+Check(await WaitWasCancelled(pendingStartup) && !stalledSurface.Task.IsCompleted,
+    "Apply or Clear releases the obsolete startup wait before its surface completes");
+var replacementSurface = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var replacementStartup = startupScope.Capture().WaitAsync(replacementSurface.Task, TimeSpan.FromMinutes(1));
+replacementSurface.SetResult();
+await replacementStartup.WaitAsync(TimeSpan.FromSeconds(5));
+Check(!stalledSurface.Task.IsCompleted && replacementStartup.IsCompletedSuccessfully,
+    "A replacement wallpaper can finish without waiting for the old surface");
+stalledSurface.SetException(new IOException("old wallpaper fails after supersession"));
+Check(replacementStartup.IsCompletedSuccessfully && startupScope.IsCurrent(startupScope.Current),
+    "Late failure of an obsolete surface cannot change the completed replacement wait");
+
+var sharedEnvironment = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+var oldEnvironmentWait = startupScope.Capture().WaitAsync(sharedEnvironment.Task, TimeSpan.FromMinutes(1));
+startupScope.Supersede();
+Check(await WaitWasCancelled(oldEnvironmentWait) && !sharedEnvironment.Task.IsCompleted,
+    "Superseding an environment wait does not cancel shared initialization");
+var newEnvironmentWait = startupScope.Capture().WaitAsync(sharedEnvironment.Task, TimeSpan.FromMinutes(1));
+sharedEnvironment.SetResult("same runtime");
+await newEnvironmentWait.WaitAsync(TimeSpan.FromSeconds(5));
+Check(await sharedEnvironment.Task == "same runtime",
+    "The replacement wait can reuse the pending shared WebView2 initialization");
+
 var absentRuntime = WebView2Registration.Classify(null);
 var validRuntime = WebView2Registration.Classify("140.0.7339.3");
 var unknownRuntime = new WebView2Registration.Reading(WebView2Registration.Status.Unknown);
