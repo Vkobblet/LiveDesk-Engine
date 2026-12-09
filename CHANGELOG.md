@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Release the obsolete startup wait after Apply, Clear or Restart without cancelling shared WebView2 initialization.
+
+- Stop pixel diagnostics if the primary monitor changes, and replace stale reports with the current interrupted result.
+- Allow the desktop test to wait for both WebView2 startup stages without relaxing either stage's limit.
+
+- Ignore obsolete startup results and errors when newer wallpaper work supersedes them.
+- Wait for verified Explorer attachment before sampling the desktop during diagnostics.
+- Include separate read-only machine and user WebView2 registration results in diagnostic exports.
+
 - Preserve active wallpapers if the selected display disconnects before a manual assignment, and report the unavailable display.
 
 - Validate standalone and archived image dimensions and animation budgets before adding wallpapers to the library.

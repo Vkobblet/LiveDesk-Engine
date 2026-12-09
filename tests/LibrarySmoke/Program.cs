@@ -79,9 +79,116 @@ var afterDrop = dragHistory.Redo(beforeDrop);
 Check(afterDrop.Layers.SequenceEqual(new[] { "A", "B", "C", "D" }) && afterDrop.Selection == 3,
     "Layer drop Redo restores the final order and selection");
 
+var syncRevision = new WallpaperSyncRevision();
+var firstAttempt = syncRevision.Current;
+var previousOutput = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+async Task<bool> IsStillCurrentAfterLoad(ulong revision)
+{
+    await previousOutput.Task;
+    return syncRevision.IsCurrent(revision);
+}
+var staleResult = IsStillCurrentAfterLoad(firstAttempt);
+syncRevision.Supersede();
+var newerAttempt = syncRevision.Current;
+var currentResult = IsStillCurrentAfterLoad(newerAttempt);
+previousOutput.SetResult(true);
+Check(!await staleResult && await currentResult,
+    "A later wallpaper request rejects the superseded asynchronous result, but accepts its own");
+syncRevision.Supersede();
+Check(!syncRevision.IsCurrent(firstAttempt) && !syncRevision.IsCurrent(newerAttempt) &&
+      syncRevision.IsCurrent(syncRevision.Current),
+    "Clearing or restarting invalidates all previously captured output requests");
+
+var startupScope = new WallpaperSyncRevision();
+var stalledSurface = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+WallpaperSyncRevision.ObserveFault(stalledSurface.Task);
+var pendingStartup = startupScope.Capture().WaitAsync(stalledSurface.Task, TimeSpan.FromMinutes(1));
+Check(!pendingStartup.IsCompleted, "The original wallpaper startup is waiting for its own surface");
+startupScope.Supersede();
+static async Task<bool> WaitWasCancelled(Task wait)
+{
+    try { await wait.WaitAsync(TimeSpan.FromSeconds(5)); }
+    catch (OperationCanceledException) { return true; }
+    return false;
+}
+Check(await WaitWasCancelled(pendingStartup) && !stalledSurface.Task.IsCompleted,
+    "Apply or Clear releases the obsolete startup wait before its surface completes");
+var replacementSurface = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var replacementStartup = startupScope.Capture().WaitAsync(replacementSurface.Task, TimeSpan.FromMinutes(1));
+replacementSurface.SetResult();
+await replacementStartup.WaitAsync(TimeSpan.FromSeconds(5));
+Check(!stalledSurface.Task.IsCompleted && replacementStartup.IsCompletedSuccessfully,
+    "A replacement wallpaper can finish without waiting for the old surface");
+stalledSurface.SetException(new IOException("old wallpaper fails after supersession"));
+Check(replacementStartup.IsCompletedSuccessfully && startupScope.IsCurrent(startupScope.Current),
+    "Late failure of an obsolete surface cannot change the completed replacement wait");
+
+var sharedEnvironment = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+var oldEnvironmentWait = startupScope.Capture().WaitAsync(sharedEnvironment.Task, TimeSpan.FromMinutes(1));
+startupScope.Supersede();
+Check(await WaitWasCancelled(oldEnvironmentWait) && !sharedEnvironment.Task.IsCompleted,
+    "Superseding an environment wait does not cancel shared initialization");
+var newEnvironmentWait = startupScope.Capture().WaitAsync(sharedEnvironment.Task, TimeSpan.FromMinutes(1));
+sharedEnvironment.SetResult("same runtime");
+await newEnvironmentWait.WaitAsync(TimeSpan.FromSeconds(5));
+Check(await sharedEnvironment.Task == "same runtime",
+    "The replacement wait can reuse the pending shared WebView2 initialization");
+
+var absentRuntime = WebView2Registration.Classify(null);
+var validRuntime = WebView2Registration.Classify("140.0.7339.3");
+var unknownRuntime = new WebView2Registration.Reading(WebView2Registration.Status.Unknown);
+Check(new object?[] { null, "", "0.0.0.0" }.All(raw =>
+        WebView2Registration.Classify(raw).State == WebView2Registration.Status.Absent),
+    "Missing, empty and zero WebView2 versions are not registrations");
+Check(new object[] { 137, "137", "137.0.0", "abc", " 137.0.0.1", "137.0.0.1\n", "137.0.+0.1" }.All(raw =>
+        WebView2Registration.Classify(raw).State == WebView2Registration.Status.Unknown),
+    "Malformed or non-string WebView2 versions remain unknown");
+Check(validRuntime.State == WebView2Registration.Status.Registered && validRuntime.Version == new Version(140, 0, 7339, 3),
+    "WebView2 detection retains a valid nonzero four-part version");
+Check(WebView2Registration.Combine(validRuntime, unknownRuntime) == WebView2Registration.Status.Registered &&
+      WebView2Registration.Combine(unknownRuntime, validRuntime) == WebView2Registration.Status.Registered &&
+      WebView2Registration.Combine(absentRuntime, unknownRuntime) == WebView2Registration.Status.Unknown &&
+      WebView2Registration.Combine(unknownRuntime, absentRuntime) == WebView2Registration.Status.Unknown &&
+      WebView2Registration.Combine(absentRuntime, absentRuntime) == WebView2Registration.Status.Absent,
+    "WebView2 combined result preserves access ambiguity unless a scope confirms registration");
+if (OperatingSystem.IsWindows())
+{
+    var scopes = WebView2Registration.Read();
+    Check(!string.IsNullOrEmpty(WebView2Registration.Describe(scopes.Machine)) &&
+          !string.IsNullOrEmpty(WebView2Registration.Describe(scopes.User)),
+        "Windows runner can obtain a read-only WebView2 report without assuming installed state");
+}
+
+var probeDisplay = new DesktopProbe.Target("display-primary", new Rectangle(-1920, 0, 1920, 1080));
+Check(probeDisplay.Matches(new("DISPLAY-PRIMARY", probeDisplay.Bounds)) &&
+      !probeDisplay.Matches(new("display-other", probeDisplay.Bounds)),
+    "Desktop pixel checks distinguish the named primary display from another at identical coordinates");
+Check(!probeDisplay.Matches(new("display-primary", new Rectangle(0, 0, 1920, 1080))) &&
+      !probeDisplay.Matches(new("display-primary", new Rectangle(-1920, 0, 1920, 1200))) &&
+      !probeDisplay.Matches(null),
+    "Desktop pixel checks reject a moved, resized or missing display");
+Check(DesktopProbe.ReadyTimeoutMilliseconds > (DesktopProbe.EnvironmentTimeout + DesktopProbe.SurfaceTimeout).TotalMilliseconds &&
+      DesktopProbe.ReadyTimeoutMilliseconds < 60_000,
+    "The desktop test covers both native startup stages within a bounded wait");
+
 var diagnosticDirectory = Directory.CreateTempSubdirectory("livedesk-log-");
 try
 {
+    string probeReport = Path.Combine(diagnosticDirectory.FullName, "desktop-test.txt");
+    DesktopProbe.SaveReport(probeReport, "previous complete run");
+    DesktopProbe.SaveReport(probeReport, "new interrupted run");
+    Check(File.ReadAllText(probeReport) == "new interrupted run" &&
+          !Directory.EnumerateFiles(diagnosticDirectory.FullName, "*.tmp").Any(),
+        "A fresh partial desktop report replaces the previous report without leaving a temporary file");
+    string reportCollision = Path.Combine(diagnosticDirectory.FullName, "report-collision");
+    Directory.CreateDirectory(reportCollision);
+    bool writeFailed = false;
+    try { DesktopProbe.SaveReport(reportCollision, "do not replace directory"); }
+    catch (IOException) { writeFailed = true; }
+    catch (UnauthorizedAccessException) { writeFailed = true; }
+    Check(writeFailed && Directory.Exists(reportCollision) &&
+          !Directory.EnumerateFiles(diagnosticDirectory.FullName, "*.tmp").Any(),
+        "A desktop report replacement failure preserves the destination and clears the temporary file");
     var log = new SceneLog(diagnosticDirectory.FullName);
     var report = new StringBuilder("initial diagnostics");
     log.AppendSnapshot(report);

@@ -17,6 +17,7 @@ internal sealed class WallpaperEngine : IDisposable
     private sealed record Output(HwndSource Window, DesktopShell.Host Host, Surface Surface, string Id, Rectangle Bounds, bool Interactive)
     {
         public nint Handle => Window.IsDisposed ? 0 : Window.Handle;
+        public bool AttachmentVerified { get; set; }
         public void Close()
         {
             Surface.Dispose();
@@ -37,6 +38,7 @@ internal sealed class WallpaperEngine : IDisposable
     private HwndSource? notifications;
     private nint powerCookie;
     private string hostDetails = "Окна Explorer ещё не проверены.";
+    private readonly WallpaperSyncRevision syncRevision = new();
     private bool ticking;
     private bool disposed;
     private bool dirty = true;
@@ -114,7 +116,11 @@ internal sealed class WallpaperEngine : IDisposable
 
     public Task<CoreWebView2Environment> EnvironmentTask()
     {
-        if (environment is null || environment.IsFaulted) environment = Surface.CreateEnvironment(store.Root);
+        if (environment is null || environment.IsFaulted)
+        {
+            environment = Surface.CreateEnvironment(store.Root);
+            WallpaperSyncRevision.ObserveFault(environment);
+        }
         return environment;
     }
 
@@ -144,6 +150,7 @@ internal sealed class WallpaperEngine : IDisposable
             return false;
         }
         store.Save();
+        if (manual) syncRevision.Supersede();
         if (manual || !retryBlocked) stage = "Назначение сохранено. Проверяю создание окна и загрузку.";
         sceneLog.Write($"Назначены {item.Name} ({item.Kind}, ID {item.Id}), экран {target}.");
         if (manual)
@@ -164,6 +171,7 @@ internal sealed class WallpaperEngine : IDisposable
         if (target is null) store.Settings.Assignments.Clear();
         else store.Settings.Assignments.Remove(target);
         store.Save();
+        syncRevision.Supersede();
         synchronizationFailures = 0;
         rendererRecovery.Reset();
         retryBlocked = false;
@@ -202,12 +210,17 @@ internal sealed class WallpaperEngine : IDisposable
             {
                 sceneLog.Write($"Explorer: TaskbarCreated, PID {explorerPid} → {current}; восстановление окон.");
                 restartDesktop = true;
+                if (!retryBlocked) syncRevision.Supersede();
                 Invalidate();
             }
             if (current != 0) explorerPid = current;
             RefreshForeground();
         }
-        else if (message == 0x007E || message == 0x0219) Invalidate();
+        else if (message == 0x007E || message == 0x0219)
+        {
+            if (message == 0x007E && !retryBlocked) syncRevision.Supersede();
+            Invalidate();
+        }
         if (message == 0x02B1)
         {
             if (wParam == 7) { locked = true; RefreshForeground(); }
@@ -255,6 +268,7 @@ internal sealed class WallpaperEngine : IDisposable
     {
         if (ticking || disposed) return;
         ticking = true;
+        ulong revision = syncRevision.Current;
         try
         {
             long now = System.Environment.TickCount64;
@@ -276,8 +290,9 @@ internal sealed class WallpaperEngine : IDisposable
             if (dirty && now >= nextAttempt && (!memoryPaused || acceptanceTest) && !sleeping)
             {
                 dirty = false;
-                await Synchronize();
-                if (disposed) return;
+                revision = syncRevision.Current;
+                await Synchronize(revision, syncRevision.Capture());
+                if (disposed || !syncRevision.IsCurrent(revision)) return;
                 synchronizationFailures = 0;
                 retryBlocked = false;
                 foregroundChanged = true;
@@ -320,8 +335,15 @@ internal sealed class WallpaperEngine : IDisposable
         }
         catch (Exception error) when (!disposed)
         {
+            if (!syncRevision.IsCurrent(revision))
+            {
+                if (error is not OperationCanceledException)
+                    sceneLog.Write("Ошибка прежнего назначения не влияет на новую попытку: " + error.Message);
+                return;
+            }
             synchronizationFailures++;
             PublishError($"{stage} {error.Message}");
+            if (!syncRevision.IsCurrent(revision)) return;
             if (synchronizationFailures >= MaximumSynchronizationAttempts)
             {
                 dirty = false;
@@ -402,7 +424,7 @@ internal sealed class WallpaperEngine : IDisposable
         StateChanged?.Invoke();
     }
 
-    private async Task Synchronize()
+    private async Task Synchronize(ulong revision, WallpaperSyncRevision.Attempt attempt)
     {
         IEnumerable<KeyValuePair<string, string>> assignments = acceptanceTest
             ? testAssignment is { } test ? [new(test.Target, test.Item.Id)] : []
@@ -444,14 +466,17 @@ internal sealed class WallpaperEngine : IDisposable
         if (hosts.Count == 0) throw new InvalidOperationException("Слой рабочего стола Explorer недоступен. " + hostDetails);
         stage = "Подготовка среды WebView2.";
         sceneLog.Write(stage);
-        var webEnvironment = await EnvironmentTask().WaitAsync(TimeSpan.FromSeconds(20));
+        var initialization = EnvironmentTask();
+        await attempt.WaitAsync(initialization, DesktopProbe.EnvironmentTimeout);
+        if (disposed || !syncRevision.IsCurrent(revision)) return;
+        var webEnvironment = await initialization;
         sceneLog.Write("WebView2: " + webEnvironment.BrowserVersionString);
         var loadErrors = new List<string>();
         foreach ((string key, var wanted) in desired)
         {
-            if (disposed) return;
+            if (disposed || !syncRevision.IsCurrent(revision)) return;
             if (outputs.ContainsKey(key)) continue;
-            try { await OpenOutput(key, wanted, hosts, webEnvironment); }
+            try { await OpenOutput(key, wanted, hosts, webEnvironment, revision, attempt); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
                 or ArgumentException or COMException or TimeoutException or System.ComponentModel.Win32Exception)
             {
@@ -459,13 +484,15 @@ internal sealed class WallpaperEngine : IDisposable
                 loadErrors.Add($"{key}: {error.Message}");
             }
         }
+        if (disposed || !syncRevision.IsCurrent(revision)) return;
         if (loadErrors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, loadErrors));
         stage = plan.Notice ?? "WebView2 и окна заднего плана готовы. Фактические пиксели проверяются отдельным тестом.";
         StateChanged?.Invoke();
     }
 
     private async Task OpenOutput(string key, (Wallpaper Item, Rectangle Bounds) wanted,
-        IReadOnlyList<DesktopShell.Host> hosts, CoreWebView2Environment webEnvironment)
+        IReadOnlyList<DesktopShell.Host> hosts, CoreWebView2Environment webEnvironment, ulong revision,
+        WallpaperSyncRevision.Attempt attempt)
     {
         stage = $"Привязка окна к рабочему столу для {key}.";
         HwndSource? window = null;
@@ -497,17 +524,34 @@ internal sealed class WallpaperEngine : IDisposable
             outputs.Add(key, output);
             stage = "Загрузка " + wanted.Item.Kind + " для " + key + ".";
             sceneLog.Write($"Создано окно {Desktop.Handle(window.Handle)}, {wanted.Bounds}.");
-            await surface.Open(webEnvironment, wanted.Item).WaitAsync(TimeSpan.FromSeconds(32));
+            var startup = surface.Open(webEnvironment, wanted.Item);
+            WallpaperSyncRevision.ObserveFault(startup);
+            await attempt.WaitAsync(startup, DesktopProbe.SurfaceTimeout);
             if (disposed) return;
+            if (!syncRevision.IsCurrent(revision))
+            {
+                CloseOwnOutput();
+                return;
+            }
             stage = $"Проверка окна Explorer для {key}.";
             DesktopShell.Verify(output.Host, output.Handle, wanted.Bounds);
+            output.AttachmentVerified = true;
             sceneLog.Write($"Win32 подтвердил родителя, видимость и границы окна {Desktop.Handle(output.Handle)}; WebView2 подтвердил готовность {wanted.Item.Kind}.");
         }
         catch (Exception error)
         {
-            if (outputs.Remove(key) || !disposed) output.Close();
-            if (disposed) throw;
+            CloseOwnOutput();
+            if (disposed || !syncRevision.IsCurrent(revision)) throw;
             throw new InvalidOperationException($"Экран {key}, этап «{surface.StartupStage}»: {error.Message}", error);
+        }
+
+        void CloseOwnOutput()
+        {
+            if (outputs.TryGetValue(key, out var current) && ReferenceEquals(current, output))
+            {
+                outputs.Remove(key);
+                output.Close();
+            }
         }
     }
 
@@ -539,6 +583,7 @@ internal sealed class WallpaperEngine : IDisposable
         foreach ((string target, Output output) in outputs)
             lines.Add($"{target}: обои {output.Id}, {output.Host.Method}, HWND {Desktop.Handle(output.Handle)}, " +
                 $"{output.Bounds}, этап WebView2: {output.Surface.StartupStage}, документ готов={output.Surface.Ready}, " +
+                $"привязка проверена={output.AttachmentVerified}, " +
                 $"приостановлено={output.Surface.IsSuspended}");
         var displays = Forms.Screen.AllScreens.Select(screen => $"{screen.DeviceName} {screen.Bounds}");
         lines.Add("Подключённые экраны: " + string.Join(", ", displays));
@@ -556,6 +601,7 @@ internal sealed class WallpaperEngine : IDisposable
 
     public void Restart()
     {
+        syncRevision.Supersede();
         restartDesktop = true;
         lastError = null;
         synchronizationFailures = 0;
@@ -568,6 +614,7 @@ internal sealed class WallpaperEngine : IDisposable
 
     public void BeginAcceptanceTest(bool active)
     {
+        syncRevision.Supersede();
         acceptanceTest = active;
         testAssignment = null;
         synchronizationFailures = 0;
@@ -580,6 +627,7 @@ internal sealed class WallpaperEngine : IDisposable
     public void AssignAcceptanceTest(string target, Wallpaper item)
     {
         if (!acceptanceTest) throw new InvalidOperationException("Диагностический тест не запущен.");
+        syncRevision.Supersede();
         testAssignment = (target, item);
         lastError = null;
         synchronizationFailures = 0;
@@ -589,13 +637,15 @@ internal sealed class WallpaperEngine : IDisposable
         Invalidate();
     }
 
-    public async Task WaitUntilReady(string target, Wallpaper item, CancellationToken token)
+    public async Task WaitUntilReady(DesktopProbe.Target target, Wallpaper item, Action verifyTarget, CancellationToken token)
     {
-        long end = Environment.TickCount64 + 40000;
+        long end = Environment.TickCount64 + DesktopProbe.ReadyTimeoutMilliseconds;
         while (Environment.TickCount64 < end)
         {
             token.ThrowIfCancellationRequested();
-            if (outputs.TryGetValue(target, out var output) && output.Id == item.Id && output.Surface.Ready)
+            verifyTarget();
+            if (outputs.TryGetValue(target.DeviceName, out var output) && output.Id == item.Id && output.Bounds == target.Bounds &&
+                output.AttachmentVerified && output.Surface.Ready && !output.Surface.Failed)
             {
                 DesktopShell.Verify(output.Host, output.Handle, output.Bounds);
                 return;
@@ -683,6 +733,7 @@ internal sealed class WallpaperEngine : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        syncRevision.Supersede();
         timer.Stop();
         foreach (nint hook in foregroundHooks)
             if (hook != 0) UnhookWinEvent(hook);

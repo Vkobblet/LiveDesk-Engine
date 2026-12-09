@@ -857,6 +857,11 @@ public partial class MainWindow : Window
         string test = Path.Combine(store.Root, "Logs", "desktop-test.txt");
         await Task.Run(() =>
         {
+            var (machine, user) = WebView2Registration.Read();
+            report.AppendLine("Регистрация Evergreen WebView2 (не проверка запуска):")
+                .AppendLine("  Итог: " + WebView2Registration.Describe(new(WebView2Registration.Combine(machine, user))))
+                .AppendLine("  Для компьютера: " + WebView2Registration.Describe(machine))
+                .AppendLine("  Для пользователя: " + WebView2Registration.Describe(user));
             engine.AppendSceneLog(report);
             SceneLog.AppendFile(report, test);
         });
@@ -874,10 +879,10 @@ public partial class MainWindow : Window
         desktopTestTask = SafeAsync(async () =>
         {
             desktopTesting = true;
-            ClosePreview();
-            Hide();
             try
             {
+                ClosePreview();
+                Hide();
                 string report = await DesktopAcceptance.Run(store, engine, lifetime.Token);
                 Say("Отчёт тестирования сохранён · " + report);
             }
