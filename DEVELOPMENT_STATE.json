@@ -1,4 +1,25 @@
 {
+  "desktop_stability_checkpoint": {
+    "date": "2026-12-09",
+    "branch": "fix/desktop-stability-20261209",
+    "base_branch": "fix/import-validation",
+    "base_commit": "8b7d42701396ff00a0728eef31a04b41f5e107de",
+    "fixes": [
+      "Ignore stale startup outcomes after explicit wallpaper changes or display and Explorer changes",
+      "Require confirmed desktop window attachment for pixel checks",
+      "Report WebView2 registration separately from renderer readiness"
+    ],
+    "verified": [
+      "Linux LibrarySmoke: 200 passed",
+      "Linux cross-build targeting Windows x64 Release: zero warnings and errors",
+      "git diff --check: passed"
+    ],
+    "open": [
+      "Windows CI for this branch",
+      "Reproduce and verify the owner-reported wallpaper issue interactively",
+      "Desktop acceptance on Windows 11 25H2, earlier Windows 11, and Windows 10"
+    ]
+  },
   "updated_at": "2026-12-07T15:21:49+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",

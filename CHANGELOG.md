@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Ignore obsolete startup results and errors when newer wallpaper work supersedes them.
+- Wait for verified Explorer attachment before sampling the desktop during diagnostics.
+- Include separate read-only machine and user WebView2 registration results in diagnostic exports.
+
 - Preserve active wallpapers if the selected display disconnects before a manual assignment, and report the unavailable display.
 
 - Validate standalone and archived image dimensions and animation budgets before adding wallpapers to the library.

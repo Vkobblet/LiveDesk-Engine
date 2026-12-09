@@ -12,7 +12,9 @@
     <Compile Include="../../LiveDeskEngine/Views/SceneLayerOrder.cs" Link="Views/SceneLayerOrder.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/DesktopAssignments.cs" Link="Engine/DesktopAssignments.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/SceneLog.cs" Link="Engine/SceneLog.cs"/>
+    <Compile Include="../../LiveDeskEngine/Engine/WebView2Registration.cs" Link="Engine/WebView2Registration.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/WallpaperPlayback.cs" Link="Engine/WallpaperPlayback.cs"/>
+    <Compile Include="../../LiveDeskEngine/Engine/WallpaperSyncRevision.cs" Link="Engine/WallpaperSyncRevision.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/RendererRecoveryBudget.cs" Link="Engine/RendererRecoveryBudget.cs"/>
     <Compile Include="../../LiveDeskEngine/Library/*.cs" Link="Library/%(Filename)%(Extension)"/>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />

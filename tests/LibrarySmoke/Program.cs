@@ -79,6 +79,51 @@ var afterDrop = dragHistory.Redo(beforeDrop);
 Check(afterDrop.Layers.SequenceEqual(new[] { "A", "B", "C", "D" }) && afterDrop.Selection == 3,
     "Layer drop Redo restores the final order and selection");
 
+var syncRevision = new WallpaperSyncRevision();
+var firstAttempt = syncRevision.Current;
+var previousOutput = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+async Task<bool> IsStillCurrentAfterLoad(ulong revision)
+{
+    await previousOutput.Task;
+    return syncRevision.IsCurrent(revision);
+}
+var staleResult = IsStillCurrentAfterLoad(firstAttempt);
+syncRevision.Supersede();
+var newerAttempt = syncRevision.Current;
+var currentResult = IsStillCurrentAfterLoad(newerAttempt);
+previousOutput.SetResult(true);
+Check(!await staleResult && await currentResult,
+    "A later wallpaper request rejects the superseded asynchronous result, but accepts its own");
+syncRevision.Supersede();
+Check(!syncRevision.IsCurrent(firstAttempt) && !syncRevision.IsCurrent(newerAttempt) &&
+      syncRevision.IsCurrent(syncRevision.Current),
+    "Clearing or restarting invalidates all previously captured output requests");
+
+var absentRuntime = WebView2Registration.Classify(null);
+var validRuntime = WebView2Registration.Classify("140.0.7339.3");
+var unknownRuntime = new WebView2Registration.Reading(WebView2Registration.Status.Unknown);
+Check(new object?[] { null, "", "0.0.0.0" }.All(raw =>
+        WebView2Registration.Classify(raw).State == WebView2Registration.Status.Absent),
+    "Missing, empty and zero WebView2 versions are not registrations");
+Check(new object[] { 137, "137", "137.0.0", "abc", " 137.0.0.1", "137.0.0.1\n", "137.0.+0.1" }.All(raw =>
+        WebView2Registration.Classify(raw).State == WebView2Registration.Status.Unknown),
+    "Malformed or non-string WebView2 versions remain unknown");
+Check(validRuntime.State == WebView2Registration.Status.Registered && validRuntime.Version == new Version(140, 0, 7339, 3),
+    "WebView2 detection retains a valid nonzero four-part version");
+Check(WebView2Registration.Combine(validRuntime, unknownRuntime) == WebView2Registration.Status.Registered &&
+      WebView2Registration.Combine(unknownRuntime, validRuntime) == WebView2Registration.Status.Registered &&
+      WebView2Registration.Combine(absentRuntime, unknownRuntime) == WebView2Registration.Status.Unknown &&
+      WebView2Registration.Combine(unknownRuntime, absentRuntime) == WebView2Registration.Status.Unknown &&
+      WebView2Registration.Combine(absentRuntime, absentRuntime) == WebView2Registration.Status.Absent,
+    "WebView2 combined result preserves access ambiguity unless a scope confirms registration");
+if (OperatingSystem.IsWindows())
+{
+    var scopes = WebView2Registration.Read();
+    Check(!string.IsNullOrEmpty(WebView2Registration.Describe(scopes.Machine)) &&
+          !string.IsNullOrEmpty(WebView2Registration.Describe(scopes.User)),
+        "Windows runner can obtain a read-only WebView2 report without assuming installed state");
+}
+
 var diagnosticDirectory = Directory.CreateTempSubdirectory("livedesk-log-");
 try
 {
