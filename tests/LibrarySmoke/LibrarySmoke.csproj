@@ -11,6 +11,7 @@
     <Compile Include="../../LiveDeskEngine/Views/SceneHistory.cs" Link="Views/SceneHistory.cs"/>
     <Compile Include="../../LiveDeskEngine/Views/SceneLayerOrder.cs" Link="Views/SceneLayerOrder.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/DesktopAssignments.cs" Link="Engine/DesktopAssignments.cs"/>
+    <Compile Include="../../LiveDeskEngine/Engine/DesktopProbe.cs" Link="Engine/DesktopProbe.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/SceneLog.cs" Link="Engine/SceneLog.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/WebView2Registration.cs" Link="Engine/WebView2Registration.cs"/>
     <Compile Include="../../LiveDeskEngine/Engine/WallpaperPlayback.cs" Link="Engine/WallpaperPlayback.cs"/>

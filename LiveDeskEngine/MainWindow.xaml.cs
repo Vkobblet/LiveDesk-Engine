@@ -879,10 +879,10 @@ public partial class MainWindow : Window
         desktopTestTask = SafeAsync(async () =>
         {
             desktopTesting = true;
-            ClosePreview();
-            Hide();
             try
             {
+                ClosePreview();
+                Hide();
                 string report = await DesktopAcceptance.Run(store, engine, lifetime.Token);
                 Say("Отчёт тестирования сохранён · " + report);
             }

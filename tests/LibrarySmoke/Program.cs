@@ -124,9 +124,36 @@ if (OperatingSystem.IsWindows())
         "Windows runner can obtain a read-only WebView2 report without assuming installed state");
 }
 
+var probeDisplay = new DesktopProbe.Target("display-primary", new Rectangle(-1920, 0, 1920, 1080));
+Check(probeDisplay.Matches(new("DISPLAY-PRIMARY", probeDisplay.Bounds)) &&
+      !probeDisplay.Matches(new("display-other", probeDisplay.Bounds)),
+    "Desktop pixel checks distinguish the named primary display from another at identical coordinates");
+Check(!probeDisplay.Matches(new("display-primary", new Rectangle(0, 0, 1920, 1080))) &&
+      !probeDisplay.Matches(new("display-primary", new Rectangle(-1920, 0, 1920, 1200))) &&
+      !probeDisplay.Matches(null),
+    "Desktop pixel checks reject a moved, resized or missing display");
+Check(DesktopProbe.ReadyTimeoutMilliseconds > (DesktopProbe.EnvironmentTimeout + DesktopProbe.SurfaceTimeout).TotalMilliseconds &&
+      DesktopProbe.ReadyTimeoutMilliseconds < 60_000,
+    "The desktop test covers both native startup stages within a bounded wait");
+
 var diagnosticDirectory = Directory.CreateTempSubdirectory("livedesk-log-");
 try
 {
+    string probeReport = Path.Combine(diagnosticDirectory.FullName, "desktop-test.txt");
+    DesktopProbe.SaveReport(probeReport, "previous complete run");
+    DesktopProbe.SaveReport(probeReport, "new interrupted run");
+    Check(File.ReadAllText(probeReport) == "new interrupted run" &&
+          !Directory.EnumerateFiles(diagnosticDirectory.FullName, "*.tmp").Any(),
+        "A fresh partial desktop report replaces the previous report without leaving a temporary file");
+    string reportCollision = Path.Combine(diagnosticDirectory.FullName, "report-collision");
+    Directory.CreateDirectory(reportCollision);
+    bool writeFailed = false;
+    try { DesktopProbe.SaveReport(reportCollision, "do not replace directory"); }
+    catch (IOException) { writeFailed = true; }
+    catch (UnauthorizedAccessException) { writeFailed = true; }
+    Check(writeFailed && Directory.Exists(reportCollision) &&
+          !Directory.EnumerateFiles(diagnosticDirectory.FullName, "*.tmp").Any(),
+        "A desktop report replacement failure preserves the destination and clears the temporary file");
     var log = new SceneLog(diagnosticDirectory.FullName);
     var report = new StringBuilder("initial diagnostics");
     log.AppendSnapshot(report);

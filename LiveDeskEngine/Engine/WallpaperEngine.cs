@@ -461,7 +461,7 @@ internal sealed class WallpaperEngine : IDisposable
         if (hosts.Count == 0) throw new InvalidOperationException("Слой рабочего стола Explorer недоступен. " + hostDetails);
         stage = "Подготовка среды WebView2.";
         sceneLog.Write(stage);
-        var webEnvironment = await EnvironmentTask().WaitAsync(TimeSpan.FromSeconds(20));
+        var webEnvironment = await EnvironmentTask().WaitAsync(DesktopProbe.EnvironmentTimeout);
         if (disposed || !syncRevision.IsCurrent(revision)) return;
         sceneLog.Write("WebView2: " + webEnvironment.BrowserVersionString);
         var loadErrors = new List<string>();
@@ -516,7 +516,7 @@ internal sealed class WallpaperEngine : IDisposable
             outputs.Add(key, output);
             stage = "Загрузка " + wanted.Item.Kind + " для " + key + ".";
             sceneLog.Write($"Создано окно {Desktop.Handle(window.Handle)}, {wanted.Bounds}.");
-            await surface.Open(webEnvironment, wanted.Item).WaitAsync(TimeSpan.FromSeconds(32));
+            await surface.Open(webEnvironment, wanted.Item).WaitAsync(DesktopProbe.SurfaceTimeout);
             if (disposed) return;
             if (!syncRevision.IsCurrent(revision))
             {
@@ -619,13 +619,14 @@ internal sealed class WallpaperEngine : IDisposable
         Invalidate();
     }
 
-    public async Task WaitUntilReady(string target, Wallpaper item, CancellationToken token)
+    public async Task WaitUntilReady(DesktopProbe.Target target, Wallpaper item, Action verifyTarget, CancellationToken token)
     {
-        long end = Environment.TickCount64 + 40000;
+        long end = Environment.TickCount64 + DesktopProbe.ReadyTimeoutMilliseconds;
         while (Environment.TickCount64 < end)
         {
             token.ThrowIfCancellationRequested();
-            if (outputs.TryGetValue(target, out var output) && output.Id == item.Id &&
+            verifyTarget();
+            if (outputs.TryGetValue(target.DeviceName, out var output) && output.Id == item.Id && output.Bounds == target.Bounds &&
                 output.AttachmentVerified && output.Surface.Ready && !output.Surface.Failed)
             {
                 DesktopShell.Verify(output.Host, output.Handle, output.Bounds);
