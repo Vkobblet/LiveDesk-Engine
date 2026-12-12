@@ -14,7 +14,8 @@ namespace LiveDeskEngine.Engine;
 
 internal sealed class WallpaperEngine : IDisposable
 {
-    private sealed record Output(HwndSource Window, DesktopShell.Host Host, Surface Surface, string Id, Rectangle Bounds, bool Interactive)
+    private sealed record Output(HwndSource Window, DesktopShell.Host Host, Surface Surface, string Id, Rectangle Bounds,
+        bool Interactive, bool Diagnostic)
     {
         public nint Handle => Window.IsDisposed ? 0 : Window.Handle;
         public bool AttachmentVerified { get; set; }
@@ -76,6 +77,7 @@ internal sealed class WallpaperEngine : IDisposable
     private nint messageWindow;
 
     public bool ManuallyPaused => manualPaused;
+    public bool MemoryPaused => memoryPaused;
     public double AudioLevel => audio.Level;
 
     public void SetAudioPreview(bool enabled)
@@ -84,7 +86,8 @@ internal sealed class WallpaperEngine : IDisposable
         if (enabled && store.Settings.AudioReactive) audio.Start();
     }
     public string? LastError => lastError;
-    public string? ApplyStatus => lastError ?? (store.Settings.Assignments.Count > 0 ? stage : null);
+    public string? ApplyStatus => WallpaperPlayback.RequestStatus(memoryPaused,
+        lastError ?? (store.Settings.Assignments.Count > 0 ? stage : null));
     public event Action? StateChanged;
     public event Action? NextRequested;
     public event Action? ActivateRequested;
@@ -133,6 +136,7 @@ internal sealed class WallpaperEngine : IDisposable
         if (!value && memoryPaused)
         {
             memoryPaused = false;
+            if (!retryBlocked) stage = "Возобновление. Проверяю последнее сохранённое назначение.";
             Invalidate();
         }
         StateChanged?.Invoke();
@@ -447,7 +451,8 @@ internal sealed class WallpaperEngine : IDisposable
         restartDesktop = false;
         foreach ((string key, Output output) in outputs.ToArray())
         {
-            if (reopen || !hosts.Contains(output.Host) || !desired.TryGetValue(key, out var wanted) || wanted.Item.Id != output.Id ||
+            if (reopen || output.Diagnostic != acceptanceTest || !hosts.Contains(output.Host) ||
+                !desired.TryGetValue(key, out var wanted) || wanted.Item.Id != output.Id ||
                 wanted.Bounds != output.Bounds || output.Surface.Failed || !Desktop.IsWindow(output.Handle))
             {
                 outputs.Remove(key);
@@ -518,7 +523,7 @@ internal sealed class WallpaperEngine : IDisposable
             throw new InvalidOperationException("Все попытки привязки отклонены: " + string.Join(" | ", failures));
         var surface = new Surface(window.Handle, wanted.Bounds.Size, sceneLog.Write);
         var output = new Output(window, selected, surface, wanted.Item.Id, wanted.Bounds,
-            wanted.Item.Kind == "HTML" && wanted.Item.Details.Unsupported is null);
+            wanted.Item.Kind == "HTML" && wanted.Item.Details.Unsupported is null, acceptanceTest);
         try
         {
             outputs.Add(key, output);
@@ -577,7 +582,7 @@ internal sealed class WallpaperEngine : IDisposable
             DesktopSystem.AnimationStatus(),
             DesktopSystem.ConcurrentWallpapers(),
             "GPU: WebView2 выбирает графический адаптер автоматически. Аппаратное ускорение не подтверждено.",
-            $"Пауза: вручную={manualPaused}, аккумулятор={batteryPaused}, блокировка={locked}, экран выключен={displayOff}, правило приложения={rulePaused}, перекрыто экранов={covered.Count}.",
+            $"Пауза: вручную={manualPaused}, лимит памяти={memoryPaused}, аккумулятор={batteryPaused}, блокировка={locked}, экран выключен={displayOff}, правило приложения={rulePaused}, перекрыто экранов={covered.Count}.",
             "Последняя ошибка: " + (lastError ?? "нет")
         };
         foreach ((string target, Output output) in outputs)
@@ -610,6 +615,8 @@ internal sealed class WallpaperEngine : IDisposable
         dirty = false;
         Invalidate();
         sceneLog.Write("Ручной перезапуск рендерера.");
+        stage = "Запрошен перезапуск рендерера.";
+        StateChanged?.Invoke();
     }
 
     public void BeginAcceptanceTest(bool active)
@@ -617,6 +624,14 @@ internal sealed class WallpaperEngine : IDisposable
         syncRevision.Supersede();
         acceptanceTest = active;
         testAssignment = null;
+        if (!active)
+        {
+            foreach (var (target, output) in outputs.Where(pair => pair.Value.Diagnostic).ToArray())
+            {
+                outputs.Remove(target);
+                output.Close();
+            }
+        }
         synchronizationFailures = 0;
         rendererRecovery.Reset();
         retryBlocked = false;
@@ -644,7 +659,8 @@ internal sealed class WallpaperEngine : IDisposable
         {
             token.ThrowIfCancellationRequested();
             verifyTarget();
-            if (outputs.TryGetValue(target.DeviceName, out var output) && output.Id == item.Id && output.Bounds == target.Bounds &&
+            if (outputs.TryGetValue(target.DeviceName, out var output) && output.Diagnostic &&
+                output.Id == item.Id && output.Bounds == target.Bounds &&
                 output.AttachmentVerified && output.Surface.Ready && !output.Surface.Failed)
             {
                 DesktopShell.Verify(output.Host, output.Handle, output.Bounds);
@@ -707,7 +723,8 @@ internal sealed class WallpaperEngine : IDisposable
         manualPaused = true;
         foreach (var output in outputs.Values) output.Close();
         outputs.Clear();
-        PublishError("Wallpaper memory limit reached / Достигнут лимит памяти");
+        sceneLog.Write(WallpaperPlayback.MemoryLimitMessage);
+        StateChanged?.Invoke();
     }
 
     private void UpdateSchedule()

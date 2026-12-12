@@ -294,6 +294,10 @@ Check(WallpaperPlayback.ForOutput(false, false, false, true, false, false).Suspe
     WallpaperPlayback.ForOutput(false, false, false, false, true, false).Suspend &&
     WallpaperPlayback.ForOutput(false, false, false, false, false, true).Suspend &&
     !WallpaperPlayback.ForOutput(true, true, true, true, true, true).Suspend, "Lock, display-off and sleep retain deep suspension");
+Check(new string?[] { null, "Apply queued", "Restart queued", "Renderer ready", "Previous failure" }.All(status =>
+    WallpaperPlayback.RequestStatus(true, status) == WallpaperPlayback.MemoryLimitMessage &&
+    WallpaperPlayback.RequestStatus(false, status) == status),
+    "Memory pause takes precedence over wallpaper request feedback until resumed");
 Check(!WallpaperPlayback.DesktopOwnerChanged(73, 73) && !WallpaperPlayback.DesktopOwnerChanged(73, 0) &&
     WallpaperPlayback.DesktopOwnerChanged(73, 74), "Only a verified Explorer PID change resets the desktop on TaskbarCreated");
 

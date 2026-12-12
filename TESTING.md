@@ -71,6 +71,8 @@ A second complete `tests/render.mjs` run passed after the OBJ and scene audio ch
 
 Windows regression pending: cause desktop-window restoration to fail until the retry limit is reached, verify no further automatic repair attempts, verify resuming from memory pause does not bypass the block, then use Apply or Restart and verify recovery resumes. Record the Explorer and WebView2 state and confirm a visible wallpaper frame. This was not executed on Linux.
 
+На отдельном рабочем столе Windows дождитесь паузы по лимиту памяти. Назначьте последовательно два локальных фона и нажмите «Перезапустить движок». Статус должен указывать лимит памяти, а экспорт должен показывать последнее сохранённое назначение. Пока пауза действует, завершите тест PNG, MP4, HTML и GIF. В отдельном прогоне отмените диагностику штатным выходом. Диагностические окна должны закрыться, сохранённые назначения должны остаться прежними. Для проверки Resume на запущенном экземпляре поднимите лимит выше фактического расхода, выберите «Продолжить» в трее и проверьте последнее назначение по видимому фону и журналу. Интерактивный сценарий остаётся открытым.
+
 LibrarySmoke verifies rejection of excessive aggregate OBJ texture bytes and oversized previews with repeated textures.
 
 LibrarySmoke also checks the cumulative MTL read limit using repeated references to a synthetic material library.

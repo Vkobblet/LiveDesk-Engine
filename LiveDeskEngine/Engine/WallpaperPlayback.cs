@@ -4,6 +4,12 @@ namespace LiveDeskEngine.Engine;
 
 internal readonly record struct WallpaperPlayback(bool Paused, bool Suspend)
 {
+    internal const string MemoryLimitMessage =
+        "Достигнут лимит памяти. Нажмите «Продолжить» в трее. / Wallpaper memory limit reached. Select Resume in the tray.";
+
+    internal static string? RequestStatus(bool memoryPaused, string? status) =>
+        memoryPaused ? MemoryLimitMessage : status;
+
     internal static WallpaperPlayback ForOutput(bool testing, bool globalPause, bool covered, bool locked, bool displayOff, bool sleeping)
     {
         if (testing) return default;
