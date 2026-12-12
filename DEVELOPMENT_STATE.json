@@ -20,7 +20,7 @@
       "Desktop acceptance on Windows 11 25H2, earlier Windows 11, and Windows 10"
     ]
   },
-  "updated_at": "2026-12-12T06:26:00+00:00",
+  "updated_at": "2026-12-12T07:32:40+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",
   "completed_tasks": [
@@ -91,7 +91,8 @@
     "Extend the opt-in fresh Chromium diagnostic to the full visual suite and add a missing-canvas negative control",
     "Enable one fresh Chromium process after Workshop for the standard Windows CI visual step",
     "Document offline Windows acceptance with existing and absent WebView2 Runtime as separate scenarios",
-    "Add a read-only machine-readable WebView2 acceptance command using the registration reader from PR 42"
+    "Add a read-only machine-readable WebView2 acceptance command using the registration reader from PR 42",
+    "Keep the memory-pause reason visible for Apply and Restart and close diagnostic outputs on session exit"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries and both offline scenarios",
@@ -100,30 +101,30 @@
     "Continue priority stability/security audit",
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
-  "branch": "fix/webview2-acceptance-cli",
-  "last_commit": "435cfee",
+  "branch": "fix/wallpaper-memory-pause",
+  "last_commit": "5d2e5ef",
   "modified_files": [
-    ".github/workflows/windows-preview.yml",
     "DEVELOPMENT_STATE.json",
-    "DesktopDiagnostic/DesktopDiagnostic.csproj",
-    "DesktopDiagnostic/Program.cs",
-    "LiveDeskEngine/Engine/WebView2Registration.cs",
+    "LiveDeskEngine/Engine/WallpaperEngine.cs",
+    "LiveDeskEngine/Engine/WallpaperPlayback.cs",
+    "LiveDeskEngine/MainWindow.xaml.cs",
     "NEXT_STEPS.md",
     "TESTING.md",
     "tests/LibrarySmoke/Program.cs"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release builds of LiveDeskEngine and DesktopDiagnostic passed on Linux. NuGet audit reported NU1900 due to lack of access to the package service.",
-    "automated_tests": "LibrarySmoke passed on Linux, including all nine combinations of WebView2 registration states. Windows workflow separately validates the packaged diagnostic against the real registry.",
+    "build": "Windows-targeted Release build passed on Linux with no warnings or errors.",
+    "automated_tests": "LibrarySmoke on Linux recorded 212 PASS, 0 FAIL, including memory-pause status precedence.",
     "browser_visual": "Linux focused run passed all sizes after the readiness change. A fixture missing the canvas still failed at 15 seconds and wrote diagnostics.",
     "windows_desktop": "Not run on Windows 11 25H2 or Windows 10",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "PR 42 base 435cfee: push 48304822491 and PR 48304835471 passed. Follow-up CLI Windows results must be read from the check for its own SHA.",
+    "windows_ci": "Baseline PR 43 at 5d2e5ef, push 48941548252 and PR 48941568274 each passed with 287 PASS and 0 FAIL. The memory-pause follow-up has its own checks.",
     "webview_task_model": "Repeated timeout and Restart reused one pending operation; late success was reused; a completed fault allowed one replacement.",
-    "scene_layer_order": "42,640 modeled moves passed undo/redo and selection; 3,280 no-op combinations passed. No WPF integration from PR 22 yet."
+    "scene_layer_order": "42,640 modeled moves passed undo/redo and selection; 3,280 no-op combinations passed. No WPF integration from PR 22 yet.",
+    "memory_pause_model": "Three failures on 5d2e5ef using extracted engine methods with fake outputs; all four cases passed after the fix, including Resume with the latest saved assignment."
   },
   "known_issues": [
     "Scheduled execution on 2026-12-06 accessed the requested shared checkout and acquired its lock; future scheduled executions are not guaranteed",
@@ -142,7 +143,7 @@
     "Windows CI obj-basic canvas readiness timed out in both initial runs of 320c9eb. Cause unconfirmed. Failed PR artifact download returned HTTP 403; follow Model load diagnostics in the next run."
   ],
   "stop_reason": "No new owner report or interactive Windows session for preview 1a73111.",
-  "next_action": "Use the recorded WebView2 registration before and after offline setup and check visible wallpaper on an interactive Windows desktop when available. Prioritize a new owner report.",
+  "next_action": "On interactive Windows, check Apply and Restart under the memory cap, normal and cancelled diagnostic teardown, and tray Resume of the newest assignment. Investigate the owner wallpaper report first if evidence becomes available.",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

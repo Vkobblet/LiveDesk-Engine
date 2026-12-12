@@ -271,7 +271,7 @@ public partial class MainWindow : Window
             }
             if (!TryApplyWallpaper(target.Key, selected)) return;
             nextTarget = target.Key;
-            Say(T("Проверяю вывод обоев на экран", "Checking wallpaper output") + " · " + target);
+            SayWallpaperRequest(T("Проверяю вывод обоев на экран", "Checking wallpaper output") + " · " + target);
         }, true));
         toolbar.Children.Add(AsyncButton(T("Предпросмотр", "Preview"), PreviewSelected));
         toolbar.Children.Add(Button(T("Сохранить оригинал сцены", "Save original scene"), () =>
@@ -504,7 +504,7 @@ public partial class MainWindow : Window
             }
             if (!TryApplyWallpaper(target.Key, item)) return;
             nextTarget = target.Key;
-            Say(item.PartialScene ? item.CompatibilityNotice : "Проверяю вывод обоев на экран · " + target);
+            SayWallpaperRequest(item.PartialScene ? item.CompatibilityNotice : "Проверяю вывод обоев на экран · " + target);
         });
         return vsThemes;
     }
@@ -532,7 +532,12 @@ public partial class MainWindow : Window
         store.Settings.Assignments.TryGetValue(target, out var current);
         int index = Array.FindIndex(items, item => item.Id == current);
         var item = items[(index + 1) % items.Length];
-        if (TryApplyWallpaper(target, item)) Say(item.Name);
+        if (TryApplyWallpaper(target, item)) SayWallpaperRequest(item.Name);
+    }
+
+    private void SayWallpaperRequest(string message)
+    {
+        if (!engine.MemoryPaused) Say(message);
     }
 
     private bool TryApplyWallpaper(string target, Wallpaper item)
@@ -835,7 +840,7 @@ public partial class MainWindow : Window
         controls.Children.Add(Button(T("Перезапустить движок", "Restart engine"), () =>
         {
             engine.Restart();
-            Say(T("Повторная инициализация запрошена.", "Reinitialization requested."));
+            SayWallpaperRequest(T("Повторная инициализация запрошена.", "Reinitialization requested."));
         }));
         controls.Children.Add(AsyncButton(T("Экспортировать журнал", "Export log"), ExportDiagnostics));
         controls.Children.Add(Button(T("Проверить PNG, MP4, HTML и GIF", "Test PNG, MP4, HTML and GIF"), RequestDesktopTest, true));
