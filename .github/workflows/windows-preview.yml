@@ -2,7 +2,7 @@ name: LiveDesk Windows preview
 
 on:
   push:
-    branches: [main, develop, "feature/**", "fix/**", "beta-*"]
+    branches: [main, develop, "feature/**", "fix/**", "beta-*", "release/v1.5.1-alpha.1"]
     tags: ["v*-alpha.*", "v*-beta.*", "v*-rc.*", "beta-*-alpha-*"]
   pull_request:
   workflow_dispatch:
@@ -249,3 +249,42 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: bash .github/scripts/publish-preview.sh
+
+  publish-authorized-alpha-1:
+    if: github.event_name == 'push' && github.repository == 'Vkobblet/LiveDesk-Engine' && github.ref == 'refs/heads/release/v1.5.1-alpha.1'
+    needs: [build, test-publish]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: livedesk-authorized-v1.5.1-alpha.1
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: LiveDeskEngine-preview
+      - name: Publish CI-verified authorized Windows alpha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'Vkobblet/LiveDesk-Engine'
+          test "$GITHUB_REF" = 'refs/heads/release/v1.5.1-alpha.1'
+          tag='v1.5.1-alpha.1'
+          git_ref="https://github.com/$GITHUB_REPOSITORY.git"
+          found="$(git ls-remote --exit-code "$git_ref" "$GITHUB_REF")"
+          test "${found%%$'\t'*}" = "$GITHUB_SHA"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Refusing to overwrite an existing release."
+            exit 1
+          fi
+          command -v jq >/dev/null
+          meta='dist/LiveDeskEngine_1.5.1-alpha.1_Online_Setup.exe.build-info.json'
+          jq -e --arg sha "$GITHUB_SHA" '.version == "1.5.1-alpha.1" and .gitSha == $sha' "$meta"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          GITHUB_REF_NAME="$tag" LIVEDESK_RELEASE_NOTES=docs/release-v1.5.1-alpha.1.md bash .github/scripts/publish-preview.sh

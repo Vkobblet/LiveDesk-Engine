@@ -10,6 +10,10 @@ internal readonly record struct WallpaperPlayback(bool Paused, bool Suspend)
     internal static string? RequestStatus(bool memoryPaused, string? status) =>
         memoryPaused ? MemoryLimitMessage : status;
 
+    internal static (bool MemoryPaused, bool RetryBlocked, bool Reconcile) PauseRequest(
+        bool requestPause, bool memoryPaused, bool retryBlocked) =>
+        !requestPause && memoryPaused ? (false, false, true) : (memoryPaused, retryBlocked, false);
+
     internal static WallpaperPlayback ForOutput(bool testing, bool globalPause, bool covered, bool locked, bool displayOff, bool sleeping)
     {
         if (testing) return default;

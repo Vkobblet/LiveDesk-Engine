@@ -133,10 +133,18 @@ internal sealed class WallpaperEngine : IDisposable
     public void SetPaused(bool value)
     {
         manualPaused = value;
-        if (!value && memoryPaused)
+        var request = WallpaperPlayback.PauseRequest(value, memoryPaused, retryBlocked);
+        memoryPaused = request.MemoryPaused;
+        retryBlocked = request.RetryBlocked;
+        if (request.Reconcile)
         {
-            memoryPaused = false;
-            if (!retryBlocked) stage = "Возобновление. Проверяю последнее сохранённое назначение.";
+            // Explicit Resume after a memory-cap shutdown permits one fresh
+            // attempt even when one display exhausted the previous budget.
+            lastError = null;
+            synchronizationFailures = 0;
+            rendererRecovery.Reset();
+            dirty = false;
+            stage = "Возобновление. Проверяю последнее сохранённое назначение.";
             Invalidate();
         }
         StateChanged?.Invoke();

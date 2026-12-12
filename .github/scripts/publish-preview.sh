@@ -25,4 +25,8 @@ fi
 
 assets=(dist/*_GoogleDrive.zip dist/*_GoogleDrive.zip.sha256 dist/*_Online_Setup.exe dist/DesktopDiagnostic.exe tests-report.txt)
 # Create only; never edit a published release or replace its assets.
-gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$title" --prerelease --generate-notes
+note_args=(--generate-notes)
+if [[ -n "${LIVEDESK_RELEASE_NOTES:-}" ]]; then
+  note_args=(--notes-file "$LIVEDESK_RELEASE_NOTES")
+fi
+gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$title" --prerelease "${note_args[@]}"

@@ -298,6 +298,11 @@ Check(new string?[] { null, "Apply queued", "Restart queued", "Renderer ready", 
     WallpaperPlayback.RequestStatus(true, status) == WallpaperPlayback.MemoryLimitMessage &&
     WallpaperPlayback.RequestStatus(false, status) == status),
     "Memory pause takes precedence over wallpaper request feedback until resumed");
+Check(WallpaperPlayback.PauseRequest(false, true, true) == (false, false, true) &&
+    WallpaperPlayback.PauseRequest(false, true, false) == (false, false, true) &&
+    WallpaperPlayback.PauseRequest(true, true, true) == (true, true, false) &&
+    WallpaperPlayback.PauseRequest(false, false, true) == (false, true, false),
+    "Explicit memory-pause Resume releases exhausted retries without granting a general bypass");
 Check(!WallpaperPlayback.DesktopOwnerChanged(73, 73) && !WallpaperPlayback.DesktopOwnerChanged(73, 0) &&
     WallpaperPlayback.DesktopOwnerChanged(73, 74), "Only a verified Explorer PID change resets the desktop on TaskbarCreated");
 
