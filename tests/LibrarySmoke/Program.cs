@@ -145,12 +145,21 @@ Check(new object[] { 137, "137", "137.0.0", "abc", " 137.0.0.1", "137.0.0.1\n", 
     "Malformed or non-string WebView2 versions remain unknown");
 Check(validRuntime.State == WebView2Registration.Status.Registered && validRuntime.Version == new Version(140, 0, 7339, 3),
     "WebView2 detection retains a valid nonzero four-part version");
-Check(WebView2Registration.Combine(validRuntime, unknownRuntime) == WebView2Registration.Status.Registered &&
-      WebView2Registration.Combine(unknownRuntime, validRuntime) == WebView2Registration.Status.Registered &&
-      WebView2Registration.Combine(absentRuntime, unknownRuntime) == WebView2Registration.Status.Unknown &&
-      WebView2Registration.Combine(unknownRuntime, absentRuntime) == WebView2Registration.Status.Unknown &&
-      WebView2Registration.Combine(absentRuntime, absentRuntime) == WebView2Registration.Status.Absent,
-    "WebView2 combined result preserves access ambiguity unless a scope confirms registration");
+var registrationCases = new (WebView2Registration.Reading Machine, WebView2Registration.Reading User,
+    WebView2Registration.Status Expected)[]
+{
+    (validRuntime, absentRuntime, WebView2Registration.Status.Registered),
+    (absentRuntime, validRuntime, WebView2Registration.Status.Registered),
+    (validRuntime, validRuntime, WebView2Registration.Status.Registered),
+    (validRuntime, unknownRuntime, WebView2Registration.Status.Registered),
+    (unknownRuntime, validRuntime, WebView2Registration.Status.Registered),
+    (absentRuntime, unknownRuntime, WebView2Registration.Status.Unknown),
+    (unknownRuntime, absentRuntime, WebView2Registration.Status.Unknown),
+    (unknownRuntime, unknownRuntime, WebView2Registration.Status.Unknown),
+    (absentRuntime, absentRuntime, WebView2Registration.Status.Absent)
+};
+Check(registrationCases.All(row => WebView2Registration.Combine(row.Machine, row.User) == row.Expected),
+    "WebView2 combines all nine machine and user registration states");
 if (OperatingSystem.IsWindows())
 {
     var scopes = WebView2Registration.Read();

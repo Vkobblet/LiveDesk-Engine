@@ -99,6 +99,27 @@ jobs:
         if: github.ref_type != 'tag'
         shell: pwsh
         run: ./build.ps1 -CiPreview
+      - name: Read WebView2 registration from the preview diagnostic
+        if: steps.offline.outcome == 'success'
+        shell: pwsh
+        run: |
+          $json = & ./dist/DesktopDiagnostic.exe --webview2-registration
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = $json | ConvertFrom-Json
+          $scopes = @($report.machine, $report.user)
+          foreach ($scope in $scopes) {
+            if ($scope.status -cnotin 'Alive', 'Absent', 'Unknown' -or
+                ($scope.status -ceq 'Alive' -and
+                 ($scope.version -notmatch '^\d+\.\d+\.\d+\.\d+\z' -or [version]$scope.version -le [version]'0.0.0.0')) -or
+                ($scope.status -cne 'Alive' -and $null -ne $scope.version)) {
+              throw 'Invalid WebView2 registration scope in diagnostic JSON.'
+            }
+          }
+          $expected = if ($scopes.status -contains 'Alive') { 'Alive' }
+                      elseif ($scopes.status -contains 'Unknown') { 'Unknown' }
+                      else { 'Absent' }
+          if ($report.status -cne $expected) { throw 'Invalid combined WebView2 registration status.' }
+          "PASS Windows read-only WebView2 registration: $json" | Tee-Object -FilePath tests-report.txt -Append
       - uses: actions/upload-artifact@v4
         if: steps.offline.outcome == 'success'
         with:
@@ -111,6 +132,7 @@ jobs:
             dist/*_Offline_Setup.exe
             dist/*_Offline_Setup.exe.sha256
             dist/*_Offline_Setup.exe.build-info.json
+            dist/DesktopDiagnostic.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -18,5 +18,6 @@
   <ItemGroup>
     <Compile Include="../LiveDeskEngine/Engine/DesktopShell.cs" Link="DesktopShell.cs" />
     <Compile Include="../LiveDeskEngine/Engine/DesktopSystem.cs" Link="DesktopSystem.cs" />
+    <Compile Include="../LiveDeskEngine/Engine/WebView2Registration.cs" Link="WebView2Registration.cs" />
   </ItemGroup>
 </Project>
