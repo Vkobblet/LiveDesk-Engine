@@ -38,8 +38,10 @@ internal static class WebView2Registration
             if (key is null) return new(Status.Absent);
             // Do not assume a string returned for a REG_EXPAND_SZ is a valid registration.
             object? value = key.GetValue("pv", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-            return value is null || key.GetValueKind("pv") == RegistryValueKind.String
-                ? Classify(value) : new(Status.Unknown);
+            if (value is null)
+                return key.GetValueNames().Contains("pv", StringComparer.OrdinalIgnoreCase)
+                    ? new(Status.Unknown) : new(Status.Absent);
+            return key.GetValueKind("pv") == RegistryValueKind.String ? Classify(value) : new(Status.Unknown);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {

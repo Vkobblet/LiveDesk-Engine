@@ -20,7 +20,7 @@
       "Desktop acceptance on Windows 11 25H2, earlier Windows 11, and Windows 10"
     ]
   },
-  "updated_at": "2026-12-07T15:21:49+00:00",
+  "updated_at": "2026-12-12T06:26:00+00:00",
   "stage": "P0 Windows acceptance and import security",
   "active_task": "Diagnose reported desktop apply failure on Windows preview",
   "completed_tasks": [
@@ -90,33 +90,38 @@
     "Compare actual branch and PR checkouts and add a measured boundary replay on the PR merge ref",
     "Extend the opt-in fresh Chromium diagnostic to the full visual suite and add a missing-canvas negative control",
     "Enable one fresh Chromium process after Workshop for the standard Windows CI visual step",
-    "Document offline Windows acceptance with existing and absent WebView2 Runtime as separate scenarios"
+    "Document offline Windows acceptance with existing and absent WebView2 Runtime as separate scenarios",
+    "Add a read-only machine-readable WebView2 acceptance command using the registration reader from PR 42"
   ],
   "unfinished_tasks": [
     "Windows desktop acceptance including exhausted recovery retries and both offline scenarios",
-    "Build a read-only WebView2 acceptance preflight and test classification of machine and user registry readings with synthetic inputs",
     "Windows editor-close-during-copy regression and integration with PR 21 and 22",
     "Reconcile local checkpoint files with open PR 40 before integration",
     "Continue priority stability/security audit",
     "Investigate safe decoded image dimension and memory limits across image formats"
   ],
-  "branch": "fix/import-validation",
-  "last_commit": "a7e4ba2",
+  "branch": "fix/webview2-acceptance-cli",
+  "last_commit": "435cfee",
   "modified_files": [
-    "TESTING.md",
+    ".github/workflows/windows-preview.yml",
+    "DEVELOPMENT_STATE.json",
+    "DesktopDiagnostic/DesktopDiagnostic.csproj",
+    "DesktopDiagnostic/Program.cs",
+    "LiveDeskEngine/Engine/WebView2Registration.cs",
     "NEXT_STEPS.md",
-    "DEVELOPMENT_STATE.json"
+    "TESTING.md",
+    "tests/LibrarySmoke/Program.cs"
   ],
   "test_results": {
     "git_diff_check": "passed",
-    "build": "Windows-targeted Release build on Linux passed with 0 warnings or errors",
-    "automated_tests": "Linux: Windows-targeted Release build with zero warnings/errors and all 194 LibrarySmoke checks passed.",
+    "build": "Windows-targeted Release builds of LiveDeskEngine and DesktopDiagnostic passed on Linux. NuGet audit reported NU1900 due to lack of access to the package service.",
+    "automated_tests": "LibrarySmoke passed on Linux, including all nine combinations of WebView2 registration states. Windows workflow separately validates the packaged diagnostic against the real registry.",
     "browser_visual": "Linux focused run passed all sizes after the readiness change. A fixture missing the canvas still failed at 15 seconds and wrote diagnostics.",
     "windows_desktop": "Not run on Windows 11 25H2 or Windows 10",
     "javascript": "FPS, playback bridge, editor and scene runtime checks passed",
     "nuget_audit": "2026-12-06 win-x64 restore NuGetAuditMode=all passed without warnings",
     "browser_audio": "Focused Playwright test passed on regenerated scene: no autoplay, initially paused and muted, one play after resume",
-    "windows_ci": "a7e4ba2 push 47830361570 passed with 268 PASS, 0 FAIL and both installers. PR 47830373607 timed out in scene-workshop 1280x540 before the planned Chromium restart. The documentation checkpoint did not manually repeat Windows CI.",
+    "windows_ci": "PR 42 base 435cfee: push 48304822491 and PR 48304835471 passed. Follow-up CLI Windows results must be read from the check for its own SHA.",
     "webview_task_model": "Repeated timeout and Restart reused one pending operation; late success was reused; a completed fault allowed one replacement.",
     "scene_layer_order": "42,640 modeled moves passed undo/redo and selection; 3,280 no-op combinations passed. No WPF integration from PR 22 yet."
   },
@@ -136,8 +141,8 @@
     "Owner reports wallpaper does not apply on preview 1a73111. Windows version, wallpaper type and exported log are unavailable. Root cause remains unknown.",
     "Windows CI obj-basic canvas readiness timed out in both initial runs of 320c9eb. Cause unconfirmed. Failed PR artifact download returned HTTP 403; follow Model load diagnostics in the next run."
   ],
-  "stop_reason": "No new report for 1a73111; PR 14 comparison required no runtime changes.",
-  "next_action": "Compare push and PR at the same new SHA with exactly one restart after Workshop. If either fails, record the stage without repeating unchanged runs. Prioritize the owner desktop evidence when available.",
+  "stop_reason": "No new owner report or interactive Windows session for preview 1a73111.",
+  "next_action": "Use the recorded WebView2 registration before and after offline setup and check visible wallpaper on an interactive Windows desktop when available. Prioritize a new owner report.",
   "external_checkpoint_pr_40": {
     "source": "https://github.com/Vkobblet/LiveDesk-Engine/pull/40",
     "observed_on": "2026-12-05",

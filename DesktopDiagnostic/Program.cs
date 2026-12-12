@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using LiveDeskEngine.Engine;
 
 internal static class Program
@@ -10,10 +11,28 @@ internal static class Program
     private static readonly WindowProc Callback = HandleMessage;
     private static readonly uint[] Colors = [0xFFE82834, 0xFF23D053, 0xFF2660E7];
 
+    private static object RegistrationScope(WebView2Registration.Reading reading) =>
+        new { status = RegistrationStatus(reading.State), version = reading.Version?.ToString() };
+
+    private static string RegistrationStatus(WebView2Registration.Status state) =>
+        state == WebView2Registration.Status.Registered ? "Alive" : state.ToString();
+
     [STAThread]
     private static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        if (args.Contains("--webview2-registration"))
+        {
+            var (machine, user) = WebView2Registration.Read();
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                status = RegistrationStatus(WebView2Registration.Combine(machine, user)),
+                machine = RegistrationScope(machine),
+                user = RegistrationScope(user)
+            }));
+            return 0;
+        }
+
         var report = Path.Combine(Path.GetTempPath(), $"LiveDesk-DesktopDiagnostic-{DateTime.Now:yyyyMMdd-HHmmss-fff}.log");
         using var writer = new StreamWriter(report, false, Encoding.UTF8) { AutoFlush = true };
         void Log(string message)
